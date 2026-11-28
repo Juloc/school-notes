@@ -31,6 +31,26 @@ struct TrashTests {
     }
 
     @Test func thePurgeDateIsThirtyDaysOut() { #expect(Trash.purgeDate(trashedAt: now) == now + 30 * 86400) }
+
+    @Test func trashedPagesAreGroupedByNotebookNewestFirstWithTheirNumber() {
+        let mathe = Notebook(id: uuid(2), title: "Mathe", createdAt: now)
+        let bio = Notebook(id: uuid(3), title: "Bio", createdAt: now)
+        let all: [UUID: [Page]] = [
+            uuid(2): [Page(id: uuid(20), notebookID: uuid(2), sort: "a"), Page(id: uuid(21), notebookID: uuid(2), sort: "b", trashedAt: now - 100), Page(id: uuid(22), notebookID: uuid(2), sort: "c", trashedAt: now - 50)],
+            uuid(3): [Page(id: uuid(30), notebookID: uuid(3), sort: "a", trashedAt: now - 10)],
+            // a notebook gone for good: nothing to put its page back into
+            uuid(4): [Page(id: uuid(40), notebookID: uuid(4), sort: "a", trashedAt: now)],
+        ]
+        let trashed = all.values.flatMap { $0 }.filter { $0.trashedAt != nil }
+        let books = [uuid(2): mathe, uuid(3): bio]
+
+        let groups = Trash.pageGroups(trashed: trashed, notebook: { books[$0] }, pagesOf: { all[$0] ?? [] })
+
+        #expect(groups.map { $0.notebook.title } == ["Bio", "Mathe"])
+        #expect(groups[1].pages.map { $0.number } == [3, 2])
+        #expect(groups[1].pages.map { $0.id } == [uuid(22), uuid(21)])
+    }
+
 }
 
 struct PageHeadingMakeTests {

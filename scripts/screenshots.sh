@@ -58,5 +58,6 @@ shoot 7-cover-editor coverEditor
 shoot 8-karteikarten cards
 shoot 9-noten grades
 shoot 10-anmelden settings
+shoot 11-papierkorb trash
 
 ls -l "$out"

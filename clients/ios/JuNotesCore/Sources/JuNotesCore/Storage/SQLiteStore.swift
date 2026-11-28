@@ -157,6 +157,11 @@ public actor SQLiteStore: SyncStore {
         try decoded(kind: .notebook, parent: nil, filterParent: false).compactMap { try? Notebook.decode($0) }.filter { $0.trashedAt != nil }
     }
 
+    /// Every page in the trash, of any notebook (PLAN-1.0 A2).
+    public func trashedPages() throws -> [Page] {
+        try decoded(kind: .page, parent: nil, filterParent: false).compactMap { try? Page.decode($0) }.filter { $0.trashedAt != nil }
+    }
+
     public func pages(notebookID: UUID, includeTrashed: Bool = false) throws -> [Page] {
         try decoded(kind: .page, parent: notebookID, filterParent: true)
             .compactMap { try? Page.decode($0) }
