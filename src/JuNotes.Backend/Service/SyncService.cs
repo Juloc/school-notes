@@ -11,7 +11,8 @@ namespace JuNotes.Backend.Service
     {
         public const int MaxChanges = 500;
         public const int MaxPayloadBytes = 1_000_000;
-        private const long PushLock = 7481237;
+        // The lock every push takes; whatever rewrites rows of a person outside a push (deleting a person's notes for good, resetting a notebook) takes it too.
+        public const long PushLock = 7481237;
 
         public Task<PushResponse> PushAsync(PushRequest request, CancellationToken ct) => PushAsync(request, null, null, ct);
 

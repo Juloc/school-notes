@@ -69,6 +69,7 @@ builder.Services.AddSingleton<DeviceStore>();
 builder.Services.AddSingleton<SharedToken>();
 builder.Services.AddSingleton<FreshSecondFactor>();
 builder.Services.AddSingleton<ISecurityLog, SecurityLog>();
+builder.Services.AddSingleton<PersonNotes>();
 // After the base, so that the one data source of the server is ours (the base asks for "the" NpgsqlDataSource and gets this one).
 builder.Services.AddJuNotesServices(builder.Configuration);
 builder.Services.AddJuNotesWorkers();
@@ -99,6 +100,8 @@ await app.Services.GetRequiredService<AiProfileStore>().EnsureDefaultsAsync(stop
 await app.Services.GetRequiredService<OwnerDirectory>().EnsureClaimedAsync(stopping);
 
 app.UseBase();
+// Before the base deletes a person: never while she has notes here (ARCHITECTURE 10.3). After the guard of the base, so only an administrator reaches it.
+app.UseMiddleware<PersonDeleteGuard>();
 // The addresses of the old pages lead to the new ones, so bookmarks keep working.
 var oldAddresses = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
 {

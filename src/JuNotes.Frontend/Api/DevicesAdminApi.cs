@@ -2,6 +2,7 @@ using Base.Accounts;
 using Base.Core;
 using Base.Web;
 using Base.Web.Auth;
+using JuNotes.Backend.Backup;
 using JuNotes.Backend.Service;
 using JuNotes.Frontend.Admin;
 
@@ -10,6 +11,10 @@ namespace JuNotes.Frontend.Api
     public sealed record SharedTokenRequest(string? Code);
 
     public sealed record PersonDevicesDto(Guid Id, string Name, string State, int Devices);
+
+    public sealed record PurgeRequest(long? Rows, long? Files);
+
+    public sealed record NotesCountDto(IReadOnlyDictionary<string, long> Rows, long LiveRows, long DeletedRows, long Files, long Devices, long Shares);
 
     // The administration of devices (role admin): how many devices each person has, taking them all back, and the switch of the shared token. The administrator never sees a token,
     // a name of a device or an address of one here. Switching the shared token off or on needs a fresh code of the administrator's own second factor.
@@ -32,6 +37,48 @@ namespace JuNotes.Frontend.Api
 
                 await audit.AddAsync(ctx.Person().UserName, "device.revoked_by_admin", ctx.ClientIp(), $"{revoked} device(s) of {name}", ctx.RequestAborted);
                 return Results.Ok(new { revoked });
+            });
+
+            // What a person has here, before her notes are deleted for good (ARCHITECTURE 10.3, PLAN-1.0 A5). Counts only, never a title or a content.
+            admin.MapGet("/people/{id:guid}/notes", async (Guid id, HttpContext ctx, DeviceStore devices, PersonNotes notes) =>
+                await devices.NameOfAsync(id, ctx.RequestAborted) is null ? Error.NotFound().ToHttp() : Results.Ok(Dto(await notes.CountAsync(id, ctx.RequestAborted))));
+
+            // Deletes all notes of a person for good, so the administration of the base can delete her afterwards. The page asks twice, the second time with the numbers, and
+            // sends them: if they are no longer the numbers, nothing happens (409). A backup by hand comes first; if it fails, nothing is deleted. Not one's own notes.
+            admin.MapPost("/people/{id:guid}/notes/purge", async (Guid id, PurgeRequest body, HttpContext ctx, DeviceStore devices, PersonNotes notes, BackupService backups, AuditStore audit) =>
+            {
+                var ct = ctx.RequestAborted;
+                if (await devices.NameOfAsync(id, ct) is not { } name)
+                {
+                    return Error.NotFound().ToHttp();
+                }
+
+                if (id == ctx.Person().UserId)
+                {
+                    return Error.Conflict("person.self", "Your own notes are not deleted here.").ToHttp();
+                }
+
+                if (body.Rows is not { } rows || body.Files is not { } files)
+                {
+                    return Error.Invalid("person.confirm", "Send the numbers you confirmed.").ToHttp();
+                }
+
+                try
+                {
+                    await backups.RunAsync(BackupKind.Manual, ct);
+                }
+                catch (BackupFailedException)
+                {
+                    return Error.Conflict("backup.failed", "The backup before deleting failed; nothing was deleted.").ToHttp();
+                }
+
+                if (await notes.PurgeAsync(id, rows, files, ct) is not { } deleted)
+                {
+                    return Error.Conflict("person.changed", "The notes of this person changed since you looked; nothing was deleted. Look at the numbers again.").ToHttp();
+                }
+
+                await audit.AddAsync(ctx.Person().UserName, "person.notes_deleted", ctx.ClientIp(), $"of {name}: {deleted.LiveRows} row(s), {deleted.DeletedRows} deleted row(s), {deleted.Files} file(s), {deleted.Devices} device(s), {deleted.Shares} share(s)", ct);
+                return Results.Ok(Dto(deleted));
             });
 
             admin.MapGet("/shared-token", async (HttpContext ctx, SharedToken token, SyncAccess access, DeviceStore devices, OwnerDirectory owners) => Results.Ok(await Describe(token, access, devices, owners, ctx.RequestAborted)));
@@ -81,5 +128,7 @@ namespace JuNotes.Frontend.Api
             var state = await token.StateAsync(ct);
             return new { configured = access.IsConfigured, enabled = !await token.IsOffAsync(ct), recentAddresses = state.RecentAddresses, lastUse = state.LastUse, devicesSeen = await devices.SeenRecentlyAsync(await owners.PinnedAsync(ct), ct) };
         }
+
+        private static NotesCountDto Dto(NotesCount count) => new(count.Rows, count.LiveRows, count.DeletedRows, count.Files, count.Devices, count.Shares);
     }
 }
