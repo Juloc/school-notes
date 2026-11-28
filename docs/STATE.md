@@ -23,22 +23,25 @@ auf die gemeinsame Basis um (Entscheidungen vom 24.11.2026 in SCOPE.md).
 
 ## Nächster Schritt
 
-**Stand 27.11.2026: v0.3.0 ist veröffentlicht und eingespielt.** Dieser Chat ist seit heute selbst für JuNotes zuständig (Entscheidung des Eigentümers, über den
+**Stand 28.11.2026: v0.4.0 (Anmeldung in der App) ist veröffentlicht und eingespielt.** Dieser Chat ist seit dem 27.11. selbst für JuNotes zuständig (Entscheidung des Eigentümers, über den
 JulOS-Chat): eigenes Review mit einem unabhängigen Helfer, Push, Release und Einspielen nur mit dem Ja des Eigentümers. Was jetzt gilt:
 
-- **Eingespielt:** Stack `notes` im Deploy-Repository (Image `ghcr.io/juloc/notes:0.3.0`, per „Sync from Git“ und „Deploy“ in Dockhand; Dockhand zieht nicht von
-  selbst). Der alte Stack `junotes` ist gestoppt, seine Volumes nutzt `notes` weiter. `/api/health` meldet `0.3.0`; vor den Migrationen entstand die Sicherung.
+- **Eingespielt (28.11.):** Stack `notes` im Deploy-Repository (Image `ghcr.io/juloc/notes:0.4.0`; in Dockhand „Sync from Git“ in der Zeile `notes`, der Dialog
+  zieht und startet neu; Dockhand zieht nicht von selbst). Der alte Stack `junotes` ist gestoppt, seine Volumes nutzt `notes` weiter. `/api/health` meldet `0.4.0`,
+  `/api/v1/status` sagt `pairing:true`. Vor dem Start entstand die Sicherung „BeforeMigration“ (sie entsteht nur, wenn eine Migration aussteht), danach startete
+  der Server ohne Fehler: Migration 0012 ist eingespielt. Das Log nennt nur die Zahl der Migrationen der Basis (0), nicht unsere.
+- **App:** Die CI hat die App mit der Anmeldung übersetzt (alle Läufe grün) und als `latest` für SideStore veröffentlicht. Auf einem iPad ist sie noch nicht
+  ausprobiert.
 - **Noch kein Konto:** Der Server wartet auf die Einrichtung (der Einrichtungscode steht im Log des Containers). Das macht der Eigentümer oder die Person selbst.
-- **Kein gemeinsamer Token im Stack:** Der Stack `notes` setzt `SYNC_TOKEN` nicht. Die iPad-App kann sich aber noch nicht koppeln, also gleicht sie gerade
-  **nicht** ab (401). Gewünscht ist (Eigentümer, 27.11.): In der App einmal die Adresse eintragen, dann anmelden. Das ist die App-Änderung (ARCHITECTURE 11) mit
-  einem Anmeldefenster (die normale Web-Anmeldung, Hub oder Passwort mit 2FA, danach automatisch ein Kopplungscode); QR/Code bleibt als zweiter Weg.
-- **Gebaut am 27.11. (lokal committet, nicht gepusht, nicht eingespielt): die Anmeldung in der App** (ARCHITECTURE 11, Abschnitt oben). Server: `/#/app-login`,
+- **Kein gemeinsamer Token im Stack:** Der Stack `notes` setzt `SYNC_TOKEN` nicht. Die App meldet sich mit eigenem Schlüssel an (Adresse eintragen,
+  „Anmelden“, oder Code/QR). Dafür braucht der Server zuerst ein Konto (Ersteinrichtung) und für den Weg über den Hub dessen Einrichtung.
+- **Gebaut am 27.11., eingespielt mit v0.4.0 am 28.11.: die Anmeldung in der App** (ARCHITECTURE 11, Abschnitt oben). Server: `/#/app-login`,
   `POST /api/web/v1/devices/pairing/app` (nur Sitzungen bis 5 Minuten, nur mit PKCE-`challenge`), `DELETE /api/v1/device`, `pairing` in `/api/v1/status`, `personId` und `verifier` bei `/api/v1/pair` (additiv), Migration 0012. App: Adresse + „Anmelden“ im
   privaten Fenster, „Mit Code verbinden“ (tippen, einfügen, QR), „Abmelden“, Statuszeile „Abgemeldet“. Tests: `DeviceTests.The_sign_in_window_of_the_app_…`,
   `DeviceTests.A_device_signs_out_with_its_own_token_and_only_itself`, `ApiContractTests.Status_…` (Feld `pairing`), Swift `PairingTests` (9) und
   `SyncSnapshotTests.anUnknownKeyAsksToSignInAgain`; Gegenprobe: ohne die 5-Minuten-Regel wird der Test rot. Im Browser lokal durchgespielt (Anfrage merken,
-  Anmeldung, „Verbunden“, Code einlösen, Abgleich, Abmelden, 401 danach; „Bitte neu anmelden“ bei alter Sitzung). **Nicht geprüft:** die App selbst (kein Mac;
-  nur die CI übersetzt), das Anmeldefenster auf dem iPad, die Rückkehr über den Hub, Scannen mit der Kamera, Aussehen der Seite bei 390 px und dunkel (der
+  Anmeldung, „Verbunden“, Code einlösen, Abgleich, Abmelden, 401 danach; „Bitte neu anmelden“ bei alter Sitzung). **Nicht geprüft:** die App auf einem iPad (kein Mac;
+  die CI übersetzt sie und macht Screenshots im Simulator), das Anmeldefenster auf dem iPad, die Rückkehr über den Hub, Scannen mit der Kamera, Aussehen der Seite bei 390 px und dunkel (der
   Browser-Bereich war verborgen; die Seite nutzt nur `emptyState` der Basis).
 - **Für die Sicherheitsprüfung (App-Anmeldung):** (1) Die Seite öffnet nur die feste Adresse `junotes://paired`, nichts aus dem Link bestimmt das Ziel; `state` nur
   `[A-Za-z0-9_-]{16,128}`. (2) **PKCE** (Migration `0012_pairing_challenge.sql`, Fund des Reviews vom 27.11.): Die App schickt `challenge` = base64url(SHA-256 eines
