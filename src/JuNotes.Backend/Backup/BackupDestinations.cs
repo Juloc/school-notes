@@ -195,7 +195,7 @@ namespace JuNotes.Backend.Backup
     // Copies each finished backup to every destination, encrypted when a passphrase is set, and keeps only the newest ones there.
     public sealed partial class BackupMirror(IReadOnlyList<IBackupDestination> destinations, string? passphrase, int keep, ILogger<BackupMirror> logger)
     {
-        public sealed record Result(string Destination, bool Ok, string? Error);
+        public sealed record Result(string Destination, bool Ok, string? Error, DateTimeOffset? At = null);
 
         public bool IsActive => destinations.Count > 0;
 
@@ -204,6 +204,9 @@ namespace JuNotes.Backend.Backup
         public bool Encrypts => !string.IsNullOrEmpty(passphrase);
 
         public IReadOnlyList<Result> Last { get; private set; } = [];
+
+        // Told after every run, so the results can be kept beyond this instance (the settings page shows the last result of each destination).
+        public Func<IReadOnlyList<Result>, CancellationToken, Task>? Finished { get; set; }
 
         // A file to copy: where it is and under which name it arrives. A file in a place of its own (the key) is encrypted into the temporary folder, never next to its source.
         public sealed record MirrorFile(string Path, string Name, bool EncryptBesideSource = true);
@@ -231,16 +234,28 @@ namespace JuNotes.Backend.Backup
                         }
                     }
 
-                    results.Add(new Result(destination.Name, true, null));
+                    results.Add(new Result(destination.Name, true, null, DateTimeOffset.UtcNow));
                 }
                 catch (Exception error) when (error is IOException or HttpRequestException or UnauthorizedAccessException or JsonException or KeyNotFoundException or InvalidOperationException)
                 {
                     LogFailed(logger, destination.Name, error);
-                    results.Add(new Result(destination.Name, false, error.Message));
+                    results.Add(new Result(destination.Name, false, error.Message, DateTimeOffset.UtcNow));
                 }
             }
 
             Last = results;
+            if (Finished is { } finished)
+            {
+                try
+                {
+                    await finished(results, ct);
+                }
+                catch (Exception error) when (error is not OperationCanceledException)
+                {
+                    LogNotKept(logger, error);
+                }
+            }
+
             return results;
         }
 
@@ -288,6 +303,9 @@ namespace JuNotes.Backend.Backup
 
             return name;
         }
+
+        [LoggerMessage(Level = LogLevel.Warning, Message = "The results of copying the backup could not be kept")]
+        private static partial void LogNotKept(ILogger logger, Exception exception);
 
         [LoggerMessage(Level = LogLevel.Warning, Message = "Copying the backup to {Destination} failed")]
         private static partial void LogFailed(ILogger logger, string destination, Exception exception);
