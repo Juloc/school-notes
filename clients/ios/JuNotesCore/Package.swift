@@ -9,7 +9,8 @@ let package = Package(
         .library(name: "JuNotesCore", targets: ["JuNotesCore"]),
     ],
     targets: [
-        .target(name: "JuNotesCore"),
+        // whats-new.json: one sentence per app version (PLAN-1.0 A4), edited with each release.
+        .target(name: "JuNotesCore", resources: [.process("Resources")]),
         .testTarget(name: "JuNotesCoreTests", dependencies: ["JuNotesCore"]),
     ]
 )
