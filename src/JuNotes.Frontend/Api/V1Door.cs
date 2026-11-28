@@ -9,6 +9,7 @@ using JuNotes.Backend.Assets;
 using JuNotes.Backend.Backup;
 using JuNotes.Backend.Data.Sync;
 using JuNotes.Backend.School;
+using JuNotes.Backend.Library;
 using JuNotes.Backend.Service;
 using JuNotes.Frontend.Admin;
 using JuNotes.Integrations.Codex;
@@ -232,6 +233,27 @@ namespace JuNotes.Frontend.Api
             });
             sync.MapGet("/info", (BackupService backup, TimeProvider time) => Json(new { serverTime = time.GetUtcNow(), lastBackupAt = backup.Latest()?.At }));
             sync.MapGet("/pull", async (long? since, int? limit, HttpContext context, SyncService service, CancellationToken ct) => Json(await service.PullAsync(since ?? 0, limit ?? SyncService.MaxChanges, PersonId(context), ct)));
+
+            // Resetting a notebook to an earlier state (PLAN-1.0 A6), additive: for the device's own person only, a notebook of somebody else is a 404 like none.
+            var notebookApi = secured.MapGroup("/notebooks");
+            notebookApi.MapGet("/{id:guid}/history", async (Guid id, HttpContext context, NotebookHistory history, CancellationToken ct) =>
+                await history.MomentsAsync(id, PersonId(context), ct) is { } moments ? Json(new { moments }) : Results.NotFound());
+            notebookApi.MapPost("/{id:guid}/reset", async (Guid id, ResetRequest body, HttpContext context, NotebookHistory history, AuditStore audit, CancellationToken ct) =>
+            {
+                if (body.At is not { } at)
+                {
+                    return Results.Problem("Name the moment to go back to.", statusCode: 400);
+                }
+
+                var (result, refusal) = await history.ResetAsync(id, PersonId(context), at, ct);
+                if (result is null)
+                {
+                    return refusal == ResetRefusal.NotFound ? Results.NotFound() : Results.Problem("Only the last thirty days, and not before the notebook existed.", statusCode: 409);
+                }
+
+                await audit.AddAsync(OwnerOf(context).Person?.Name ?? "app", "notebook.reset", Base.Web.Auth.RequestIdentity.ClientIp(context), $"notebook {id} to {at:u}: {result.Restored} restored, {result.Removed} removed", ct);
+                return Json(result);
+            });
 
             var schoolApi = secured.MapGroup("/school").AddEndpointFilter(OnlyWhatIsHeldForEverybody);
             schoolApi.MapGet("/status", (SchoolImportService import) => Json(import.Status));

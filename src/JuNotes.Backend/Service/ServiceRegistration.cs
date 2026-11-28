@@ -79,6 +79,7 @@ namespace JuNotes.Backend.Service
             services.AddSingleton<SchoolImportService>();
             services.AddSingleton<Libraries>();
             services.AddSingleton<ShareStore>();
+            services.AddSingleton<NotebookHistory>();
             services.AddSingleton<HealthService>();
             services.AddSingleton<SyncService>();
             services.AddSingleton(new SyncAccess(configuration["Sync:Token"]));
