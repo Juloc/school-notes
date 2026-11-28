@@ -317,7 +317,7 @@ struct FolderEditorSheet: View {
                     Toggle("Enthält Daten von Kindern", isOn: $sensitive)
                     TextField("Stichwörter, durch Komma getrennt", text: $tags)
                 } footer: {
-                    Text("Favoriten stehen auf „Heute“. Was Daten von Kindern enthält, geht nicht ohne dein Ja an die KI, nicht an Paperless und steht nicht in der Systemsuche. Das gilt für alles darin.")
+                    Text("Favoriten stehen auf „Heute“. Was Daten von Kindern enthält, geht nicht ohne dein Ja an die KI und steht nicht in der Systemsuche. Das gilt für alles darin.")
                 }
                 Section("Farbe in der Seitenleiste") {
                     LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 8)) {
