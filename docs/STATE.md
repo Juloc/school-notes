@@ -23,6 +23,10 @@ auf die gemeinsame Basis um (Entscheidungen vom 24.11.2026 in SCOPE.md).
 
 ## Nächster Schritt
 
+**Ab 28.11.2026 gilt der [Plan bis notes 1.0](PLAN-1.0.md)** (Entscheidungen des Eigentümers nach der Recherche über Notiz-Apps). Eine Bau-Sitzung (Sonnet 5.5)
+baut ihn Phase für Phase auf eigenen Branches mit Pull Request; die Lead-Sitzung prüft, mergt, veröffentlicht und spielt ein, jeweils mit dem Ja des Eigentümers.
+Paperless entfällt.
+
 **Stand 28.11.2026: v0.4.0 (Anmeldung in der App) ist veröffentlicht und eingespielt.** Dieser Chat ist seit dem 27.11. selbst für JuNotes zuständig (Entscheidung des Eigentümers, über den
 JulOS-Chat): eigenes Review mit einem unabhängigen Helfer, Push, Release und Einspielen nur mit dem Ja des Eigentümers. Was jetzt gilt:
 
