@@ -32,7 +32,14 @@ extension AppModel {
         await apply(ServerSettings(urlString: server.absoluteString, token: paired.token, personName: paired.personName))
     }
 
-    /// Removes the device on the server too, then forgets the key. The notebooks stay on the iPad. Without a network the key is forgotten all the same,
+    /// Syncs once more and says how many changes still lie only on this iPad (PLAN-1.0 A1). Signing out asks with this number first; it never deletes them.
+    func syncBeforeSignOut() async -> Int {
+        await syncNow()
+        return (try? await store.pendingCount()) ?? 0
+    }
+
+    /// Removes the device on the server too, then forgets the key. The notebooks and the changes not yet sent stay on the iPad (rule 6:
+    /// nothing unsaved is thrown away) and go out when the same account signs in again. Without a network the key is forgotten all the same,
     /// and the device stays in the list on the web until somebody removes it there.
     func signOut() async {
         if let url = settings.url, !settings.token.isEmpty {

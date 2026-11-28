@@ -11,6 +11,8 @@ struct SettingsView: View {
     @State private var working = false
     @State private var showCode = false
     @State private var confirmSignOut = false
+    /// What signing out found still waiting, for the question; nil when everything is on the server.
+    @State private var signOutWarning: String?
     @State private var testResult: String?
 
     private var server: URL? { ServerSettings(urlString: address, token: "", personName: "").url }
@@ -45,10 +47,13 @@ struct SettingsView: View {
                 }
             }
             .confirmationDialog("Abmelden?", isPresented: $confirmSignOut, titleVisibility: .visible) {
-                Button("Abmelden", role: .destructive) { Task { working = true; await model.signOut(); working = false } }
+                if signOutWarning != nil {
+                    Button("Erst abgleichen") { Task { await askToSignOut() } }
+                }
+                Button(signOutWarning == nil ? "Abmelden" : "Trotzdem abmelden", role: .destructive) { Task { working = true; await model.signOut(); working = false } }
                 Button("Abbrechen", role: .cancel) {}
             } message: {
-                Text("Das iPad wird auch auf dem Server entfernt. Deine Hefte bleiben auf dem iPad; was noch nicht abgeglichen ist, geht mit, wenn du dich wieder mit demselben Konto anmeldest.")
+                Text(signOutWarning ?? "Das iPad wird auch auf dem Server entfernt. Deine Hefte bleiben auf dem iPad.")
             }
         }
         .presentationDetents([.large])
@@ -65,7 +70,7 @@ struct SettingsView: View {
             }
             .disabled(working)
             if let testResult { Text(testResult).font(.footnote).foregroundStyle(.secondary) }
-            Button("Abmelden", role: .destructive) { confirmSignOut = true }
+            Button("Abmelden", role: .destructive) { Task { await askToSignOut() } }
                 .disabled(working)
         } header: {
             Text("Server")
@@ -130,6 +135,15 @@ struct SettingsView: View {
         } catch {
             message = "Das Anmeldefenster ließ sich nicht öffnen. Prüfe die Adresse."
         }
+    }
+
+    /// Syncs first, then asks; the question names what is still only on this iPad (PLAN-1.0 A1).
+    private func askToSignOut() async {
+        working = true
+        let pending = await model.syncBeforeSignOut()
+        working = false
+        signOutWarning = SignOutCheck.warning(pending: pending)
+        confirmSignOut = true
     }
 
     private func test() async {
