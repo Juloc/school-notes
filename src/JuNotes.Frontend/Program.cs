@@ -57,6 +57,8 @@ builder.AddBase(new BaseAppOptions("notes", "School Notes", typeof(Program).Asse
     MigrationTable = "base_migrations",
     // The contract with the iPad app: the instance token, no session (SEC-07).
     Doors = [new ApiDoor(V1Door.Prefix, V1Door.CheckAsync, V1Door.MaxBodyBytes)],
+    // Google's way back after "Mit Google verbinden" (backups): it protects itself with the state of a sign-in an administrator started (BackupSettingsApi).
+    PublicPaths = [BackupSettingsApi.CallbackPath],
 });
 builder.Services.AddSingleton<CodexLoginSession>();
 // A connection of its own without a time limit for what may take long on a big table (the schema upgrade and the giving of old rows to their owner).
@@ -70,6 +72,9 @@ builder.Services.AddSingleton<SharedToken>();
 builder.Services.AddSingleton<FreshSecondFactor>();
 builder.Services.AddSingleton<ISecurityLog, SecurityLog>();
 builder.Services.AddSingleton<PersonNotes>();
+builder.Services.AddSingleton<BackupSettings>();
+builder.Services.AddSingleton<JuNotes.Backend.Backup.IBackupMirrorSource>(provider => provider.GetRequiredService<BackupSettings>());
+builder.Services.AddSingleton<DriveSignIns>();
 // After the base, so that the one data source of the server is ours (the base asks for "the" NpgsqlDataSource and gets this one).
 builder.Services.AddJuNotesServices(builder.Configuration);
 builder.Services.AddJuNotesWorkers();
@@ -124,6 +129,7 @@ app.MapDevicesApi();
 app.MapSharesApi();
 app.MapDevicesAdminApi();
 app.MapAdminApi();
+app.MapBackupSettingsApi();
 app.MapGet("/health/live", () => Results.Ok());
 app.MapGet("/health/ready", async (HealthService health, CancellationToken ct) => await health.IsReadyAsync(ct) ? Results.Ok() : Results.StatusCode(503));
 

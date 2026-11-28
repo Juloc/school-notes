@@ -27,6 +27,12 @@ namespace JuNotes.Backend.Tests
         // A stand-in for pg_dump, for tests that only need a backup to be made (the real one must be of the version of the server).
         public string? PgDump { get; init; }
 
+        // Services the test puts in place of the server's own (after the server has registered its own).
+        public Action<IServiceCollection>? TestServices { get; init; }
+
+        // Settings beyond the usual ones (the environment of the server).
+        public Dictionary<string, string> Settings { get; init; } = [];
+
         public string BackupDirectory { get; } = Path.Combine(Path.GetTempPath(), "junotes-admin-" + Guid.NewGuid().ToString("N"));
 
         public AdminHost(TestDatabase database, string codex, (string Url, string Token)? paperless = null)
@@ -54,6 +60,15 @@ namespace JuNotes.Backend.Tests
             // A test server has no remote address: a request may name one in X-Test-Remote (set before anything else looks at the connection), so tests can speak as different
             // addresses, with and without a proxy in front.
             builder.ConfigureServices(services => services.AddSingleton<IStartupFilter, TestRemote>());
+            foreach (var (key, value) in Settings)
+            {
+                builder.UseSetting(key, value);
+            }
+
+            if (TestServices is { } replace)
+            {
+                Microsoft.AspNetCore.TestHost.WebHostBuilderExtensions.ConfigureTestServices(builder, replace);
+            }
 
             if (_paperless is { } paperless)
             {
