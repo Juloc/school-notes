@@ -4,6 +4,9 @@ Stand: 24.11.2026. **Entwurf zur Durchsicht durch den Orchestrator.** Es wird ni
 kein Seitenentwurf: Das Aussehen kommt aus dem Baukasten der Basis (dort ändert es sich gerade, 0.3.x), hier steht nur die Struktur.
 Technische Einzelheiten stehen in [ARCHITECTURE.md](ARCHITECTURE.md), der heutige Stand in [STATE.md](STATE.md).
 
+**28.11.2026:** Reihenfolge und Umfang bis 1.0 stehen jetzt in [PLAN-1.0.md](PLAN-1.0.md) (mit Zoom-Fenster, Tabs, Seitengrößen, Vorlagen, gemeinsamem Schreiben,
+Ton zu Strichen, Schreiben im Web, iPhone). Paperless entfällt; eine Mac-App ist nicht geplant.
+
 ## Das Ziel in einem Satz
 
 `notes` ist ein Notizbuch für mehrere Menschen, das im Browser und auf iPad und iPhone dieselben Hefte zeigt, jede Person nur die eigenen sieht, ohne
