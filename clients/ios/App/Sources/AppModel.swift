@@ -35,7 +35,7 @@ final class AppModel {
     var pendingPageID: UUID?
     var scannerOrigin: ScanOrigin?
     var learnRequest: LearnRequest?
-    /// A message for her, shown once: the result of sending to Paperless, a failed export.
+    /// A message for her, shown once: a failed export, a refused sign-in.
     var notice: String?
     var shareItem: ShareItem?
     var pendingScan: PendingScan?

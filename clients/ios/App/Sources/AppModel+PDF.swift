@@ -104,33 +104,4 @@ extension AppModel {
             return nil
         }
     }
-
-    /// Sends the notebook to Paperless through the server, with its subject as a tag.
-    func sendToPaperless(_ notebook: Notebook) async {
-        guard !isSensitive(notebook) else {
-            notice = "„\(notebook.title)“ enthält Daten von Kindern und wird nicht an Paperless gesendet."
-            return
-        }
-        guard let transport = makeTransport() else {
-            notice = "Der Server ist noch nicht eingerichtet. Trage Adresse und Schlüssel in den Einstellungen ein."
-            return
-        }
-        guard let data = try? await NotebookExporter.pdf(for: notebook, store: store) else {
-            notice = "Das PDF konnte nicht erstellt werden."
-            return
-        }
-        let subject = subject(of: notebook)?.name
-        do {
-            try await transport.sendToPaperless(pdf: data, title: notebook.title, tags: [subject, "JuNotes"].compactMap { $0 })
-            notice = "„\(notebook.title)“ liegt jetzt in Paperless."
-        } catch ExportError.notSetUp {
-            notice = "Paperless ist auf dem Server noch nicht eingerichtet. Das macht der Admin."
-        } catch ExportError.refused(let text), ExportError.failed(let text) {
-            notice = text
-        } catch ExportError.noNetwork {
-            notice = "Kein Netz. Zum Senden braucht das iPad eine Verbindung zum Server."
-        } catch {
-            notice = "Der Server antwortet nicht."
-        }
-    }
 }

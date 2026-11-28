@@ -66,7 +66,7 @@ public struct Subject: SyncEntity {
     public var grading: GradingSettings
     public var favorite: Bool
     public var tags: [String]
-    /// Holds data about children: nothing in it goes to the AI, to Paperless or into the system search without her saying yes.
+    /// Holds data about children: nothing in it goes to the AI or into the system search without her saying yes.
     public var sensitive: Bool
     /// Marks the folder as a school year: the year it begins in, so 2026 is 2026/27. Subjects inside belong to that year.
     public var schoolYear: Int?
