@@ -33,6 +33,11 @@ struct SettingsView: View {
                 } footer: {
                     Text("Das iPad meldet sich selbst. Es schaut alle paar Stunden im Hintergrund nach, die Meldungen kommen also nicht auf die Sekunde genau. Erlaubnis dafür steht unter Einstellungen des iPads, School Notes, Mitteilungen.")
                 }
+
+                Section {
+                    NavigationLink("Was ist neu") { WhatsNewList(entries: WhatsNew.entries()).navigationTitle("Was ist neu") }
+                    LabeledContent("Version", value: WhatsNewState.currentVersion)
+                }
             }
             .navigationTitle("Einstellungen")
             .navigationBarTitleDisplayMode(.inline)
