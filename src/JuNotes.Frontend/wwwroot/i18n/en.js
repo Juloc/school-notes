@@ -245,7 +245,7 @@ export default {
   'adm.purgeText': 'Afterwards {name} can be deleted under People. To only end the access, block {name} instead; the notebooks then stay.',
   'adm.purgeNext': 'Next',
   'adm.purgeSure': 'Really delete everything of {name}?',
-  'adm.purgeNumbers': 'This removes {rows} entries ({pages} of them pages), {files} files, {devices} devices and {shares} shares. A backup is made first; only from it can anything come back.',
+  'adm.purgeNumbers': 'This removes {rows} entries (pages among them: {pages}), {files} files, {devices} devices and {shares} shares. A backup is made first; only from it can anything come back.',
   'adm.purgeDo': 'Delete for good',
   'adm.purged': 'The notebooks of {name} are deleted.',
   'err.person.has_notes': 'This person still has notebooks, files or devices here. Block them, or delete their notebooks first (Administration, Devices).',
