@@ -1,7 +1,7 @@
 /* Setting a notebook back to an earlier state (PLAN-1.0 A6): the moments of the last thirty days, by day, and the reset after one question. The server decides what may be
  * reset (only one's own notebook) and writes the reset as new changes, so it reaches the iPad like any other change and can itself be reset. */
 import { t, fmtDay, locale } from '/base/i18n.js';
-import { h, api, toast, openDialog, confirmDialog, emptyState } from '/base/base.js';
+import { h, api, toast, openDialog, confirmDialog, emptyState, errorText, ApiError } from '/base/base.js';
 import { API } from './util.js';
 
 const time = (at) => new Date(at).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' });
@@ -30,10 +30,12 @@ export async function resetDialog(notebook) {
     actions: [{ label: t('common.cancel'), kind: 'ghost' }],
   });
 
+  // The list closes first, so only the question stands on the page.
   async function choose(moment, day) {
-    if (!await confirmDialog({ title: t('reset.sure', { day, time: time(moment.at) }), text: t('reset.sureText'), confirmLabel: t('reset.do'), danger: true })) return;
-    await api('POST', `${API}/notebooks/${encodeURIComponent(notebook.id)}/reset`, { at: moment.at });
     dialog.close();
+    if (!await confirmDialog({ title: t('reset.sure', { day, time: time(moment.at) }), text: t('reset.sureText'), confirmLabel: t('reset.do'), danger: true })) return;
+    try { await api('POST', `${API}/notebooks/${encodeURIComponent(notebook.id)}/reset`, { at: moment.at }); }
+    catch (e) { if (!(e instanceof ApiError)) throw e; toast(errorText(e), { kind: 'danger' }); return; }
     toast(t('reset.done'), { kind: 'ok' });
     location.reload();
   }

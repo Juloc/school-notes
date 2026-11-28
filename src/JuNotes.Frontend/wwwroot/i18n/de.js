@@ -245,7 +245,7 @@ export default {
   'adm.purgeText': 'Damit lässt sich {name} danach unter Personen löschen. Willst du nur den Zugang beenden, sperre {name} stattdessen; dann bleiben die Hefte.',
   'adm.purgeNext': 'Weiter',
   'adm.purgeSure': 'Wirklich alles von {name} löschen?',
-  'adm.purgeNumbers': 'Es gehen {rows} Einträge (davon {pages} Seiten), {files} Dateien, {devices} Geräte und {shares} Freigaben. Vorher entsteht eine Sicherung; nur aus ihr kommt etwas zurück.',
+  'adm.purgeNumbers': 'Es gehen {rows} Einträge (Seiten darunter: {pages}), {files} Dateien, {devices} Geräte und {shares} Freigaben. Vorher entsteht eine Sicherung; nur aus ihr kommt etwas zurück.',
   'adm.purgeDo': 'Endgültig löschen',
   'adm.purged': 'Die Hefte von {name} sind gelöscht.',
   'err.person.has_notes': 'Diese Person hat hier noch Hefte, Dateien oder Geräte. Sperre sie, oder lösche zuerst ihre Hefte (Verwaltung, Geräte).',

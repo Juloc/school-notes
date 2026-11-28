@@ -129,7 +129,7 @@ export async function profilesPage() {
 
 /* ---------- devices and the shared token ---------- */
 export async function devicesPage() {
-  const [d, tok] = await Promise.all([api('GET', `${A}/devices`), api('GET', `${A}/shared-token`)]);
+  const [d, tok, me] = await Promise.all([api('GET', `${A}/devices`), api('GET', `${A}/shared-token`), api('GET', '/api/auth/me')]);
   const state = !tok.configured ? [t('adm.tokNotSet'), ''] : tok.enabled ? [t('adm.tokOn'), 'ok'] : [t('adm.tokOff'), 'warn'];
   const use = tok.recentAddresses ? tp('adm.tokUse', tok.recentAddresses, { when: tok.lastUse ? fmtDate(tok.lastUse) : '' }) : t('adm.tokUseNone');
 
@@ -173,7 +173,8 @@ export async function devicesPage() {
       if (!await confirmDialog({ title: t('adm.purgeSure', { name: p.name }), text: numbers, confirmLabel: t('adm.purgeDo'), danger: true })) return;
       await act(purge, api('POST', `${A}/people/${p.id}/notes/purge`, { rows: n.liveRows, files: n.files }), () => { toast(t('adm.purged', { name: p.name }), { kind: 'ok' }); location.reload(); });
     });
-    return row(p.name, tp('adm.devicesN', p.devices) + (p.state === 'active' ? '' : ` · ${t('adm.blocked')}`), h('span', { class: 'cluster' }, revoke, purge));
+    // not for oneself: the server refuses one's own notebooks here
+    return row(p.name, tp('adm.devicesN', p.devices) + (p.state === 'active' ? '' : ` · ${t('adm.blocked')}`), h('span', { class: 'cluster' }, revoke, p.name.toLowerCase() === String(me.user || '').toLowerCase() ? null : purge));
   });
 
   const body = h('div', { class: 'page stack l' }, tabs('devices'),
