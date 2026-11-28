@@ -3,6 +3,7 @@ import { t, tp } from '/base/i18n.js';
 import { h, icon, api, field, emptyState, badge, notice } from '/base/base.js';
 import { API, listAll, coverEl, dotEl, pictureEl } from './util.js';
 import { shareDialog } from './shares.js';
+import { resetDialog } from './history.js';
 
 const folderIcon = (folder) => (folder.isSubject ? 'file' : 'folder');
 
@@ -80,10 +81,12 @@ async function showNotebook(id, shared) {
     h('span', { class: 'row-end' }, page.contentType !== 'drawing' ? badge(t(`lib.type.${page.contentType}`)) : null, icon('right'))));
   const share = shared ? null : h('button', { class: 'btn outline', type: 'button' }, icon('user'), t('share.button'));
   if (share) share.addEventListener('click', () => shareDialog(notebook));
+  const reset = shared ? null : h('button', { class: 'btn ghost', type: 'button' }, icon('clock'), t('reset.button'));
+  if (reset) reset.addEventListener('click', () => resetDialog(notebook));
   const body = h('div', { class: 'page stack l' },
     shared ? notice(t('shared.readonly', { name: notebook.ownerName })) : null,
     holders.length ? notice(t('share.sharedWith', { names: holders.map((x) => x.recipientName).join(', ') })) : null,
-    h('div', { class: 'notebook-head' }, coverEl(notebook, 'small', shared ? `${API}/shared/assets` : undefined), h('p', { class: 'muted', text: tp('lib.pages', pages.length) }), share),
+    h('div', { class: 'notebook-head' }, coverEl(notebook, 'small', shared ? `${API}/shared/assets` : undefined), h('p', { class: 'muted', text: tp('lib.pages', pages.length) }), share, reset),
     pages.length ? h('div', { class: 'list' }, rows) : emptyState({ icon: 'file', title: t('lib.noPages.title'), text: t('lib.noPages.text') }));
   return { title: notebook.title, back: shared ? '#/' : (notebook.folderId ? `#/folder/${notebook.folderId}` : '#/'), body };
 }

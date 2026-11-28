@@ -53,6 +53,7 @@ struct FolderView: View {
     @State private var path: [UUID] = []
     @State private var editor: FolderEditorTarget?
     @State private var editingNotebook: Notebook?
+    @State private var resetting: Notebook?
     @State private var moving: MoveItem?
     @State private var deleting: Subject?
 
@@ -137,6 +138,7 @@ struct FolderView: View {
         .sheet(isPresented: $showNewNotebook) { NewNotebookSheet() }
         .sheet(item: $editor) { FolderEditorSheet(target: $0) }
         .sheet(item: $editingNotebook) { NotebookEditorSheet(notebook: $0) }
+        .sheet(item: $resetting) { ResetNotebookSheet(notebook: $0) }
         .sheet(item: $moving) { MoveSheet(item: $0) }
         .confirmationDialog("Ordner löschen?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), presenting: deleting) { folder in
             Button("„\(folder.name)“ löschen", role: .destructive) { Task { await model.deleteFolder(folder) } }
@@ -253,6 +255,7 @@ struct FolderView: View {
                 Button(notebook.favorite ? "Kein Favorit mehr" : "Als Favorit", systemImage: notebook.favorite ? "star.slash" : "star") { Task { await model.toggleFavorite(notebook) } }
                 Button("Name und Cover", systemImage: "paintbrush") { editingNotebook = notebook }
                 Button("Verschieben", systemImage: "folder") { moving = MoveItem(subject: .notebook(notebook)) }
+                Button("Früherer Stand", systemImage: "clock.arrow.circlepath") { resetting = notebook }
                 Button("In den Papierkorb", systemImage: "trash", role: .destructive) { Task { await model.moveToTrash(notebook) } }
             }
     }
