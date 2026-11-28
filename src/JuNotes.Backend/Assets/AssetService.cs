@@ -147,6 +147,9 @@ namespace JuNotes.Backend.Assets
             }
         }
 
+        // Removes the file itself (the row in assets is the caller's); a file that is not there is fine.
+        public void DeleteFile(Guid id) => File.Delete(PathFor(id));
+
         public (Stream Stream, string ContentType)? Open(Guid id)
         {
             var path = PathFor(id);

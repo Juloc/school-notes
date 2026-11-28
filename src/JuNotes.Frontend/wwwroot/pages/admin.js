@@ -163,7 +163,17 @@ export async function devicesPage() {
       if (!await confirmDialog({ title: t('adm.revokeTitle', { name: p.name }), text: t('adm.revokeText', { name: p.name, n: p.devices }), confirmLabel: t('adm.revokeAll'), danger: true })) return;
       await act(revoke, api('POST', `${A}/people/${p.id}/devices/revoke`), () => { toast(t('adm.revoked'), { kind: 'ok' }); location.reload(); });
     });
-    return row(p.name, tp('adm.devicesN', p.devices) + (p.state === 'active' ? '' : ` · ${t('adm.blocked')}`), revoke);
+    // Deleting a person's notes for good (ARCHITECTURE 10.3): asked twice, the second time with the numbers, which go to the server; a backup comes first.
+    const purge = h('button', { class: 'btn ghost danger', type: 'button', text: t('adm.purge') });
+    purge.addEventListener('click', async () => {
+      let n;
+      try { n = await busy(purge, api('GET', `${A}/people/${p.id}/notes`)); } catch (e) { if (!(e instanceof ApiError)) throw e; toast(errorText(e), { kind: 'danger' }); return; }
+      if (!await confirmDialog({ title: t('adm.purgeTitle', { name: p.name }), text: t('adm.purgeText', { name: p.name }), confirmLabel: t('adm.purgeNext'), danger: true })) return;
+      const numbers = t('adm.purgeNumbers', { rows: fmtNumber(n.liveRows), pages: fmtNumber(n.rows.page || 0), files: fmtNumber(n.files), devices: fmtNumber(n.devices), shares: fmtNumber(n.shares) });
+      if (!await confirmDialog({ title: t('adm.purgeSure', { name: p.name }), text: numbers, confirmLabel: t('adm.purgeDo'), danger: true })) return;
+      await act(purge, api('POST', `${A}/people/${p.id}/notes/purge`, { rows: n.liveRows, files: n.files }), () => { toast(t('adm.purged', { name: p.name }), { kind: 'ok' }); location.reload(); });
+    });
+    return row(p.name, tp('adm.devicesN', p.devices) + (p.state === 'active' ? '' : ` · ${t('adm.blocked')}`), h('span', { class: 'cluster' }, revoke, purge));
   });
 
   const body = h('div', { class: 'page stack l' }, tabs('devices'),
