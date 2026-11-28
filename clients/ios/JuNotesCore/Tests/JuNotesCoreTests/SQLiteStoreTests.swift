@@ -8,6 +8,23 @@ struct SQLiteStoreTests {
 
     func store() throws -> SQLiteStore { try SQLiteStore(path: ":memory:") }
 
+    @Test func theStoreListsTrashedPagesOfEveryNotebookAndRestoresThem() async throws {
+        let store = try store()
+        let page = Page(id: uuid(5), notebookID: uuid(2), sort: "a")
+        try await store.put(Notebook(id: uuid(2), title: "Mathe", createdAt: created))
+        try await store.put(page)
+        try await store.put(Page(id: uuid(6), notebookID: uuid(2), sort: "b"))
+        #expect(try await store.trashedPages().isEmpty)
+
+        try await store.put(page.movedToTrash(at: created))
+        #expect(try await store.trashedPages().map(\.id) == [uuid(5)])
+        #expect(try await store.pages(notebookID: uuid(2)).map(\.id) == [uuid(6)])
+
+        try await store.put(page.movedToTrash(at: created).restored())
+        #expect(try await store.trashedPages().isEmpty)
+        #expect(try await store.pages(notebookID: uuid(2)).map(\.id) == [uuid(5), uuid(6)])
+    }
+
     @Test func aLocalWriteShowsAtOnceAndWaitsInTheOutbox() async throws {
         let store = try store()
         try await store.put(Subject(id: uuid(1), name: "Mathe"))
