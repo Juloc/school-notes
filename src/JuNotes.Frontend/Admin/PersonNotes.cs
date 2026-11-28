@@ -80,6 +80,8 @@ namespace JuNotes.Frontend.Admin
                 foreach (var sql in new[]
                 {
                     "delete from entities where owner_id = $1",
+                    "delete from entity_history where owner_id = $1",
+                    "delete from notebook_resets where owner_id = $1",
                     "delete from assets where owner_id = $1",
                     "delete from shares where owner_id = $1 or recipient_id = $1",
                     "delete from device_tokens where person_id = $1",

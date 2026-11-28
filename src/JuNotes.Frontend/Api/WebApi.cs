@@ -17,6 +17,8 @@ namespace JuNotes.Frontend.Api
 
     public sealed record PageView(PageDto Page, string NotebookType, string Svg);
 
+    public sealed record ResetRequest(DateTimeOffset? At);
+
     public sealed record SearchResult(IReadOnlyList<FolderDto> Folders, IReadOnlyList<NotebookDto> Notebooks);
 
     // The reading side of the web app, for the pages in the toolkit of the base. Every path is behind the session (the guard of the base) and answers only what belongs to the
@@ -65,6 +67,28 @@ namespace JuNotes.Frontend.Api
                 return await mine.NotebookAsync(id, ctx.RequestAborted) is null
                     ? Error.NotFound().ToHttp()
                     : Paged((await mine.PagesAsync(id, ctx.RequestAborted)).Select(Page).ToList(), limit, cursor, page => page.Id);
+            });
+
+            // Resetting a notebook to an earlier state (PLAN-1.0 A6): the moments to choose from, and the reset itself. Only the owner's own notebook; a shared one is not reset
+            // by its reader.
+            api.MapGet("/notebooks/{id:guid}/history", async (Guid id, HttpContext ctx, NotebookHistory history) =>
+                await history.MomentsAsync(id, ctx.Person().UserId, ctx.RequestAborted) is { } moments ? Results.Ok(new { moments }) : Error.NotFound().ToHttp());
+
+            api.MapPost("/notebooks/{id:guid}/reset", async (Guid id, ResetRequest body, HttpContext ctx, NotebookHistory history, Base.Accounts.AuditStore audit) =>
+            {
+                if (body.At is not { } at)
+                {
+                    return Error.Invalid("reset.at", "Name the moment to go back to.").ToHttp();
+                }
+
+                var (result, refusal) = await history.ResetAsync(id, ctx.Person().UserId, at, ctx.RequestAborted);
+                if (result is null)
+                {
+                    return refusal == ResetRefusal.NotFound ? Error.NotFound().ToHttp() : Error.Conflict("reset.out_of_range", "Only the last thirty days, and not before the notebook existed.").ToHttp();
+                }
+
+                await audit.AddAsync(ctx.Person().UserName, "notebook.reset", ctx.ClientIp(), $"notebook {id} to {at:u}: {result.Restored} restored, {result.Removed} removed", ctx.RequestAborted);
+                return Results.Ok(result);
             });
 
             // The page as it is drawn: the paper, her objects and her strokes as one picture, as the old web view drew it. The scan or PDF a page may stand on is a file of its own.
