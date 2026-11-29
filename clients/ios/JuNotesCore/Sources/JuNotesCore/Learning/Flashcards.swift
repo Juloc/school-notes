@@ -110,6 +110,9 @@ public struct Flashcard: SyncEntity {
         schedule = try values.decodeIfPresent(CardSchedule.self, forKey: .schedule) ?? CardSchedule()
     }
 
+    /// The pictures of its sides, which every device of hers needs (review D1).
+    public var assetIDs: [UUID] { [frontImageID, backImageID].compactMap(\.self) }
+
     public static func decode(_ record: SyncRecord) throws -> Flashcard {
         guard record.kind == kind, !record.deleted, let payload = record.payload, let parent = record.parentID else { throw EntityCoding.Failure.notDecodable(record.kind) }
         var card: Flashcard = try EntityCoding.entity(payload)

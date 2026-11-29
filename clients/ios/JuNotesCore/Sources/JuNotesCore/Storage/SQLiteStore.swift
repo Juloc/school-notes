@@ -222,7 +222,9 @@ public actor SQLiteStore: SyncStore {
         let folderCovers: [UUID] = try decoded(kind: .subject, parent: nil, filterParent: false).compactMap { try? Subject.decode($0) }.compactMap { $0.cover?.assetID }
         let notebookCovers: [UUID] = try decoded(kind: .notebook, parent: nil, filterParent: false).compactMap { try? Notebook.decode($0) }.compactMap { $0.cover?.assetID }
         let objectAssets: [UUID] = try decoded(kind: .object, parent: nil, filterParent: false).compactMap { try? PageObject.decode($0) }.compactMap(\.assetID)
-        return pageAssets + folderCovers + notebookCovers + objectAssets
+        // Cards made of her handwriting (PLAN-1.0 D1): the pictures of their sides.
+        let cardAssets: [UUID] = try decoded(kind: .card, parent: nil, filterParent: false).compactMap { try? Flashcard.decode($0) }.flatMap(\.assetIDs)
+        return pageAssets + folderCovers + notebookCovers + objectAssets + cardAssets
     }
 
     // MARK: Search
