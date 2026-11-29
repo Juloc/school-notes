@@ -40,6 +40,7 @@ export default {
   'study.noGrades.title': 'No marks yet',
   'study.noGrades.text': 'Marks you enter on the iPad appear here.',
   'study.noCards.title': 'No cards yet',
+  'study.handwriting': 'Handwriting',
   'study.noCards.text': 'Cards you make on the iPad appear here.',
   'study.noFolder': 'No folder',
   'study.entries.one': '{n} entry',

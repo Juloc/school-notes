@@ -40,6 +40,7 @@ export default {
   'study.noGrades.title': 'Noch keine Noten',
   'study.noGrades.text': 'Noten, die du auf dem iPad einträgst, erscheinen hier.',
   'study.noCards.title': 'Noch keine Karten',
+  'study.handwriting': 'Handschrift',
   'study.noCards.text': 'Karten, die du auf dem iPad anlegst, erscheinen hier.',
   'study.noFolder': 'Ohne Ordner',
   'study.entries.one': '{n} Eintrag',

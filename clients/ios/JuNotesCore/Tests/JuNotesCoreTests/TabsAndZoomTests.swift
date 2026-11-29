@@ -210,3 +210,23 @@ struct OutlineTests {
         #expect(try Page.decode(pageRecord).bookmarkTitle == "Satz des Pythagoras")
     }
 }
+
+struct HandwrittenCardTests {
+    @Test func aCardMadeOfHandwritingKeepsItsPicturesAndAnOldCardStillReads() throws {
+        let front = UUID(), back = UUID(), subject = UUID()
+        let card = Flashcard(subjectID: subject, front: "", back: "", frontImageID: front, backImageID: back)
+        let record = SyncRecord(kind: .card, id: card.id, parentID: subject, payload: try card.change().payload, deleted: false, seq: 1)
+        let read = try Flashcard.decode(record)
+        #expect(read.frontImageID == front && read.backImageID == back && read.front.isEmpty)
+        let old = SyncRecord(kind: .card, id: card.id, parentID: subject, payload: .object(["front": .string("Frage"), "back": .string("Antwort")]), deleted: false, seq: 2)
+        #expect(try Flashcard.decode(old).frontImageID == nil)
+        // a picture-only card from a newer app without any text is no failure either
+        let bare = SyncRecord(kind: .card, id: card.id, parentID: subject, payload: .object(["frontImageID": .string(front.uuidString), "backImageID": .string(back.uuidString)]), deleted: false, seq: 3)
+        #expect(try Flashcard.decode(bare).front.isEmpty)
+    }
+
+    @Test func aCoverStripIsAnObjectWithADefaultSize() {
+        let strip = PageObject(pageID: UUID(), type: .cover, x: 0, y: 0)
+        #expect(strip.width == 240 && strip.height == 44)
+    }
+}
