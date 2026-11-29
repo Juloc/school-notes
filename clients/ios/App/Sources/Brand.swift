@@ -65,6 +65,8 @@ struct ProgressRing: View {
 struct PageThumbnail: View {
     let page: Page
     let template: PageTemplate
+    /// The size of the sheet in page points (PLAN-1.0 C1).
+    var size: (width: Double, height: Double) = (PageGeometry.width, PageGeometry.height)
 
     @Environment(AppModel.self) private var model
     @State private var strokes: [Stroke] = []
@@ -72,9 +74,9 @@ struct PageThumbnail: View {
     var body: some View {
         ZStack {
             Color.white
-            PageBackground(template: template)
-            Canvas { context, size in
-                let scale = size.width / PageGeometry.width
+            PageBackground(template: template, logicalWidth: size.width)
+            Canvas { context, drawn in
+                let scale = drawn.width / size.width
                 for stroke in strokes where stroke.points.count > 1 {
                     var path = Path()
                     for (index, point) in stroke.points.enumerated() {
@@ -86,7 +88,7 @@ struct PageThumbnail: View {
             }
             .allowsHitTesting(false)
         }
-        .aspectRatio(PageGeometry.width / PageGeometry.height, contentMode: .fit)
+        .aspectRatio(size.width / size.height, contentMode: .fit)
         .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
         .shadow(color: .black.opacity(0.14), radius: 2, y: 1)
         .task(id: page.id) { strokes = (try? await model.store.strokes(pageID: page.id)) ?? [] }

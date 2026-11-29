@@ -53,7 +53,7 @@ struct PageGridSheet: View {
 
     private func cell(_ page: Page, number: Int) -> some View {
         VStack(spacing: 6) {
-            PageThumbnail(page: page, template: page.template ?? notebook.template)
+            PageThumbnail(page: page, template: page.template ?? notebook.template, size: PageGeometry.size(for: notebook, page: page))
                 .overlay(alignment: .topTrailing) {
                     if page.bookmarked { Image(systemName: "bookmark.fill").foregroundStyle(Brand.accent).padding(4) }
                 }

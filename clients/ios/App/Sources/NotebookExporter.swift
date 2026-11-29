@@ -8,8 +8,10 @@ enum NotebookExporter {
     @MainActor
     static func pdf(for notebook: Notebook, store: SQLiteStore) async throws -> Data {
         let pages = try await store.pages(notebookID: notebook.id)
-        let logical = PageGeometry.size(for: notebook.type)
-        let bounds = CGRect(x: 0, y: 0, width: logical.width, height: logical.height)
+        func bounds(of page: Page?) -> CGRect {
+            let size = PageGeometry.size(for: notebook, page: page)
+            return CGRect(x: 0, y: 0, width: size.width, height: size.height)
+        }
 
         var rendered: [(Page, [Stroke])] = []
         for page in pages { rendered.append((page, try await store.strokes(pageID: page.id))) }
@@ -17,10 +19,12 @@ enum NotebookExporter {
         let info: [String: Any] = [kCGPDFContextTitle as String: notebook.title, kCGPDFContextCreator as String: "School Notes"]
         let format = UIGraphicsPDFRendererFormat()
         format.documentInfo = info
-        return UIGraphicsPDFRenderer(bounds: bounds, format: format).pdfData { context in
+        return UIGraphicsPDFRenderer(bounds: bounds(of: pages.first), format: format).pdfData { context in
             for (page, strokes) in rendered {
-                context.beginPage()
-                draw(page, strokes: strokes, notebook: notebook, in: bounds, context: context.cgContext)
+                // every page in its own size (A5, Letter, landscape ...)
+                let pageBounds = bounds(of: page)
+                context.beginPage(withBounds: pageBounds, pageInfo: [:])
+                draw(page, strokes: strokes, notebook: notebook, in: pageBounds, context: context.cgContext)
             }
             if rendered.isEmpty { context.beginPage() }
         }

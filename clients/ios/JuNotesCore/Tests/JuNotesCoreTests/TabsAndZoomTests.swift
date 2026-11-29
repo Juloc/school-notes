@@ -87,3 +87,58 @@ struct TabsAndZoomTests {
         #expect(!mapping.shows(Stroke(points: [StrokePoint(x: 500, y: 700)])))
     }
 }
+
+struct PageSizeTests {
+    private func notebook(_ size: PageSizeKind? = nil, landscape: Bool = false, type: NotebookKind = .pages) -> Notebook {
+        Notebook(title: "Heft", type: type, createdAt: Date(timeIntervalSince1970: 1_800_000_000), pageSize: size, landscape: landscape)
+    }
+
+    @Test func aPageWithoutAnythingIsAnA4SheetAsBefore() {
+        let size = PageGeometry.size(for: notebook(), page: nil)
+        #expect(size.width == 595 && size.height == 842)
+    }
+
+    @Test func theNotebooksSizeAndTurningApplyUnlessThePageHasItsOwn() {
+        let book = notebook(.a5, landscape: true)
+        let inherits = Page(notebookID: book.id, sort: "a")
+        let own = Page(notebookID: book.id, sort: "b", pageSize: .letter, landscape: false)
+        let onlyTurned = Page(notebookID: book.id, sort: "c", landscape: false)
+        #expect(PageGeometry.size(for: book, page: inherits) == (595, 420))
+        #expect(PageGeometry.size(for: book, page: own) == (612, 792))
+        #expect(PageGeometry.size(for: book, page: onlyTurned) == (420, 595))
+    }
+
+    @Test func aWhiteboardKeepsItsOwnSize() {
+        let size = PageGeometry.size(for: notebook(.a5, landscape: true, type: .whiteboard), page: nil)
+        #expect(size.width == 3000 && size.height == 2000)
+    }
+
+    @Test func theNewFieldsTravelInThePayloadAndAnOldPayloadStillReads() throws {
+        let book = notebook(.letter, landscape: true)
+        let change = try book.change()
+        let record = SyncRecord(kind: .notebook, id: book.id, parentID: nil, payload: change.payload, deleted: false, seq: 1)
+        let back = try Notebook.decode(record)
+        #expect(back.pageSize == .letter && back.landscape)
+        let page = Page(notebookID: book.id, sort: "a", pageSize: .a5, landscape: true)
+        let pageRecord = SyncRecord(kind: .page, id: page.id, parentID: book.id, payload: try page.change().payload, deleted: false, seq: 2)
+        #expect(try Page.decode(pageRecord).pageSize == .a5)
+        // an unknown name from a newer version is no size, not a failure
+        let odd = SyncRecord(kind: .page, id: page.id, parentID: book.id, payload: .object(["sort": .string("a"), "pageSize": .string("tabloid")]), deleted: false, seq: 3)
+        #expect(try Page.decode(odd).pageSize == nil)
+        let old = SyncRecord(kind: .notebook, id: book.id, parentID: nil, payload: .object(["title": .string("Alt"), "createdAt": .string("2026-11-10T08:00:00Z")]), deleted: false, seq: 4)
+        #expect(try Notebook.decode(old).pageSize == nil)
+    }
+}
+
+struct NewPageTests {
+    @Test func aNewPageTakesThePaperAndTheSheetOfThePageBeforeButNotItsContent() {
+        let notebook = UUID()
+        var before = Page(notebookID: notebook, sort: "a", template: .grid, content: .scan(assetID: UUID()), heading: "Do", pageSize: .a5, landscape: true)
+        before.printedText = "Aufgabe"
+        let next = Page.following(before, in: notebook, sort: "b", autoCreated: true)
+        #expect(next.template == .grid && next.pageSize == .a5 && next.landscape == true)
+        #expect(next.content == .drawing && next.heading == nil && next.printedText == nil && next.autoCreated)
+        let first = Page.following(nil, in: notebook, sort: "i", autoCreated: false)
+        #expect(first.template == nil && first.pageSize == nil && first.landscape == nil)
+    }
+}

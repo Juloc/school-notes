@@ -17,6 +17,7 @@ struct NotebookView: View {
     @State private var showStickers = false
     @State private var showRecorder = false
     @State private var laser = false
+    @State private var setup: Page?
 
     var body: some View {
         Group {
@@ -64,6 +65,11 @@ struct NotebookView: View {
         }
         .task { await load() }
         .sheet(isPresented: $showText) { PageTextSheet(notebook: notebook, pageID: currentPageID) }
+        .sheet(item: $setup) { page in
+            PageSetupSheet(page: page, notebook: notebook) { changed in
+                if let index = pages.firstIndex(where: { $0.id == changed.id }) { pages[index] = changed }
+            }
+        }
         .sheet(isPresented: $showGrid) { PageGridSheet(notebook: notebook) { id in currentPageID = id } }
         .sheet(isPresented: $showStickers) {
             StickerSheet { kind, text, color in
@@ -85,7 +91,7 @@ struct NotebookView: View {
             VStack(spacing: 0) {
                 if model.editingObjects { ObjectInspector() }
                 if model.zoomOn, let pageID = currentPageID {
-                    let size = PageGeometry.size(for: notebook.type)
+                    let size = PageGeometry.size(for: notebook, page: pages.first { $0.id == pageID })
                     ZoomStrip(pageID: pageID, pageSize: CGSize(width: size.width, height: size.height))
                 }
             }
@@ -148,6 +154,7 @@ struct NotebookView: View {
                                      onNearBottom: { Task { await nearBottom(of: page) } })
                                 .id(page.id)
                                 .contextMenu {
+                                    Button("Papier und Größe", systemImage: "doc.badge.gearshape") { setup = page }
                                     Button("Seite löschen", systemImage: "trash", role: .destructive) { Task { await trash(page) } }
                                 }
                         }
@@ -171,7 +178,7 @@ struct NotebookView: View {
                 ForEach(Array(pages.enumerated()), id: \.element.id) { index, page in
                     let current = page.id == currentPageID
                     VStack(spacing: 4) {
-                        PageThumbnail(page: page, template: page.template ?? notebook.template)
+                        PageThumbnail(page: page, template: page.template ?? notebook.template, size: PageGeometry.size(for: notebook, page: page))
                             .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).stroke(Brand.accent, lineWidth: current ? 2.5 : 0))
                         Text("\(index + 1)").font(.caption2.weight(current ? .bold : .regular)).foregroundStyle(current ? Brand.accent : Color.secondary)
                     }
@@ -237,7 +244,7 @@ struct NotebookView: View {
     }
 
     private func addPage(auto: Bool) async {
-        let page = Page(notebookID: notebook.id, sort: PageOrder.key(after: pages.last?.sort, before: nil), autoCreated: auto)
+        let page = Page.following(pages.last, in: notebook.id, sort: PageOrder.key(after: pages.last?.sort, before: nil), autoCreated: auto)
         await model.write { try await model.store.put(page) }
         strokeCounts[page.id] = 0
         pages.append(page)
