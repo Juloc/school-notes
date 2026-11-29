@@ -21,6 +21,25 @@ struct TabsAndZoomTests {
         #expect(tabs.active == id(9))
     }
 
+    @Test func theTabUsedLongestAgoGoesNotTheLeftmost() {
+        var tabs = OpenTabs()
+        for n in 1...8 { tabs.open(id(n)) }
+        tabs.open(id(1)); tabs.open(id(2))                // 1 and 2 were used just now, 3 longest ago
+        tabs.open(id(9))
+        #expect(tabs.ids == [id(1), id(2), id(4), id(5), id(6), id(7), id(8), id(9)])
+        tabs.open(id(10))                                 // now 4
+        #expect(!tabs.ids.contains(id(4)) && tabs.ids.contains(id(1)) && tabs.active == id(10))
+    }
+
+    @Test func savedTabsWithoutAnOrderOfUseStillLoad() {
+        let old = Data(#"{"ids":["00000000-0000-0000-0000-000000000001","00000000-0000-0000-0000-000000000002"],"active":"00000000-0000-0000-0000-000000000001"}"#.utf8)
+        var tabs = OpenTabs.decode(old)
+        #expect(tabs.ids == [id(1), id(2)] && tabs.active == id(1))
+        #expect(tabs.used == [id(2), id(1)])
+        tabs.open(id(3))
+        #expect(OpenTabs.decode(tabs.encoded()) == tabs)
+    }
+
     @Test func closingPassesTheActiveTabToItsNeighbour() {
         var tabs = OpenTabs(ids: [id(1), id(2), id(3)], active: id(2))
         tabs.close(id(2))
