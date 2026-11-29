@@ -31,6 +31,9 @@ namespace JuNotes.Backend.Library
         public static readonly TimeSpan Keep = TimeSpan.FromDays(30);
         public static readonly TimeSpan Pause = TimeSpan.FromMinutes(5);
 
+        // How far before the first change in the window its "before" moment lies: less than any two changes apart, more than the microseconds PostgreSQL counts.
+        private static readonly TimeSpan BeforeFirst = TimeSpan.FromMilliseconds(1);
+
         private sealed record Version(string Kind, Guid Id, Guid? Parent, string? Payload, bool Deleted, DateTimeOffset? From, DateTimeOffset? To)
         {
             public bool IsCurrent => To is null;
@@ -38,7 +41,8 @@ namespace JuNotes.Backend.Library
             public bool StandsAt(DateTimeOffset at) => (From is null || From <= at) && (To is null || at < To);
         }
 
-        // The moments to choose from, newest first; null when the notebook is not this person's. The newest stretch is left out: it is the state the notebook is in now.
+        // The moments to choose from, newest first; null when the notebook is not this person's. The newest stretch is left out: it is the state the notebook is in now;
+        // the oldest moment is the state before the first stretch in the window, when the notebook stood then.
         public async Task<IReadOnlyList<HistoryMoment>?> MomentsAsync(Guid notebook, Guid? owner, CancellationToken ct)
         {
             await using var connection = await data.OpenConnectionAsync(ct);
@@ -71,6 +75,15 @@ namespace JuNotes.Backend.Library
             }
 
             moments.Reverse();
+
+            // The state just before the first change inside the window, if the notebook already stood then (made earlier, or before migration 0013): without it a quiet
+            // notebook with one accidental erase today would offer nothing. No change belongs to this moment, so it counts none.
+            var before = times.Count > 0 ? times[0] - BeforeFirst : since;
+            if (before > since && versions.Any(version => version.Kind == EntityKinds.Notebook && !version.Deleted && version.StandsAt(before)))
+            {
+                moments.Add(new HistoryMoment(before, 0));
+            }
+
             return moments;
         }
 
@@ -97,8 +110,20 @@ namespace JuNotes.Backend.Library
                 return (null, ResetRefusal.OutOfRange);
             }
 
-            // Which pages belonged to the notebook then; a page that came in from another notebook later is left where it is.
-            var pagesThen = versions.Where(version => version.Kind == EntityKinds.Page && version.StandsAt(at) && version.Parent == notebook).Select(version => version.Id).ToHashSet();
+            // A reset touches only what belongs to the notebook now (owner's rule of 29.11.2026). The pages it touches stand in it now and either stood in it at the moment or
+            // were made in it later. A page that came in from another notebook after the moment stays, with everything on it; a page that went to another notebook after
+            // the moment stays there, untouched.
+            var touched = new HashSet<Guid>();
+            foreach (var page in versions.Where(version => version.Kind == EntityKinds.Page).GroupBy(version => version.Id))
+            {
+                var pageThen = page.FirstOrDefault(version => version.StandsAt(at));
+                if (page.FirstOrDefault(version => version.IsCurrent)?.Parent == notebook
+                    && (pageThen is not null ? pageThen.Parent == notebook : page.All(version => version.Parent == notebook)))
+                {
+                    touched.Add(page.Key);
+                }
+            }
+
             var restored = 0;
             var removed = 0;
             var order = new[] { EntityKinds.Notebook, EntityKinds.Page, EntityKinds.Stroke, EntityKinds.PageObject };
@@ -106,12 +131,14 @@ namespace JuNotes.Backend.Library
             {
                 var then = group.FirstOrDefault(version => version.StandsAt(at));
                 var current = group.FirstOrDefault(version => version.IsCurrent);
-                if (group.Key.Kind == EntityKinds.Page && then is not null && then.Parent != notebook)
+                if (group.Key.Kind == EntityKinds.Page && !touched.Contains(group.Key.Id))
                 {
                     continue;
                 }
 
-                if (group.Key.Kind is not (EntityKinds.Notebook or EntityKinds.Page) && then is { Parent: { } page } && !pagesThen.Contains(page))
+                // A stroke or object is touched only on a touched page, now and at the moment.
+                if (group.Key.Kind is not (EntityKinds.Notebook or EntityKinds.Page)
+                    && (current?.Parent is not { } pageNow || !touched.Contains(pageNow) || (then?.Parent is { } pageThenId && !touched.Contains(pageThenId))))
                 {
                     continue;
                 }
