@@ -8,6 +8,7 @@ import { peopleCard } from '/base/people.js';
 import { hubCard } from '/base/hub.js';
 import de from '/i18n/de.js';
 import en from '/i18n/en.js';
+import { aiCard } from '/pages/aiswitch.js';
 import { homePage, folderPage, notebookPage, pagePage, searchPage, sharedNotebookPage, sharedPagePage } from '/pages/library.js';
 import { gradesPage, cardsPage } from '/pages/study.js';
 import { pairingCard } from '/pages/devices.js';
@@ -69,7 +70,7 @@ function run(me) {
   function settingsPage() {
     return {
       title: t('shell.settings'),
-      body: h('div', { class: 'page narrow stack l' }, appearanceCard(), securityCard(me), devicesCard(), pairingCard(), historyCard(),
+      body: h('div', { class: 'page narrow stack l' }, appearanceCard(), securityCard(me), devicesCard(), aiCard(), pairingCard(), historyCard(),
         admin ? peopleCard(me) : null, admin ? hubCard(me) : null, admin ? installationCard() : null, aboutCard(me)),
     };
   }

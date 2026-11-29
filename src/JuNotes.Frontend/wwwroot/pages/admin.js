@@ -174,7 +174,7 @@ export async function devicesPage() {
       await act(purge, api('POST', `${A}/people/${p.id}/notes/purge`, { rows: n.liveRows, files: n.files }), () => { toast(t('adm.purged', { name: p.name }), { kind: 'ok' }); location.reload(); });
     });
     // not for oneself: the server refuses one's own notebooks here
-    return row(p.name, tp('adm.devicesN', p.devices) + (p.state === 'active' ? '' : ` · ${t('adm.blocked')}`), h('span', { class: 'cluster' }, revoke, p.name.toLowerCase() === String(me.user || '').toLowerCase() ? null : purge));
+    return row(p.name, tp('adm.devicesN', p.devices) + (p.state === 'active' ? '' : ` · ${t('adm.blocked')}`) + (p.aiEnabled === false ? ` · ${t('adm.aiOff')}` : ''), h('span', { class: 'cluster' }, revoke, p.name.toLowerCase() === String(me.user || '').toLowerCase() ? null : purge));
   });
 
   const body = h('div', { class: 'page stack l' }, tabs('devices'),

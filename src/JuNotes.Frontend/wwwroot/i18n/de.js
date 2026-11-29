@@ -294,4 +294,11 @@ export default {
   'err.backup.nas_own': 'Der NAS-Ordner darf nicht der eigene Ordner der Sicherungen oder Dateien sein.',
   'err.backup.passphrase_short': 'Die Passphrase ist zu kurz.',
   'err.backup.drive_client': 'Trag zuerst Client-ID und Client-Geheimnis deiner Google-App ein und speichere.',
+  'ai.title': 'KI-Funktionen',
+  'ai.text': 'Quiz, Probetest, Karteikarten, Prüfen und Cover von der KI laufen nur, wenn du sie selbst aufrufst. Mit dem Schalter sind sie für dein Konto ganz aus, auch auf dem iPad.',
+  'ai.switch': 'KI-Funktionen verwenden',
+  'ai.hint': 'Aus: Es wird nichts an die KI geschickt. Wer das Konto verwaltet, sieht, dass sie aus ist.',
+  'ai.on': 'KI eingeschaltet.',
+  'ai.off': 'KI ausgeschaltet.',
+  'adm.aiOff': 'KI aus',
 };
