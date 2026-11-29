@@ -103,8 +103,9 @@ namespace JuNotes.Frontend.Admin
                 {
                     assets.DeleteFile(file);
                 }
-                catch (IOException)
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
                 {
+                    // The rows are gone and the deletion is written to the security log by the caller; a file that stays is never served again.
                 }
             }
 

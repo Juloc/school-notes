@@ -127,6 +127,7 @@ struct NotebookView: View {
             model.zoomFrame = nil
         }
         .onAppear {
+            model.openNotebookID = notebook.id
             model.writing = true
             model.applyCurrentPen()
             model.noteOpened(notebook)
@@ -136,7 +137,11 @@ struct NotebookView: View {
         }
         .onChange(of: model.pageRevision) { Task { await reloadPages() } }
         .onDisappear {
-            model.writing = false
+            // a tab switch may have opened the next notebook already; then it is still writing
+            if model.openNotebookID == notebook.id {
+                model.openNotebookID = nil
+                model.writing = false
+            }
             Task { await trimAutoPages() }
         }
     }
