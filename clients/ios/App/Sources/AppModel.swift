@@ -46,16 +46,33 @@ final class AppModel {
     var sidebar: SidebarItem?
     /// True while a notebook is open: the sidebar steps aside so the page gets the whole width.
     var writing = false
+    /// The notebook that is open. When one notebook replaces another, SwiftUI may show the new one before the old one is gone; only the one that is open here may
+    /// end `writing` when it goes.
+    var openNotebookID: UUID?
     /// Locked notebooks she opened since the app was last in the background.
     var unlocked: Set<UUID> = []
     /// Notebooks with data about children that she allowed to go to the AI since the app was last in the background.
     var aiAllowed: Set<UUID> = []
     /// Objects on pages (photos, text boxes, stickers) can be moved, turned and resized while this is on.
     var editingObjects = false
+    /// The selection tool (lasso) is on: pages are selected from instead of written on (PLAN-1.0 B4).
+    var lassoActive = false
+    /// The notebooks open as tabs (PLAN-1.0 B6), their titles, and a counter that asks the library to close the notebook that is open.
+    var tabs = AppModel.loadTabs()
+    var tabTitles: [UUID: String] = [:]
+    var leaveRevision = 0
+    /// The zoom window at the foot of the notebook is open (PLAN-1.0 B5), for which page, and which part of it the frame shows.
+    var zoomOn = false
+    var zoomPageID: UUID?
+    var zoomFrame: ZoomWindow?
+    /// The drawing of each page that is on the screen, so the lasso and the zoom window can reach it.
+    @ObservationIgnored var canvasHandles: [UUID: CanvasHandle] = [:]
     var selectedObject: PageObject?
     /// Counts up when an object changed, so the pages read their objects again.
     var objectRevision = 0
     var settings: ServerSettings
+    /// The pens in the bar under the title of a notebook (PLAN-1.0 B1).
+    var favoritePens = AppModel.loadPens()
 
     private let schoolCache: URL
     let plans: StudyPlanBook

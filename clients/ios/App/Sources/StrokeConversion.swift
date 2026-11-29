@@ -21,13 +21,17 @@ enum StrokeConversion {
         default: tool = .pen
         }
 
+        // A stroke can carry a transform (moved or scaled by PencilKit); the stored stroke is where it is seen, not where its path was first drawn.
         let path = pk.path
+        let transform = pk.transform
+        let scale = Double(sqrt(abs(transform.a * transform.d - transform.b * transform.c)))
         var points: [StrokePoint] = []
         var totalWidth = 0.0
         for index in 0..<path.count {
             let point = path[index]
-            totalWidth += Double(point.size.width)
-            points.append(StrokePoint(x: Double(point.location.x), y: Double(point.location.y), pressure: Double(point.force), altitude: Double(point.altitude), azimuth: Double(point.azimuth), roll: 0, time: point.timeOffset))
+            let location = point.location.applying(transform)
+            totalWidth += Double(point.size.width) * scale
+            points.append(StrokePoint(x: Double(location.x), y: Double(location.y), pressure: Double(point.force), altitude: Double(point.altitude), azimuth: Double(point.azimuth), roll: 0, time: point.timeOffset))
         }
         return Stroke(tool: tool, color: hex(pk.ink.color), width: path.count == 0 ? 2 : totalWidth / Double(path.count), points: points)
     }

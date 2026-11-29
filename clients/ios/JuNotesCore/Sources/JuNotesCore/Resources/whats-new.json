@@ -1,5 +1,9 @@
 [
   {
+    "version": "0.6.0",
+    "text": "Unter dem Titel liegen bis zu fünf Lieblingsstifte. Der gerade Textmarker zieht eine Linie, und Formen werden sauber, wenn du am Ende kurz hältst. Dazu kommen ein Auswahlwerkzeug, ein Zoom-Fenster zum Schreiben und Tabs für offene Hefte."
+  },
+  {
     "version": "0.5.0",
     "text": "Gelöschte Seiten liegen jetzt 30 Tage im Papierkorb, Abmelden gleicht vorher ab, und ein Heft lässt sich auf einen früheren Stand zurücksetzen. Der Knopf für Paperless ist weg."
   }

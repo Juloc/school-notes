@@ -16,6 +16,7 @@ struct PageView: View {
     @State private var pdfImage: UIImage?
     @State private var showSolution = false
     @State private var objects: [PageObject] = []
+    @State private var handle = CanvasHandle()
 
     var body: some View {
         let logical = PageGeometry.size(for: notebook.type)
@@ -71,14 +72,22 @@ struct PageView: View {
                     onStrokeCount: onStrokeCount,
                     onNearBottom: onNearBottom,
                     onStoreFailure: { model.storeFailed() },
-                    onChanged: { model.scheduleSync() }
+                    onChanged: { model.scheduleSync() },
+                    handle: handle
                 )
             } else {
                 ProgressView()
             }
             ObjectLayer(objects: model.editingObjects ? objects : objects.filter { $0.type == .audio }, displayWidth: displayWidth, logicalSize: CGSize(width: logical.width, height: logical.height), editable: model.editingObjects)
+            // the selection tool of our own (PLAN-1.0 B4) lies over everything while it is on
+            if model.lassoActive, strokes != nil {
+                LassoLayer(handle: handle, objects: objects, displayWidth: displayWidth, logicalSize: CGSize(width: logical.width, height: logical.height))
+            }
         }
         .overlay(alignment: .bottom) { additionsBox }
+        .overlay(alignment: .topLeading) { zoomFrame(logical: logical) }
+        .onAppear { model.canvasHandles[page.id] = handle }
+        .onDisappear { if model.canvasHandles[page.id] === handle { model.canvasHandles[page.id] = nil } }
         .overlay(alignment: .topTrailing) { solutionButton }
         .frame(width: displayWidth, height: height)
         .clipShape(RoundedRectangle(cornerRadius: 4))
@@ -92,6 +101,20 @@ struct PageView: View {
             if case .pdf(let assetID, let index) = page.content {
                 pdfImage = PDFPages.shared.image(assetID: assetID, pageIndex: index, width: displayWidth)
             }
+        }
+    }
+
+    /// The frame of the zoom window on this page: the part of the page the strip shows.
+    @ViewBuilder private func zoomFrame(logical: (width: Double, height: Double)) -> some View {
+        if model.zoomOn, model.zoomPageID == page.id, let frame = model.zoomFrame {
+            let scale = displayWidth / logical.width
+            Rectangle()
+                .stroke(Brand.accent, lineWidth: 2)
+                .background(Brand.accent.opacity(0.06))
+                .frame(width: frame.width * scale, height: frame.height * scale)
+                .offset(x: frame.x * scale, y: frame.y * scale)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
         }
     }
 

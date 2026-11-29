@@ -23,6 +23,7 @@ struct NotebookView: View {
             if notebook.type == .whiteboard { whiteboard } else { pageList }
         }
         .background(Color(.systemGroupedBackground))
+        .safeAreaInset(edge: .top, spacing: 0) { FavoritePensBar() }
         .navigationTitle(notebook.title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -51,6 +52,15 @@ struct NotebookView: View {
             ToolbarItem(placement: .primaryAction) {
                 Button("Scannen", systemImage: "doc.viewfinder") { model.scannerOrigin = ScanOrigin(notebook: notebook, afterPageID: currentPageID) }
             }
+            // new tools go to the end of the bar and nothing wanders (rule 4 of PLAN-1.0)
+            ToolbarItem(placement: .primaryAction) {
+                Button(model.zoomOn ? "Zoom-Fenster schließen" : "Zoom-Fenster", systemImage: "plus.magnifyingglass") { model.zoomOn.toggle() }
+                    .tint(model.zoomOn ? Brand.accent : nil)
+            }
+            ToolbarItem(placement: .primaryAction) {
+                Button(model.lassoActive ? "Auswahl beenden" : "Auswahl", systemImage: "lasso") { model.lassoActive.toggle() }
+                    .tint(model.lassoActive ? Brand.accent : nil)
+            }
         }
         .task { await load() }
         .sheet(isPresented: $showText) { PageTextSheet(notebook: notebook, pageID: currentPageID) }
@@ -71,15 +81,38 @@ struct NotebookView: View {
             }
         }
         .overlay { if laser { LaserOverlay() } }
-        .safeAreaInset(edge: .bottom, spacing: 0) { if model.editingObjects { ObjectInspector() } }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            VStack(spacing: 0) {
+                if model.editingObjects { ObjectInspector() }
+                if model.zoomOn, let pageID = currentPageID {
+                    let size = PageGeometry.size(for: notebook.type)
+                    ZoomStrip(pageID: pageID, pageSize: CGSize(width: size.width, height: size.height))
+                }
+            }
+        }
         .onDisappear {
             model.editingObjects = false
             model.selectedObject = nil
+            model.lassoActive = false
+            model.zoomOn = false
+            model.zoomFrame = nil
         }
-        .onAppear { model.writing = true }
+        .onAppear {
+            model.openNotebookID = notebook.id
+            model.writing = true
+            model.applyCurrentPen()
+            model.noteOpened(notebook)
+        }
+        .onChange(of: currentPageID) { _, id in
+            if let id { model.rememberPage(id, in: notebook.id) }
+        }
         .onChange(of: model.pageRevision) { Task { await reloadPages() } }
         .onDisappear {
-            model.writing = false
+            // a tab switch may have opened the next notebook already; then it is still writing
+            if model.openNotebookID == notebook.id {
+                model.openNotebookID = nil
+                model.writing = false
+            }
             Task { await trimAutoPages() }
         }
     }
@@ -191,7 +224,14 @@ struct NotebookView: View {
         }
         pages = loaded
         // A search result or a fresh scan asks for one page.
-        if let wanted = model.pendingPageID, loaded.contains(where: { $0.id == wanted }) { currentPageID = wanted } else { currentPageID = loaded.first?.id }
+        if let wanted = model.pendingPageID, loaded.contains(where: { $0.id == wanted }) {
+            currentPageID = wanted
+        } else if let last = model.lastPage(of: notebook.id), loaded.contains(where: { $0.id == last }) {
+            // the app opens on the page she wrote on last
+            currentPageID = last
+        } else {
+            currentPageID = loaded.first?.id
+        }
         model.pendingPageID = nil
     }
 
