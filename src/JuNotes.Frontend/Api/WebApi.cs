@@ -86,6 +86,7 @@ namespace JuNotes.Frontend.Api
             });
 
             api.MapAiUsageForPerson();
+            api.MapWriteApi();
 
             // The open format (PLAN-1.0 F2): all notebooks of this person, or one, as a ZIP anybody can read; only her own (somebody else's notebook is a 404).
             api.MapGet("/export", async (HttpContext ctx, OpenFormatExport export, TimeProvider time) => await Download(ctx, export, null, OpenFormatExport.FileName(null, time.GetUtcNow())));
