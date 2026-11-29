@@ -114,6 +114,20 @@ namespace JuNotes.Frontend.Api
                 ? await next(invocation)
                 : Results.Problem("Diese Funktion ist für dein Konto noch nicht freigegeben.", statusCode: 403);
 
+        private sealed record AiSwitchRequest(bool? Enabled);
+
+        // Off for this person: no AI at all, whatever else would allow it.
+        private static async ValueTask<object?> AiMustBeOn(EndpointFilterInvocationContext invocation, EndpointFilterDelegate next)
+        {
+            var context = invocation.HttpContext;
+            if (PersonId(context) is { } person && !await context.RequestServices.GetRequiredService<AiSwitch>().IsOnAsync(person, context.RequestAborted))
+            {
+                return Results.Problem("Die KI ist für dein Konto ausgeschaltet. Du kannst sie unter Einstellungen wieder einschalten.", statusCode: 403);
+            }
+
+            return await next(invocation);
+        }
+
         // verifier (additive): the secret of the app, for a code from its sign-in window.
         private sealed record PairRequest(string? Code, string? DeviceName, string? Verifier = null);
 
@@ -284,7 +298,22 @@ namespace JuNotes.Frontend.Api
             assetApi.MapMethods("/{id:guid}", ["HEAD"], async (Guid id, HttpContext context, AssetService assets, CancellationToken ct) => await assets.ExistsAsync(id, PersonId(context), ct) ? Results.Ok() : Results.NotFound());
             assetApi.MapGet("/{id:guid}", async (Guid id, HttpContext context, AssetService assets, CancellationToken ct) => await assets.OpenAsync(id, PersonId(context), ct) is { } file ? Results.Stream(file.Stream, file.ContentType, enableRangeProcessing: true) : Results.NotFound());
 
-            var aiApi = secured.MapGroup("/ai").AddEndpointFilter(OnlyWhatIsHeldForEverybody);
+            // The switch for all AI functions of the person (PLAN-1.0 D3), additive: the app reads and sets its own person's.
+            secured.MapGet("/me/ai", async (HttpContext context, AiSwitch ai, CancellationToken ct) =>
+                Json(new { enabled = PersonId(context) is not { } person || await ai.IsOnAsync(person, ct) }));
+            secured.MapPut("/me/ai", async (AiSwitchRequest body, HttpContext context, AiSwitch ai, AuditStore audit, CancellationToken ct) =>
+            {
+                if (PersonId(context) is not { } person || body.Enabled is not { } enabled)
+                {
+                    return Results.Problem("There is no person to set it for, or no value.", statusCode: 409);
+                }
+
+                await ai.SetAsync(person, enabled, ct);
+                await audit.AddAsync(OwnerOf(context).Person?.Name ?? "app", enabled ? "ai.switched_on" : "ai.switched_off", Base.Web.Auth.RequestIdentity.ClientIp(context), null, ct);
+                return Json(new { enabled });
+            });
+
+            var aiApi = secured.MapGroup("/ai").AddEndpointFilter(OnlyWhatIsHeldForEverybody).AddEndpointFilter(AiMustBeOn);
             aiApi.MapGet("/profiles", async (AiProfileStore store, CancellationToken ct) => Json((await store.ListAsync(ct)).Select(profile => new { profile.Key, profile.Name, profile.Enabled })));
             aiApi.MapPost("/{task}", async (string task, AiRequest request, LearningService learning, CancellationToken ct) =>
             {

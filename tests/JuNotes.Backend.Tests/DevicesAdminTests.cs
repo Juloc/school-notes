@@ -131,7 +131,7 @@ namespace JuNotes.Backend.Tests
             Assert.Equal(0, counts[scene.Ada.ToString()]);
             Assert.Equal(2, counts[scene.Bea.ToString()]);
             Assert.Equal(1, counts[scene.Cleo.ToString()]);
-            Assert.All(body.GetProperty("people").EnumerateArray(), person => Assert.Equal(["id", "name", "state", "devices"], person.EnumerateObject().Select(property => property.Name).ToArray()));
+            Assert.All(body.GetProperty("people").EnumerateArray(), person => Assert.Equal(["id", "name", "state", "devices", "aiEnabled"], person.EnumerateObject().Select(property => property.Name).ToArray()));
             Assert.DoesNotContain("iPad", body.GetRawText(), StringComparison.Ordinal);
             Assert.DoesNotContain("nt1_", body.GetRawText(), StringComparison.Ordinal);
             Assert.DoesNotContain(bea1, body.GetRawText(), StringComparison.Ordinal);

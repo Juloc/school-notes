@@ -19,6 +19,8 @@ namespace JuNotes.Frontend.Api
 
     public sealed record ResetRequest(DateTimeOffset? At);
 
+    public sealed record AiSwitchBody(bool? Enabled);
+
     public sealed record SearchResult(IReadOnlyList<FolderDto> Folders, IReadOnlyList<NotebookDto> Notebooks);
 
     // The reading side of the web app, for the pages in the toolkit of the base. Every path is behind the session (the guard of the base) and answers only what belongs to the
@@ -67,6 +69,20 @@ namespace JuNotes.Frontend.Api
                 return await mine.NotebookAsync(id, ctx.RequestAborted) is null
                     ? Error.NotFound().ToHttp()
                     : Paged((await mine.PagesAsync(id, ctx.RequestAborted)).Select(Page).ToList(), limit, cursor, page => page.Id);
+            });
+
+            // The switch for all AI functions of this person (PLAN-1.0 D3).
+            api.MapGet("/me/ai", async (HttpContext ctx, AiSwitch ai) => Results.Ok(new { enabled = await ai.IsOnAsync(ctx.Person().UserId, ctx.RequestAborted) }));
+            api.MapPut("/me/ai", async (AiSwitchBody body, HttpContext ctx, AiSwitch ai, Base.Accounts.AuditStore audit) =>
+            {
+                if (body.Enabled is not { } enabled)
+                {
+                    return Error.Invalid("ai.value", "Send enabled as true or false.").ToHttp();
+                }
+
+                await ai.SetAsync(ctx.Person().UserId, enabled, ctx.RequestAborted);
+                await audit.AddAsync(ctx.Person().UserName, enabled ? "ai.switched_on" : "ai.switched_off", ctx.ClientIp(), null, ctx.RequestAborted);
+                return Results.Ok(new { enabled });
             });
 
             // Resetting a notebook to an earlier state (PLAN-1.0 A6): the moments to choose from, and the reset itself. Only the owner's own notebook; a shared one is not reset
