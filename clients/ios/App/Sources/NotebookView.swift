@@ -1,6 +1,7 @@
 import JuNotesCore
 import PhotosUI
 import SwiftUI
+import UIKit
 
 /// A notebook. Pages run one below the other, and writing near the bottom of the last one adds the next.
 struct NotebookView: View {
@@ -18,6 +19,7 @@ struct NotebookView: View {
     @State private var showRecorder = false
     @State private var laser = false
     @State private var setup: Page?
+    @State private var showLinkPicker = false
 
     var body: some View {
         Group {
@@ -65,6 +67,21 @@ struct NotebookView: View {
         }
         .task { await load() }
         .sheet(isPresented: $showText) { PageTextSheet(notebook: notebook, pageID: currentPageID) }
+        .sheet(isPresented: $showLinkPicker) {
+            LinkTargetSheet(pages: pages) { target, label in
+                guard let pageID = currentPageID else { return }
+                Task {
+                    var link = await model.addObject(.link, on: pageID, text: label)
+                    link.targetPageID = target
+                    await model.save(link)
+                }
+            }
+        }
+        .onChange(of: model.linkRequest) { _, request in
+            guard let request else { return }
+            model.linkRequest = nil
+            open(request)
+        }
         .sheet(item: $setup) { page in
             PageSetupSheet(page: page, notebook: notebook) { changed in
                 if let index = pages.firstIndex(where: { $0.id == changed.id }) { pages[index] = changed }
@@ -127,6 +144,7 @@ struct NotebookView: View {
             }
             Button("Sticker und Washi-Tape", systemImage: "face.smiling") { showStickers = true }
             Button("Sprachaufnahme", systemImage: "mic") { showRecorder = true }
+            Button("Verweis auf eine Seite", systemImage: "arrow.turn.up.right") { showLinkPicker = true }
             Divider()
             Button("Erkannte Schrift als Text", systemImage: "text.viewfinder") {
                 guard let pageID = currentPageID else { return }
@@ -249,6 +267,21 @@ struct NotebookView: View {
         strokeCounts[page.id] = 0
         pages.append(page)
         if !auto { currentPageID = page.id }
+    }
+
+    /// A tap on a link: go to the page it names, in this notebook, or open the address.
+    private func open(_ request: LinkRequest) {
+        if let id = request.pageID, pages.contains(where: { $0.id == id }) {
+            withAnimation { currentPageID = id }
+        } else if let asset = request.pdfAsset {
+            let target = pages.first { page in
+                if case .pdf(let file, let index) = page.content { return file == asset && index == request.pdfIndex }
+                return false
+            }
+            if let target { withAnimation { currentPageID = target.id } }
+        } else if let url = request.url {
+            UIApplication.shared.open(url)
+        }
     }
 
     private func nearBottom(of page: Page) async {

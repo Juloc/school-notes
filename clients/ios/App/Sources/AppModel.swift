@@ -56,6 +56,8 @@ final class AppModel {
     var lassoActive = false
     /// The notebooks open as tabs (PLAN-1.0 B6), their titles, and a counter that asks the library to close the notebook that is open.
     var tabs = AppModel.loadTabs()
+    /// A tap on a link asks the open notebook to go to a page (PLAN-1.0 C4).
+    var linkRequest: LinkRequest?
     var tabTitles: [UUID: String] = [:]
     var leaveRevision = 0
     /// The zoom window at the foot of the notebook is open (PLAN-1.0 B5), for which page, and which part of it the frame shows.

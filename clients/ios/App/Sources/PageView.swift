@@ -68,7 +68,7 @@ struct PageView: View {
                 .allowsHitTesting(false)
             }
             // Photos, text boxes and stickers lie under her handwriting; while they are being edited they come to the front.
-            ObjectLayer(objects: model.editingObjects ? [] : objects.filter { $0.type != .audio }, displayWidth: displayWidth, logicalSize: CGSize(width: logical.width, height: logical.height), editable: false)
+            ObjectLayer(objects: model.editingObjects ? [] : objects.filter { $0.type != .audio && $0.type != .link }, displayWidth: displayWidth, logicalSize: CGSize(width: logical.width, height: logical.height), editable: false)
                 .allowsHitTesting(false)
             if let strokes {
                 PencilCanvas(
@@ -88,7 +88,11 @@ struct PageView: View {
             } else {
                 ProgressView()
             }
-            ObjectLayer(objects: model.editingObjects ? objects : objects.filter { $0.type == .audio }, displayWidth: displayWidth, logicalSize: CGSize(width: logical.width, height: logical.height), editable: model.editingObjects)
+            ObjectLayer(objects: model.editingObjects ? objects : objects.filter { $0.type == .audio || $0.type == .link }, displayWidth: displayWidth, logicalSize: CGSize(width: logical.width, height: logical.height), editable: model.editingObjects)
+            // the links of an imported PDF lie over the writing, so a tap on one is for the link (a stroke is made with the Pencil, a tap with a finger)
+            if case .pdf(let assetID, let index) = page.content, !model.editingObjects {
+                pdfLinks(assetID: assetID, index: index)
+            }
             // the selection tool of our own (PLAN-1.0 B4) lies over everything while it is on
             if model.lassoActive, strokes != nil {
                 LassoLayer(handle: handle, objects: objects, displayWidth: displayWidth, logicalSize: CGSize(width: logical.width, height: logical.height))
@@ -120,6 +124,26 @@ struct PageView: View {
                 }
             } else {
                 paperImage = nil
+            }
+        }
+    }
+
+    /// The links of a PDF page, as touch areas over the page; a tap goes to the page it names or opens the address (PLAN-1.0 C4).
+    private func pdfLinks(assetID: UUID, index: Int) -> some View {
+        GeometryReader { geometry in
+            ForEach(Array(PDFPages.shared.links(assetID: assetID, pageIndex: index).enumerated()), id: \.offset) { _, link in
+                Color.clear
+                    .contentShape(Rectangle())
+                    .frame(width: link.rect.width * geometry.size.width, height: link.rect.height * geometry.size.height)
+                    .position(x: link.rect.midX * geometry.size.width, y: link.rect.midY * geometry.size.height)
+                    .onTapGesture {
+                        switch link.target {
+                        case .page(let target): model.linkRequest = LinkRequest(pdfAsset: assetID, pdfIndex: target)
+                        case .url(let url): if ["http", "https"].contains(url.scheme?.lowercased() ?? "") { model.linkRequest = LinkRequest(url: url) }
+                        }
+                    }
+                    .accessibilityLabel("Link")
+                    .accessibilityAddTraits(.isLink)
             }
         }
     }

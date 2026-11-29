@@ -370,10 +370,12 @@ public struct Page: SyncEntity {
     public var landscape: Bool?
     /// A picture or a PDF page as the paper (PLAN-1.0 C3); it replaces the printed ruling.
     public var customPaper: CustomPaper?
+    /// A name for the bookmark of this page, shown in the outline of the notebook (PLAN-1.0 C5).
+    public var bookmarkTitle: String?
 
     public var parentID: UUID? { notebookID }
 
-    public init(id: UUID = UUID(), notebookID: UUID, sort: String, template: PageTemplate? = nil, content: PageContent = .drawing, autoCreated: Bool = false, heading: String? = nil, printedText: String? = nil, solution: String? = nil, additions: [String] = [], trashedAt: Date? = nil, bookmarked: Bool = false, pageSize: PageSizeKind? = nil, landscape: Bool? = nil, customPaper: CustomPaper? = nil) {
+    public init(id: UUID = UUID(), notebookID: UUID, sort: String, template: PageTemplate? = nil, content: PageContent = .drawing, autoCreated: Bool = false, heading: String? = nil, printedText: String? = nil, solution: String? = nil, additions: [String] = [], trashedAt: Date? = nil, bookmarked: Bool = false, pageSize: PageSizeKind? = nil, landscape: Bool? = nil, customPaper: CustomPaper? = nil, bookmarkTitle: String? = nil) {
         self.id = id
         self.notebookID = notebookID
         self.sort = sort
@@ -389,9 +391,10 @@ public struct Page: SyncEntity {
         self.pageSize = pageSize
         self.landscape = landscape
         self.customPaper = customPaper
+        self.bookmarkTitle = bookmarkTitle
     }
 
-    enum CodingKeys: String, CodingKey { case sort, template, content, autoCreated, heading, printedText, solution, additions, trashedAt, bookmarked, pageSize, landscape, customPaper = "paper" }
+    enum CodingKeys: String, CodingKey { case sort, template, content, autoCreated, heading, printedText, solution, additions, trashedAt, bookmarked, pageSize, landscape, customPaper = "paper", bookmarkTitle }
 
     public init(from decoder: any Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -410,6 +413,7 @@ public struct Page: SyncEntity {
         pageSize = (try? values.decodeIfPresent(PageSizeKind.self, forKey: .pageSize)) ?? nil
         landscape = try values.decodeIfPresent(Bool.self, forKey: .landscape)
         customPaper = (try? values.decodeIfPresent(CustomPaper.self, forKey: .customPaper)) ?? nil
+        bookmarkTitle = try values.decodeIfPresent(String.self, forKey: .bookmarkTitle)
     }
 
     public static func decode(_ record: SyncRecord) throws -> Page {
