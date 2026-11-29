@@ -47,6 +47,26 @@ public enum RecognizedShape: Sendable, Equatable {
     }
 }
 
+extension RecognizedShape {
+    /// The path with a point at least every `spacing` points along it. PencilKit draws a smooth curve through the points of a stroke, so a path with only four corners
+    /// would come out round; many points on each side keep the corners sharp.
+    public func densePath(spacing: Double = 3) -> [Vec] {
+        let corners = path
+        guard var previous = corners.first else { return [] }
+        var result = [previous]
+        for next in corners.dropFirst() {
+            let distance = previous.distance(to: next)
+            let steps = max(1, Int((distance / spacing).rounded(.up)))
+            for step in 1...steps {
+                let t = Double(step) / Double(steps)
+                result.append(Vec(previous.x + (next.x - previous.x) * t, previous.y + (next.y - previous.y) * t))
+            }
+            previous = next
+        }
+        return result
+    }
+}
+
 /// Tells what a hand-drawn stroke was meant to be: a line, an arrow, a rectangle, an ellipse or a triangle (PLAN-1.0 B3). Pure geometry, so it is tested without an iPad.
 public enum ShapeRecognizer {
     /// Strokes shorter than this (in page points) are never made into shapes: a dot, a tick or a letter.

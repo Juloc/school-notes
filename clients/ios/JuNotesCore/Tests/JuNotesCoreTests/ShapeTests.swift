@@ -85,6 +85,13 @@ struct ShapeTests {
         #expect(ellipse.first == ellipse.last || ellipse.first!.distance(to: ellipse.last!) < 0.0001)
     }
 
+    @Test func aDensePathKeepsEveryCornerAndNeverSkipsFarAhead() {
+        let shape = RecognizedShape.rectangle(minX: 0, minY: 0, maxX: 100, maxY: 50)
+        let dense = shape.densePath(spacing: 3)
+        for corner in shape.path { #expect(dense.contains(corner)) }
+        for (a, b) in zip(dense, dense.dropFirst()) { #expect(a.distance(to: b) <= 3.0001) }
+    }
+
     private func pointsHeld(for seconds: Double, moving: Int = 20) -> [StrokePoint] {
         var points = (0..<moving).map { StrokePoint(x: 100 + Double($0) * 10, y: 100, time: Double($0) * 0.01) }
         let end = points.last!

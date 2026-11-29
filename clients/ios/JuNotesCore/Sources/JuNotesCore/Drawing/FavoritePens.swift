@@ -6,12 +6,42 @@ public struct FavoritePen: Sendable, Codable, Equatable, Identifiable {
     public var tool: StrokeTool
     public var color: String
     public var width: Double
+    /// Only for the marker: the stroke is pulled straight, a line from where it began to where it ended (PLAN-1.0 B2).
+    public var straight: Bool
 
-    public init(id: UUID = UUID(), tool: StrokeTool, color: String, width: Double) {
+    public init(id: UUID = UUID(), tool: StrokeTool, color: String, width: Double, straight: Bool = false) {
         self.id = id
         self.tool = tool
         self.color = color
         self.width = width
+        self.straight = straight
+    }
+
+    enum CodingKeys: String, CodingKey { case id, tool, color, width, straight }
+
+    public init(from decoder: any Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        id = try values.decode(UUID.self, forKey: .id)
+        tool = try values.decode(StrokeTool.self, forKey: .tool)
+        color = try values.decode(String.self, forKey: .color)
+        width = try values.decode(Double.self, forKey: .width)
+        straight = try values.decodeIfPresent(Bool.self, forKey: .straight) ?? false
+    }
+
+    /// The thicknesses the editor offers for each kind of ink; a value outside is brought inside.
+    public static func widthRange(for tool: StrokeTool) -> ClosedRange<Double> {
+        switch tool {
+        case .marker: 8...30
+        case .pencil: 1...8
+        default: 1...12
+        }
+    }
+
+    public var clamped: FavoritePen {
+        var copy = self
+        copy.width = min(max(width, Self.widthRange(for: tool).lowerBound), Self.widthRange(for: tool).upperBound)
+        if tool != .marker { copy.straight = false }
+        return copy
     }
 }
 
@@ -26,7 +56,7 @@ public struct FavoritePens: Sendable, Codable, Equatable {
         FavoritePen(id: UUID(uuidString: "00000000-0000-0000-0000-0000000000f1")!, tool: .pen, color: "#1d1d1f", width: 2.5),
         FavoritePen(id: UUID(uuidString: "00000000-0000-0000-0000-0000000000f2")!, tool: .pen, color: "#1d2a8f", width: 2.5),
         FavoritePen(id: UUID(uuidString: "00000000-0000-0000-0000-0000000000f3")!, tool: .pen, color: "#c0262d", width: 2.5),
-        FavoritePen(id: UUID(uuidString: "00000000-0000-0000-0000-0000000000f4")!, tool: .marker, color: "#ffe14d", width: 14),
+        FavoritePen(id: UUID(uuidString: "00000000-0000-0000-0000-0000000000f4")!, tool: .marker, color: "#ffe14d", width: 14, straight: true),
         FavoritePen(id: UUID(uuidString: "00000000-0000-0000-0000-0000000000f5")!, tool: .pencil, color: "#555555", width: 3),
     ], selected: UUID(uuidString: "00000000-0000-0000-0000-0000000000f1"))
 
@@ -43,14 +73,14 @@ public struct FavoritePens: Sendable, Codable, Equatable {
 
     /// Changes a pen she pressed long on; its place and its id stay.
     public mutating func update(_ pen: FavoritePen) {
-        if let index = pens.firstIndex(where: { $0.id == pen.id }) { pens[index] = pen }
+        if let index = pens.firstIndex(where: { $0.id == pen.id }) { pens[index] = pen.clamped }
     }
 
     /// Adds a pen at the end (nothing wanders, rule 4); false when all five places are taken.
     @discardableResult
     public mutating func add(_ pen: FavoritePen) -> Bool {
         guard pens.count < Self.maximum else { return false }
-        pens.append(pen)
+        pens.append(pen.clamped)
         return true
     }
 

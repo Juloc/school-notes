@@ -56,6 +56,8 @@ final class AppModel {
     /// Counts up when an object changed, so the pages read their objects again.
     var objectRevision = 0
     var settings: ServerSettings
+    /// The pens in the bar under the title of a notebook (PLAN-1.0 B1).
+    var favoritePens = AppModel.loadPens()
 
     private let schoolCache: URL
     let plans: StudyPlanBook
