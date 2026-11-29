@@ -37,7 +37,7 @@ namespace JuNotes.Backend.Library
             var hits = new List<PageHit>();
             await Collect(Select.Replace("{SHARED}", "false", StringComparison.Ordinal).Replace("{WHO}", "p.owner_id = $1", StringComparison.Ordinal), person, pattern, clean, hits, ct);
             // the shared ones: a live share for reading to this person, by the person who owns the pages
-            await Collect(Select.Replace("{SHARED}", "true", StringComparison.Ordinal).Replace("{WHO}", "exists (select 1 from shares s where s.recipient_id = $1 and s.notebook_id = p.parent_id and s.owner_id = p.owner_id and s.revoked_at is null and s.mode = 'read') and p.owner_id <> $1", StringComparison.Ordinal), person, pattern, clean, hits, ct);
+            await Collect(Select.Replace("{SHARED}", "true", StringComparison.Ordinal).Replace("{WHO}", "exists (select 1 from shares s where s.recipient_id = $1 and s.notebook_id = p.parent_id and s.owner_id = p.owner_id and s.revoked_at is null) and p.owner_id <> $1", StringComparison.Ordinal), person, pattern, clean, hits, ct);
             return hits.Take(MaxHits).ToList();
         }
 
