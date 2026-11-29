@@ -54,6 +54,10 @@ struct NotebookView: View {
             }
             // new tools go to the end of the bar and nothing wanders (rule 4 of PLAN-1.0)
             ToolbarItem(placement: .primaryAction) {
+                Button(model.zoomOn ? "Zoom-Fenster schließen" : "Zoom-Fenster", systemImage: "plus.magnifyingglass") { model.zoomOn.toggle() }
+                    .tint(model.zoomOn ? Brand.accent : nil)
+            }
+            ToolbarItem(placement: .primaryAction) {
                 Button(model.lassoActive ? "Auswahl beenden" : "Auswahl", systemImage: "lasso") { model.lassoActive.toggle() }
                     .tint(model.lassoActive ? Brand.accent : nil)
             }
@@ -77,11 +81,21 @@ struct NotebookView: View {
             }
         }
         .overlay { if laser { LaserOverlay() } }
-        .safeAreaInset(edge: .bottom, spacing: 0) { if model.editingObjects { ObjectInspector() } }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            VStack(spacing: 0) {
+                if model.editingObjects { ObjectInspector() }
+                if model.zoomOn, let pageID = currentPageID {
+                    let size = PageGeometry.size(for: notebook.type)
+                    ZoomStrip(pageID: pageID, pageSize: CGSize(width: size.width, height: size.height))
+                }
+            }
+        }
         .onDisappear {
             model.editingObjects = false
             model.selectedObject = nil
             model.lassoActive = false
+            model.zoomOn = false
+            model.zoomFrame = nil
         }
         .onAppear {
             model.writing = true

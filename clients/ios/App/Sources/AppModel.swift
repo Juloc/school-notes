@@ -54,6 +54,12 @@ final class AppModel {
     var editingObjects = false
     /// The selection tool (lasso) is on: pages are selected from instead of written on (PLAN-1.0 B4).
     var lassoActive = false
+    /// The zoom window at the foot of the notebook is open (PLAN-1.0 B5), for which page, and which part of it the frame shows.
+    var zoomOn = false
+    var zoomPageID: UUID?
+    var zoomFrame: ZoomWindow?
+    /// The drawing of each page that is on the screen, so the lasso and the zoom window can reach it.
+    @ObservationIgnored var canvasHandles: [UUID: CanvasHandle] = [:]
     var selectedObject: PageObject?
     /// Counts up when an object changed, so the pages read their objects again.
     var objectRevision = 0

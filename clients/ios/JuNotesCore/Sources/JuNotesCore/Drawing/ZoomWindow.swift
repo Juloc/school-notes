@@ -40,3 +40,34 @@ public struct ZoomWindow: Sendable, Equatable, Codable {
         return next
     }
 }
+
+/// How the page and the strip of the zoom window map onto each other: a point of the page inside the frame is `magnification` times as far from the frame's corner in the
+/// strip. A stroke written in the strip goes back to the page smaller, and keeps its ink: the thickness is divided by the magnification as the strip multiplies it.
+public struct ZoomMapping: Sendable, Equatable {
+    public var frame: ZoomWindow
+    public var magnification: Double
+
+    public init(frame: ZoomWindow, magnification: Double) {
+        self.frame = frame
+        self.magnification = magnification
+    }
+
+    public func toStrip(_ stroke: Stroke) -> Stroke {
+        var copy = stroke
+        copy.points = stroke.points.map { var p = $0; p.x = (p.x - frame.x) * magnification; p.y = (p.y - frame.y) * magnification; return p }
+        copy.width = stroke.width * magnification
+        return copy
+    }
+
+    public func toPage(_ stroke: Stroke) -> Stroke {
+        var copy = stroke
+        copy.points = stroke.points.map { var p = $0; p.x = p.x / magnification + frame.x; p.y = p.y / magnification + frame.y; return p }
+        copy.width = max(0.5, stroke.width / magnification)
+        return copy
+    }
+
+    /// Whether a stroke touches the frame at all, so the strip only shows what is in it.
+    public func shows(_ stroke: Stroke) -> Bool {
+        stroke.points.contains { $0.x >= frame.x - 20 && $0.x <= frame.x + frame.width + 20 && $0.y >= frame.y - 20 && $0.y <= frame.y + frame.height + 20 }
+    }
+}

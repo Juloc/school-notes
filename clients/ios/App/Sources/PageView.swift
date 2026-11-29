@@ -85,6 +85,9 @@ struct PageView: View {
             }
         }
         .overlay(alignment: .bottom) { additionsBox }
+        .overlay(alignment: .topLeading) { zoomFrame(logical: logical) }
+        .onAppear { model.canvasHandles[page.id] = handle }
+        .onDisappear { if model.canvasHandles[page.id] === handle { model.canvasHandles[page.id] = nil } }
         .overlay(alignment: .topTrailing) { solutionButton }
         .frame(width: displayWidth, height: height)
         .clipShape(RoundedRectangle(cornerRadius: 4))
@@ -98,6 +101,20 @@ struct PageView: View {
             if case .pdf(let assetID, let index) = page.content {
                 pdfImage = PDFPages.shared.image(assetID: assetID, pageIndex: index, width: displayWidth)
             }
+        }
+    }
+
+    /// The frame of the zoom window on this page: the part of the page the strip shows.
+    @ViewBuilder private func zoomFrame(logical: (width: Double, height: Double)) -> some View {
+        if model.zoomOn, model.zoomPageID == page.id, let frame = model.zoomFrame {
+            let scale = displayWidth / logical.width
+            Rectangle()
+                .stroke(Brand.accent, lineWidth: 2)
+                .background(Brand.accent.opacity(0.06))
+                .frame(width: frame.width * scale, height: frame.height * scale)
+                .offset(x: frame.x * scale, y: frame.y * scale)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
         }
     }
 
