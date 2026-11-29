@@ -36,7 +36,13 @@ enum NotebookExporter {
         context.fill(bounds)
 
         switch page.content {
-        case .drawing: drawPaper(page.template ?? notebook.template, in: bounds, context: context)
+        case .drawing:
+            if let paper = page.customPaper {
+                let image = paper.isPDF ? PDFPages.shared.image(assetID: paper.assetID, pageIndex: paper.pageIndex, width: bounds.width * 2) : AssetFiles.image(for: paper.assetID)
+                UIImage.fitting(image, in: bounds)
+            } else {
+                drawPaper(page.template ?? notebook.template, in: bounds, context: context)
+            }
         case .scan(let id): UIImage.fitting(AssetFiles.image(for: id), in: bounds)
         case .pdf(let id, let index): UIImage.fitting(PDFPages.shared.image(assetID: id, pageIndex: index, width: bounds.width), in: bounds)
         }

@@ -289,6 +289,61 @@ public enum PageContent: Sendable, Codable, Equatable {
     }
 }
 
+/// A picture or a PDF page used as the paper of a page: a template of her own (PLAN-1.0 C3). The file travels like a scan does.
+public struct CustomPaper: Sendable, Codable, Equatable {
+    public var assetID: UUID
+    public var isPDF: Bool
+    public var pageIndex: Int
+
+    public init(assetID: UUID, isPDF: Bool, pageIndex: Int = 0) {
+        self.assetID = assetID
+        self.isPDF = isPDF
+        self.pageIndex = pageIndex
+    }
+}
+
+/// A template in the small collection (PLAN-1.0 C3): kept on this iPad, the file goes to the server with the pages that use it.
+public struct PaperTemplate: Sendable, Codable, Equatable, Identifiable {
+    public var id: UUID
+    public var name: String
+    public var paper: CustomPaper
+
+    public init(id: UUID = UUID(), name: String, paper: CustomPaper) {
+        self.id = id
+        self.name = name
+        self.paper = paper
+    }
+}
+
+/// The templates she keeps: a handful, the newest first, no two with the same file.
+public struct PaperTemplates: Sendable, Codable, Equatable {
+    public static let maximum = 30
+    public private(set) var items: [PaperTemplate]
+
+    public init(items: [PaperTemplate] = []) { self.items = Array(items.prefix(Self.maximum)) }
+
+    @discardableResult
+    public mutating func add(_ template: PaperTemplate) -> Bool {
+        guard !items.contains(where: { $0.paper.assetID == template.paper.assetID }), items.count < Self.maximum else { return false }
+        items.insert(template, at: 0)
+        return true
+    }
+
+    public mutating func remove(_ id: UUID) { items.removeAll { $0.id == id } }
+
+    public mutating func rename(_ id: UUID, to name: String) {
+        let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !clean.isEmpty, let index = items.firstIndex(where: { $0.id == id }) { items[index].name = String(clean.prefix(60)) }
+    }
+
+    public func encoded() -> Data? { try? JSONEncoder().encode(self) }
+
+    public static func decode(_ data: Data?) -> PaperTemplates {
+        guard let data, let value = try? JSONDecoder().decode(PaperTemplates.self, from: data) else { return PaperTemplates() }
+        return PaperTemplates(items: value.items)
+    }
+}
+
 public struct Page: SyncEntity {
     public static let kind = EntityKind.page
 
@@ -313,10 +368,12 @@ public struct Page: SyncEntity {
     /// Its own sheet and turning, when it differs from the notebook's (PLAN-1.0 C1); nil follows the notebook.
     public var pageSize: PageSizeKind?
     public var landscape: Bool?
+    /// A picture or a PDF page as the paper (PLAN-1.0 C3); it replaces the printed ruling.
+    public var customPaper: CustomPaper?
 
     public var parentID: UUID? { notebookID }
 
-    public init(id: UUID = UUID(), notebookID: UUID, sort: String, template: PageTemplate? = nil, content: PageContent = .drawing, autoCreated: Bool = false, heading: String? = nil, printedText: String? = nil, solution: String? = nil, additions: [String] = [], trashedAt: Date? = nil, bookmarked: Bool = false, pageSize: PageSizeKind? = nil, landscape: Bool? = nil) {
+    public init(id: UUID = UUID(), notebookID: UUID, sort: String, template: PageTemplate? = nil, content: PageContent = .drawing, autoCreated: Bool = false, heading: String? = nil, printedText: String? = nil, solution: String? = nil, additions: [String] = [], trashedAt: Date? = nil, bookmarked: Bool = false, pageSize: PageSizeKind? = nil, landscape: Bool? = nil, customPaper: CustomPaper? = nil) {
         self.id = id
         self.notebookID = notebookID
         self.sort = sort
@@ -331,9 +388,10 @@ public struct Page: SyncEntity {
         self.bookmarked = bookmarked
         self.pageSize = pageSize
         self.landscape = landscape
+        self.customPaper = customPaper
     }
 
-    enum CodingKeys: String, CodingKey { case sort, template, content, autoCreated, heading, printedText, solution, additions, trashedAt, bookmarked, pageSize, landscape }
+    enum CodingKeys: String, CodingKey { case sort, template, content, autoCreated, heading, printedText, solution, additions, trashedAt, bookmarked, pageSize, landscape, customPaper = "paper" }
 
     public init(from decoder: any Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -351,6 +409,7 @@ public struct Page: SyncEntity {
         bookmarked = try values.decodeIfPresent(Bool.self, forKey: .bookmarked) ?? false
         pageSize = (try? values.decodeIfPresent(PageSizeKind.self, forKey: .pageSize)) ?? nil
         landscape = try values.decodeIfPresent(Bool.self, forKey: .landscape)
+        customPaper = (try? values.decodeIfPresent(CustomPaper.self, forKey: .customPaper)) ?? nil
     }
 
     public static func decode(_ record: SyncRecord) throws -> Page {
@@ -384,6 +443,6 @@ extension Page {
     /// A new page after another: it takes over the paper and the sheet of the one before (PLAN-1.0 C2), so a notebook that changes paper half way goes on with it.
     /// A scanned or imported page leaves its content behind; only the printed paper and the size follow.
     public static func following(_ previous: Page?, in notebookID: UUID, sort: String, autoCreated: Bool) -> Page {
-        Page(notebookID: notebookID, sort: sort, template: previous?.template, autoCreated: autoCreated, pageSize: previous?.pageSize, landscape: previous?.landscape)
+        Page(notebookID: notebookID, sort: sort, template: previous?.template, autoCreated: autoCreated, pageSize: previous?.pageSize, landscape: previous?.landscape, customPaper: previous?.customPaper)
     }
 }

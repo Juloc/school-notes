@@ -29,7 +29,10 @@ namespace JuNotes.Backend.Library
         string? Solution,
         IReadOnlyList<string> Additions,
         string? PageSize = null,
-        bool? Landscape = null);
+        bool? Landscape = null,
+        Guid? PaperAssetId = null,
+        bool PaperIsPdf = false,
+        int PaperPageIndex = 0);
 
     // A mark and a card as the iPad syncs them, for lists in the web: no average is computed here (the rules of the school year live on the iPad).
     public sealed record GradeInfo(Guid Id, Guid SubjectId, double Value, string Category, double? Weight, DateTimeOffset? Date, string Title);
@@ -120,12 +123,14 @@ namespace JuNotes.Backend.Library
         private static PageInfo ToPage(Guid id, Guid notebookId, JsonElement payload)
         {
             var content = payload.TryGetProperty("content", out var node) && node.ValueKind == JsonValueKind.Object ? node : default;
+            var paper = payload.TryGetProperty("paper", out var paperNode) && paperNode.ValueKind == JsonValueKind.Object ? paperNode : default;
             var additions = payload.TryGetProperty("additions", out var list) && list.ValueKind == JsonValueKind.Array
                 ? list.EnumerateArray().Select(item => item.GetString()).OfType<string>().ToList() : [];
             return new PageInfo(id, notebookId, Text(payload, "sort") ?? "", Text(payload, "template"), content.ValueKind == JsonValueKind.Object ? Text(content, "type") ?? "drawing" : "drawing",
                 content.ValueKind == JsonValueKind.Object && Guid.TryParse(Text(content, "assetID"), out var asset) ? asset : null, content.ValueKind == JsonValueKind.Object ? Number(content, "pageIndex") : 0,
                 Text(payload, "heading"), Text(payload, "printedText"), Text(payload, "solution"), additions,
-                Text(payload, "pageSize"), payload.TryGetProperty("landscape", out var turned) && turned.ValueKind is JsonValueKind.True or JsonValueKind.False ? turned.ValueKind == JsonValueKind.True : null);
+                Text(payload, "pageSize"), payload.TryGetProperty("landscape", out var turned) && turned.ValueKind is JsonValueKind.True or JsonValueKind.False ? turned.ValueKind == JsonValueKind.True : null,
+                paper.ValueKind == JsonValueKind.Object && Guid.TryParse(Text(paper, "assetID"), out var paperAsset) ? paperAsset : null, paper.ValueKind == JsonValueKind.Object && paper.TryGetProperty("isPDF", out var isPdf) && isPdf.ValueKind == JsonValueKind.True, paper.ValueKind == JsonValueKind.Object ? Number(paper, "pageIndex") : 0);
         }
 
         public async Task<IReadOnlyList<GradeInfo>> GradesAsync(CancellationToken ct)

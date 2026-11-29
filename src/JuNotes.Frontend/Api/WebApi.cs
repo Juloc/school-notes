@@ -13,7 +13,7 @@ namespace JuNotes.Frontend.Api
 
     public sealed record NotebookDetail(NotebookDto Notebook, int PageCount);
 
-    public sealed record PageDto(Guid Id, Guid NotebookId, string Sort, string ContentType, Guid? AssetId, int PdfPageIndex, string? Heading, string? PrintedText, string? Solution, IReadOnlyList<string> Additions);
+    public sealed record PageDto(Guid Id, Guid NotebookId, string Sort, string ContentType, Guid? AssetId, int PdfPageIndex, string? Heading, string? PrintedText, string? Solution, IReadOnlyList<string> Additions, Guid? PaperAssetId = null, string? PaperType = null);
 
     public sealed record PageView(PageDto Page, string NotebookType, string Svg, double Width, double Height);
 
@@ -147,7 +147,8 @@ namespace JuNotes.Frontend.Api
         // files on the page are fetched from (the own files or, for a shared notebook, the shared ones).
         internal static async Task<PageView> ViewAsync(LibraryReader reader, PageInfo page, NotebookInfo notebook, string assetPrefix, CancellationToken ct)
         {
-            var template = page.ContentType == "drawing" ? page.Template ?? notebook.Template : "blank";
+            // a page with a template of her own (a picture or a PDF as paper) has no printed ruling
+            var template = page.ContentType == "drawing" && page.PaperAssetId is null ? page.Template ?? notebook.Template : "blank";
             var svg = SvgAllowList.Clean(PageRenderer.Svg(notebook.Type, template, await reader.StrokesAsync(page.Id, ct), await reader.ObjectsAsync(page.Id, ct), assetPrefix, page.PageSize ?? notebook.PageSize, page.Landscape ?? notebook.Landscape));
             var (width, height) = PageRenderer.SizeOf(notebook.Type, page.PageSize ?? notebook.PageSize, page.Landscape ?? notebook.Landscape);
             return new PageView(Page(page), notebook.Type, svg, width, height);
@@ -159,7 +160,7 @@ namespace JuNotes.Frontend.Api
 
         internal static NotebookDto Notebook(NotebookInfo notebook) => new(notebook.Id, notebook.SubjectId, notebook.Title, notebook.Type, notebook.Template, notebook.CreatedAt, notebook.Cover);
 
-        internal static PageDto Page(PageInfo page) => new(page.Id, page.NotebookId, page.Sort, page.ContentType, page.AssetId, page.PdfPageIndex, page.Heading, page.PrintedText, page.Solution, page.Additions);
+        internal static PageDto Page(PageInfo page) => new(page.Id, page.NotebookId, page.Sort, page.ContentType, page.AssetId, page.PdfPageIndex, page.Heading, page.PrintedText, page.Solution, page.Additions, page.PaperAssetId, page.PaperAssetId is null ? null : page.PaperIsPdf ? "pdf" : "image");
 
         // Page by page, the cursor being the id of the last row given. A cursor that is not ours, or whose row is gone since the last page, is an error (cursor.stale) and
         // not a start from the beginning: the page asks again from the top and drops what it has seen twice.

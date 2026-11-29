@@ -70,6 +70,8 @@ final class AppModel {
     var settings: ServerSettings
     /// The pens in the bar under the title of a notebook (PLAN-1.0 B1).
     var favoritePens = AppModel.loadPens()
+    /// The templates of her own, a PDF or a picture as paper (PLAN-1.0 C3).
+    var paperTemplates = AppModel.loadTemplates()
 
     private let schoolCache: URL
     let plans: StudyPlanBook

@@ -1,5 +1,6 @@
 import JuNotesCore
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Paper, size and turning of one page (PLAN-1.0 C1, C2): a notebook may have different paper on different pages, and a new page takes what the page before it has.
 struct PageSetupSheet: View {
@@ -12,6 +13,8 @@ struct PageSetupSheet: View {
     @State private var template: PageTemplate
     @State private var size: PageSizeKind
     @State private var landscape: Bool
+    @State private var paper: CustomPaper?
+    @State private var importing = false
 
     init(page: Page, notebook: Notebook, onChanged: @escaping (Page) -> Void) {
         self.page = page
@@ -20,11 +23,24 @@ struct PageSetupSheet: View {
         _template = State(initialValue: page.template ?? notebook.template)
         _size = State(initialValue: page.pageSize ?? notebook.pageSize ?? .a4)
         _landscape = State(initialValue: page.landscape ?? notebook.landscape)
+        _paper = State(initialValue: page.customPaper)
     }
 
     var body: some View {
         NavigationStack {
             Form {
+                Section {
+                    Button { paper = nil } label: { row("Gedrucktes Papier", selected: paper == nil) }
+                    ForEach(model.paperTemplates.items) { item in
+                        Button { paper = item.paper } label: { row(item.name, selected: paper == item.paper) }
+                            .swipeActions { Button("Entfernen", role: .destructive) { model.removeTemplate(item.id) } }
+                    }
+                    Button("Neue Vorlage aus Datei", systemImage: "plus") { importing = true }
+                } header: {
+                    Text("Vorlage")
+                } footer: {
+                    Text("Ein PDF oder ein Bild als Papier, zum Beispiel ein Arbeitsblatt oder ein Notenpapier. Eine Vorlage ersetzt das gedruckte Papier.")
+                }
                 Section("Papier") {
                     Picker("Papier", selection: $template) {
                         ForEach(PageTemplate.allCases, id: \.self) { Text($0.title).tag($0) }
@@ -53,6 +69,18 @@ struct PageSetupSheet: View {
             }
         }
         .presentationDetents([.large])
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.pdf, .image]) { result in
+            guard case .success(let url) = result else { return }
+            Task { if let made = await model.importTemplate(from: url) { paper = made.paper } }
+        }
+    }
+
+    private func row(_ title: String, selected: Bool) -> some View {
+        HStack {
+            Text(title).foregroundStyle(.primary)
+            Spacer()
+            if selected { Image(systemName: "checkmark").foregroundStyle(Brand.accent) }
+        }
     }
 
     private func apply() async {
@@ -60,6 +88,7 @@ struct PageSetupSheet: View {
         draft.template = template
         draft.pageSize = size
         draft.landscape = landscape
+        draft.customPaper = paper
         let changed = draft
         await model.write { try await model.store.put(changed) }
         onChanged(changed)
