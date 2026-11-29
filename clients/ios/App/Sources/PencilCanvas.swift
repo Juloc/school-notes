@@ -3,16 +3,41 @@ import PencilKit
 import SwiftUI
 
 /// One tool picker for the whole app: it follows whichever page the Pencil last touched, and it is what carries the Pencil Pro's squeeze, double tap and hover.
+/// Beside it stands the bar of favourite pens (PLAN-1.0 B1); choosing one there sets the tool of every open page and of the picker.
 @MainActor
 final class ToolPicker {
     static let shared = ToolPicker()
     private let picker = PKToolPicker()
+    private let canvases = NSHashTable<PKCanvasView>.weakObjects()
+    /// The pen of the bar that is in the hand; nil until one was chosen, then the system's tool stays as it is.
+    private(set) var tool: PKInkingTool?
+    /// The marker in the hand pulls its stroke straight (PLAN-1.0 B2).
+    private(set) var straightMarker = false
 
-    func add(_ canvas: PKCanvasView) { picker.addObserver(canvas) }
+    func add(_ canvas: PKCanvasView) {
+        picker.addObserver(canvas)
+        canvases.add(canvas)
+        if let tool { canvas.tool = tool }
+    }
 
     func activate(_ canvas: PKCanvasView) {
         canvas.becomeFirstResponder()
         picker.setVisible(true, forFirstResponder: canvas)
+    }
+
+    /// Takes the pen of the favourites bar into the hand.
+    func use(_ pen: FavoritePen) {
+        let ink: PKInkingTool.InkType
+        switch pen.tool {
+        case .marker: ink = .marker
+        case .pencil: ink = .pencil
+        default: ink = .pen
+        }
+        let tool = PKInkingTool(ink, color: StrokeConversion.color(hex: pen.color), width: CGFloat(pen.clamped.width))
+        self.tool = tool
+        straightMarker = pen.tool == .marker && pen.straight
+        picker.selectedTool = tool
+        for canvas in canvases.allObjects { canvas.tool = tool }
     }
 }
 
@@ -67,6 +92,7 @@ struct PencilCanvas: UIViewRepresentable {
         private var writes: Task<Void, Never>?
         private var counter = 0
         private var loading = false
+        private var replacing = false
         private var idleTask: Task<Void, Never>?
 
         init(parent: PencilCanvas) { self.parent = parent }
@@ -80,7 +106,7 @@ struct PencilCanvas: UIViewRepresentable {
                 known[StrokeConversion.fingerprint(pk)] = stroke.id
                 converted.append(pk)
             }
-            canvas.drawing = PKDrawing(strokes: converted)
+            canvas.drawing = PKDrawing(strokes: Self.markersBehind(converted))
             loading = false
             ToolPicker.shared.add(canvas)
             let count = strokes.count
@@ -96,9 +122,50 @@ struct PencilCanvas: UIViewRepresentable {
             MainActor.assumeIsolated { drawingChanged(canvasView) }
         }
 
+        /// Highlighter strokes lie behind everything else (PLAN-1.0 B2); the order inside each group stays.
+        static func markersBehind(_ strokes: [PKStroke]) -> [PKStroke] {
+            StraightHighlighter.behindTheWriting(strokes) { $0.ink.inkType == .marker }
+        }
+
+        /// What a stroke that was just made turns into, if anything: a marker stroke pulled straight (when the marker of the bar is straight), or, when the pen rested
+        /// at the end of a stroke, the clean shape it was meant to be (PLAN-1.0 B2, B3). nil leaves it as she drew it.
+        private func refined(_ stroke: PKStroke) -> PKStroke? {
+            let model = StrokeConversion.stroke(from: stroke)
+            if model.tool == .marker {
+                guard ToolPicker.shared.straightMarker else { return nil }
+                return StrokeConversion.pkStroke(from: StraightHighlighter.straightened(model), creationDate: stroke.path.creationDate)
+            }
+            guard model.tool != .eraser, let held = HoldAtEnd.trimmed(model.points), let shape = ShapeRecognizer.recognize(held.map { Vec($0.x, $0.y) }) else { return nil }
+            let points = shape.densePath().enumerated().map { StrokePoint(x: $1.x, y: $1.y, time: Double($0) * 0.004) }
+            return StrokeConversion.pkStroke(from: Stroke(tool: model.tool, color: model.color, width: model.width, points: points), creationDate: stroke.path.creationDate)
+        }
+
+        /// The strokes of the drawing with the new ones refined; nil when nothing changed.
+        private func refinedStrokes(_ strokes: [PKStroke]) -> [PKStroke]? {
+            var result = strokes
+            var changed = false
+            var newMarker = false
+            for index in strokes.indices where known[StrokeConversion.fingerprint(strokes[index])] == nil {
+                if strokes[index].ink.inkType == .marker { newMarker = true }
+                if let replacement = refined(strokes[index]) {
+                    result[index] = replacement
+                    changed = true
+                }
+            }
+            guard changed || newMarker else { return nil }
+            return Self.markersBehind(result)
+        }
+
         private func drawingChanged(_ canvas: PKCanvasView) {
-            guard !loading else { return }
-            let strokes = canvas.drawing.strokes
+            guard !loading, !replacing else { return }
+            var strokes = canvas.drawing.strokes
+            if let better = refinedStrokes(strokes) {
+                // set the refined drawing in place of the one she drew; the replaced stroke was never saved, the new one is saved as any other
+                replacing = true
+                canvas.drawing = PKDrawing(strokes: better)
+                replacing = false
+                strokes = better
+            }
             var seen = Set<String>()
             var added: [(stroke: Stroke, lowest: CGFloat)] = []
             for pk in strokes {

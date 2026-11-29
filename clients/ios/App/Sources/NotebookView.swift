@@ -23,6 +23,7 @@ struct NotebookView: View {
             if notebook.type == .whiteboard { whiteboard } else { pageList }
         }
         .background(Color(.systemGroupedBackground))
+        .safeAreaInset(edge: .top, spacing: 0) { FavoritePensBar() }
         .navigationTitle(notebook.title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -76,7 +77,10 @@ struct NotebookView: View {
             model.editingObjects = false
             model.selectedObject = nil
         }
-        .onAppear { model.writing = true }
+        .onAppear {
+            model.writing = true
+            model.applyCurrentPen()
+        }
         .onChange(of: model.pageRevision) { Task { await reloadPages() } }
         .onDisappear {
             model.writing = false

@@ -94,6 +94,16 @@ struct DrawingToolsTests {
         #expect(single.pens.count == 1)
     }
 
+    @Test func thicknessStaysInsideWhatTheInkAllowsAndOnlyAMarkerCanBeStraight() {
+        let thick = FavoritePen(tool: .pen, color: "#000000", width: 99, straight: true).clamped
+        #expect(thick.width == 12 && !thick.straight)
+        #expect(FavoritePen(tool: .marker, color: "#ffe14d", width: 2, straight: true).clamped.width == 8)
+        #expect(FavoritePens.standard.pens[3].straight)
+        // a store from before the flag existed still reads
+        let old = Data(##"{"pens":[{"id":"00000000-0000-0000-0000-0000000000f1","tool":"pen","color":"#000000","width":2}],"selected":"00000000-0000-0000-0000-0000000000f1"}"##.utf8)
+        #expect(FavoritePens.decode(old).pens.first?.straight == false)
+    }
+
     @Test func aPenIsChangedInPlaceAndTheSelectionSurvivesAStoreRoundTrip() {
         var pens = FavoritePens.standard
         let blue = pens.pens[1]
