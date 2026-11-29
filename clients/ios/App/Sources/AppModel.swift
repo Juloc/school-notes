@@ -24,6 +24,8 @@ final class AppModel {
     var notebookCounts: [UUID: Int] = [:]
     var notebooks: [Notebook] = []
     var trashed: [Notebook] = []
+    /// Pages in the trash, by notebook (PLAN-1.0 A2).
+    var trashedPages: [TrashedPageGroup] = []
     var grades: [Grade] = []
     var cards: [Flashcard] = []
     /// Counts up when a page was changed by the app (an accepted suggestion, say), so open notebooks reload their pages.
@@ -35,7 +37,7 @@ final class AppModel {
     var pendingPageID: UUID?
     var scannerOrigin: ScanOrigin?
     var learnRequest: LearnRequest?
-    /// A message for her, shown once: the result of sending to Paperless, a failed export.
+    /// A message for her, shown once: a failed export, a refused sign-in.
     var notice: String?
     var shareItem: ShareItem?
     var pendingScan: PendingScan?
@@ -111,6 +113,18 @@ final class AppModel {
         notebookCounts = Dictionary(grouping: everyNotebook.compactMap(\.subjectID), by: { $0 }).mapValues(\.count)
         await reloadNotebooks()
         trashed = ((try? await store.trashedNotebooks()) ?? []).sorted { ($0.trashedAt ?? .distantPast) > ($1.trashedAt ?? .distantPast) }
+        await reloadTrashedPages()
+    }
+
+    func reloadTrashedPages() async {
+        let pages = (try? await store.trashedPages()) ?? []
+        var books: [UUID: Notebook] = [:]
+        var orders: [UUID: [Page]] = [:]
+        for id in Set(pages.map(\.notebookID)) {
+            books[id] = try? await store.notebook(id: id)
+            orders[id] = (try? await store.pages(notebookID: id, includeTrashed: true)) ?? []
+        }
+        trashedPages = Trash.pageGroups(trashed: pages, notebook: { books[$0] }, pagesOf: { orders[$0] ?? [] })
     }
 
     func reloadNotebooks() async {
@@ -210,10 +224,21 @@ final class AppModel {
         await reload()
     }
 
-    /// Anything past its thirty days goes for good; called when the app opens.
+    /// Puts a page back where it was in its notebook (its place in the order never changed).
+    func restore(_ page: Page) async {
+        await write { try await self.store.put(page.restored()) }
+        pageRevision += 1
+        await reload()
+    }
+
+    /// Anything past its thirty days goes for good, notebooks and pages; called when the app opens.
     func purgeTrash() async {
-        for notebook in (try? await store.trashedNotebooks()) ?? [] where Trash.isPurgeable(trashedAt: notebook.trashedAt, now: Date()) {
+        let now = Date()
+        for notebook in (try? await store.trashedNotebooks()) ?? [] where Trash.isPurgeable(trashedAt: notebook.trashedAt, now: now) {
             await write { try await self.store.write(notebook.deletion()) }
+        }
+        for page in (try? await store.trashedPages()) ?? [] where Trash.isPurgeable(trashedAt: page.trashedAt, now: now) {
+            await write { try await self.store.write(page.deletion()) }
         }
     }
 

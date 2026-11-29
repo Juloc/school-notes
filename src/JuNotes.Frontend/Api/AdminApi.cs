@@ -125,12 +125,12 @@ namespace JuNotes.Frontend.Api
             admin.MapPost("/profiles/{key}/reset", async (string key, HttpContext ctx, AiProfileStore store) =>
                 await store.ResetAsync(key, ctx.RequestAborted) ? Results.NoContent() : Error.NotFound().ToHttp());
 
-            admin.MapGet("/backups", (BackupService backups) =>
+            admin.MapGet("/backups", async (HttpContext ctx, BackupService backups) =>
             {
                 var options = backups.Options;
                 var files = BackupFiles.List(options.Directory).Select(file => new BackupDto(file.At, file.Kind.ToString(), file.Bytes,
                     File.Exists(BackupFiles.AssetsArchiveFor(file.Path)) ? new FileInfo(BackupFiles.AssetsArchiveFor(file.Path)).Length : null)).ToList();
-                var mirror = backups.Mirror;
+                var mirror = await backups.MirrorAsync(ctx.RequestAborted);
                 var keyState = options.KeyFile is not { } key || !File.Exists(key) ? "none" : mirror is { IsActive: true, Encrypts: true } ? "with-copies" : "nowhere";
                 return Results.Ok(new
                 {

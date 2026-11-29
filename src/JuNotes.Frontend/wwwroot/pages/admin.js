@@ -129,7 +129,7 @@ export async function profilesPage() {
 
 /* ---------- devices and the shared token ---------- */
 export async function devicesPage() {
-  const [d, tok] = await Promise.all([api('GET', `${A}/devices`), api('GET', `${A}/shared-token`)]);
+  const [d, tok, me] = await Promise.all([api('GET', `${A}/devices`), api('GET', `${A}/shared-token`), api('GET', '/api/auth/me')]);
   const state = !tok.configured ? [t('adm.tokNotSet'), ''] : tok.enabled ? [t('adm.tokOn'), 'ok'] : [t('adm.tokOff'), 'warn'];
   const use = tok.recentAddresses ? tp('adm.tokUse', tok.recentAddresses, { when: tok.lastUse ? fmtDate(tok.lastUse) : '' }) : t('adm.tokUseNone');
 
@@ -163,7 +163,18 @@ export async function devicesPage() {
       if (!await confirmDialog({ title: t('adm.revokeTitle', { name: p.name }), text: t('adm.revokeText', { name: p.name, n: p.devices }), confirmLabel: t('adm.revokeAll'), danger: true })) return;
       await act(revoke, api('POST', `${A}/people/${p.id}/devices/revoke`), () => { toast(t('adm.revoked'), { kind: 'ok' }); location.reload(); });
     });
-    return row(p.name, tp('adm.devicesN', p.devices) + (p.state === 'active' ? '' : ` · ${t('adm.blocked')}`), revoke);
+    // Deleting a person's notes for good (ARCHITECTURE 10.3): asked twice, the second time with the numbers, which go to the server; a backup comes first.
+    const purge = h('button', { class: 'btn ghost danger', type: 'button', text: t('adm.purge') });
+    purge.addEventListener('click', async () => {
+      let n;
+      try { n = await busy(purge, api('GET', `${A}/people/${p.id}/notes`)); } catch (e) { if (!(e instanceof ApiError)) throw e; toast(errorText(e), { kind: 'danger' }); return; }
+      if (!await confirmDialog({ title: t('adm.purgeTitle', { name: p.name }), text: t('adm.purgeText', { name: p.name }), confirmLabel: t('adm.purgeNext'), danger: true })) return;
+      const numbers = t('adm.purgeNumbers', { rows: fmtNumber(n.liveRows), pages: fmtNumber(n.rows.page || 0), files: fmtNumber(n.files), devices: fmtNumber(n.devices), shares: fmtNumber(n.shares) });
+      if (!await confirmDialog({ title: t('adm.purgeSure', { name: p.name }), text: numbers, confirmLabel: t('adm.purgeDo'), danger: true })) return;
+      await act(purge, api('POST', `${A}/people/${p.id}/notes/purge`, { rows: n.liveRows, files: n.files }), () => { toast(t('adm.purged', { name: p.name }), { kind: 'ok' }); location.reload(); });
+    });
+    // not for oneself: the server refuses one's own notebooks here
+    return row(p.name, tp('adm.devicesN', p.devices) + (p.state === 'active' ? '' : ` · ${t('adm.blocked')}`), h('span', { class: 'cluster' }, revoke, p.name.toLowerCase() === String(me.user || '').toLowerCase() ? null : purge));
   });
 
   const body = h('div', { class: 'page stack l' }, tabs('devices'),
@@ -181,8 +192,63 @@ export async function devicesPage() {
 }
 
 /* ---------- backups ---------- */
-export async function backupsPage() {
-  const b = await api('GET', `${A}/backups`);
+/* Where copies go (PLAN-1.0 A7): the NAS folder, the passphrase and Google Drive. Every change asks for a fresh code of the second factor; secrets go in and never come back. */
+function settingsCard(s) {
+  const source = (x) => (x === 'environment' ? h('p', { class: 'field-hint', text: t('adm.bs.fromEnv') }) : null);
+  const nas = field({ label: t('adm.bs.nas'), name: 'nas', hint: t('adm.bs.nasHint'), value: s.nas.path || '', spellcheck: 'false', autocomplete: 'off' });
+  const phrase = field({ label: t('adm.bs.passphrase'), name: 'passphrase', type: 'password', autocomplete: 'new-password', hint: s.passphrase.set ? t('adm.bs.passphraseSet', { n: s.passphrase.minLength }) : t('adm.bs.passphraseHint', { n: s.passphrase.minLength }) });
+  const clientId = field({ label: t('adm.bs.clientId'), name: 'clientId', value: s.drive.clientId || '', spellcheck: 'false', autocomplete: 'off' });
+  const clientSecret = field({ label: t('adm.bs.clientSecret'), name: 'clientSecret', type: 'password', autocomplete: 'off', hint: s.drive.secretSet ? t('adm.bs.secretSet') : '' });
+  const value = (f) => f.querySelector('input').value;
+
+  // One question for the code of the second factor, then the request.
+  function withCode(title, run) {
+    const code = field({ label: t('adm.tokCode'), name: 'code', hint: t('dev.codeHint'), inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: 7, spellcheck: 'false' });
+    openDialog({ title, body: code, actions: [{ label: t('common.cancel'), kind: 'ghost' }, { label: t('adm.bs.confirm'), kind: 'primary', run: () => run(code.querySelector('input').value) }] });
+  }
+
+  const save = h('button', { class: 'btn primary', type: 'button', text: t('adm.bs.save') });
+  save.addEventListener('click', () => withCode(t('adm.bs.saveTitle'), async (code) => {
+    // Only what was changed goes back: a value shown from the environment stays there when another field is saved.
+    const body = { code };
+    if (value(nas).trim() !== (s.nas.path || '')) body.nasPath = value(nas).trim();
+    if (value(phrase)) body.passphrase = value(phrase);
+    if (value(clientSecret)) body.driveClientSecret = value(clientSecret);
+    if (value(clientId).trim() && (value(clientId).trim() !== (s.drive.clientId || '') || body.driveClientSecret)) body.driveClientId = value(clientId).trim();
+    await api('PUT', `${A}/backups/settings`, body);
+    toast(t('adm.bs.saved'), { kind: 'ok' });
+    location.reload();
+  }));
+
+  const connect = h('button', { class: 'btn outline', type: 'button', text: t(s.drive.connected ? 'adm.bs.reconnect' : 'adm.bs.connect'), disabled: !s.drive.clientId || !s.drive.secretSet });
+  connect.addEventListener('click', () => withCode(t('adm.bs.connectTitle'), async (code) => {
+    const { url } = await api('POST', `${A}/backups/drive/connect`, { code });
+    location.assign(url);
+  }));
+  const disconnect = s.drive.connected && s.drive.source === 'settings' ? h('button', { class: 'btn ghost danger', type: 'button', text: t('adm.bs.disconnect') }) : null;
+  if (disconnect) disconnect.addEventListener('click', async () => {
+    if (!await confirmDialog({ title: t('adm.bs.disconnectTitle'), text: t('adm.bs.disconnectText'), confirmLabel: t('adm.bs.disconnect'), danger: true })) return;
+    await act(disconnect, api('DELETE', `${A}/backups/drive`), () => location.reload());
+  });
+
+  return h('section', { class: 'card stack s' }, h('h2', { class: 'card-title', text: t('adm.bs.title') }), h('p', { class: 'muted', text: t('adm.bs.intro') }),
+    s.held ? notice(heldText(s.held), 'danger') : null,
+    nas, source(s.nas.source),
+    phrase, source(s.passphrase.source), h('p', { class: 'field-hint', text: t('adm.bs.keepPassphrase') }),
+    h('h3', { class: 'section-title', text: 'Google Drive' }),
+    h('div', { class: 'cluster' }, badge(t(s.drive.connected ? 'adm.bs.connected' : 'adm.bs.notConnected'), s.drive.connected ? 'ok' : '')),
+    source(s.drive.source),
+    h('p', { class: 'field-hint', text: t('adm.bs.googleApp', { uri: s.drive.redirectUri }) }),
+    clientId, clientSecret,
+    h('div', { class: 'cluster' }, save, connect, disconnect));
+}
+
+// Why no copy went out: the two codes of the server in words, any other error as it came.
+const heldText = (code) => ({ 'backup.held_no_passphrase': t('adm.bs.heldNone'), 'backup.held_passphrase_unreadable': t('adm.bs.heldUnreadable') })[code] || code;
+
+export async function backupsPage({ outcome } = {}) {
+  if (outcome) toast(t(outcome === 'connected' ? 'adm.bs.driveOk' : 'adm.bs.driveFailed'), { kind: outcome === 'connected' ? 'ok' : 'danger' });
+  const [b, s] = await Promise.all([api('GET', `${A}/backups`), api('GET', `${A}/backups/settings`)]);
   const run = h('button', { class: 'btn primary', type: 'button' }, icon('database'), t('adm.backupNow'));
   run.addEventListener('click', () => act(run, api('POST', `${A}/backups/run`), () => { toast(t('adm.backupDone'), { kind: 'ok' }); location.reload(); }));
   const keyNote = b.keyState === 'with-copies' ? h('p', { class: 'muted', text: t('adm.keyWithCopies') })
@@ -190,12 +256,14 @@ export async function backupsPage() {
   const kinds = { Manual: t('adm.kind.manual'), BeforeMigration: t('adm.kind.before'), Automatic: t('adm.kind.night') };
   const body = h('div', { class: 'page stack l' }, tabs('backups'),
     h('section', { class: 'card stack s' }, h('h2', { class: 'card-title', text: t('adm.backupTitle') }), h('p', { class: 'muted', text: t('adm.backupText', { hour: b.hour, keep: b.keep }) }), h('div', { class: 'cluster' }, run)),
+    settingsCard(s),
     h('section', { class: 'card stack s' }, h('h2', { class: 'card-title', text: t('adm.keyTitle') }), keyNote),
     h('section', { class: 'card stack s' }, h('h2', { class: 'card-title', text: t('adm.otherPlaces') }),
       b.destinations.length
-        ? [h('p', { class: 'muted', text: t(b.encrypts ? 'adm.copiesEncrypted' : 'adm.copiesPlain') }), h('div', { class: 'list' }, b.destinations.map((d) => {
-          const last = b.results.find((r) => r.destination === d);
-          return row(d, last ? (last.ok ? t('adm.lastOk') : last.error) : t('adm.noCopyYet'), badge(last ? (last.ok ? t('adm.ok') : t('adm.failedShort')) : '–', last ? (last.ok ? 'ok' : 'danger') : ''));
+        ? [s.held ? notice(heldText(s.held), 'danger') : h('p', { class: 'muted', text: t('adm.copiesEncrypted') }), h('div', { class: 'list' }, b.destinations.map((d) => {
+          const last = s.results.find((r) => r.destination === d) || b.results.find((r) => r.destination === d);
+          const when = last && last.at ? ` · ${fmtDate(last.at)}` : '';
+          return row(d, last ? (last.ok ? t('adm.lastOk') + when : `${heldText(last.error)}${when}`) : t('adm.noCopyYet'), badge(last ? (last.ok ? t('adm.ok') : t('adm.failedShort')) : '–', last ? (last.ok ? 'ok' : 'danger') : ''));
         }))]
         : h('p', { class: 'muted', text: t('adm.noPlaces') })),
     h('section', { class: 'card stack s' }, h('h2', { class: 'card-title', text: t('adm.existing') }),

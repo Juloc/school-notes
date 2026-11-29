@@ -9,6 +9,7 @@ struct RootView: View {
     @State private var showSettings = false
     @State private var showSearch = false
     @State private var columns = NavigationSplitViewVisibility.doubleColumn
+    @State private var whatsNew: WhatsNewItem?
 
     var body: some View {
         @Bindable var model = model
@@ -65,6 +66,8 @@ struct RootView: View {
             if Demo.isOn { await model.seedDemo() }
             // the screenshot of the sign-in (settings of a device that is not signed in)
             if Demo.isOn && Demo.screen == "settings" { showSettings = true }
+            let news = WhatsNewState.pending()
+            if !news.isEmpty { whatsNew = WhatsNewItem(entries: news) } else { WhatsNewState.markSeen() }
             await model.purgeTrash()
             await model.reload()
             await model.consumePendingAction()
@@ -82,6 +85,7 @@ struct RootView: View {
         }
         .sheet(item: $folderEditor) { FolderEditorSheet(target: $0) }
         .sheet(isPresented: $showSettings) { SettingsView() }
+        .sheet(item: $whatsNew, onDismiss: { WhatsNewState.markSeen() }) { WhatsNewSheet(entries: $0.entries) }
         .sheet(isPresented: $showSearch) { SearchView() }
         .sheet(item: $model.shareItem) { ShareSheet(url: $0.url) }
         .alert("Hinweis", isPresented: Binding(get: { model.notice != nil }, set: { if !$0 { model.notice = nil } })) {

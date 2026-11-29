@@ -126,6 +126,10 @@ extension AppModel {
         let plan = StudyPlanner.plan(topics: [StudyTopic(title: "Brüche erweitern", minutes: 25), StudyTopic(title: "Brüche addieren", minutes: 25), StudyTopic(title: "Kürzen", minutes: 20)], examDate: exam, today: today, minutesPerDay: 45)
         plans.save(StoredPlan(id: "demo-exam-math", examTitle: "Klassenarbeit Mathe", examDate: exam, plan: plan, done: ["0-0"]))
 
+        // The trash: a notebook and a page of the fractions notebook (PLAN-1.0 A2).
+        try? await store.put(Notebook(subjectID: english.id, title: "Altes Vokabelheft", createdAt: now.addingTimeInterval(-90 * 86400), trashedAt: now.addingTimeInterval(-6 * 86400)))
+        try? await store.put(Page(notebookID: fractions.id, sort: "zz", heading: "Übung Kürzen", trashedAt: now.addingTimeInterval(-2 * 86400)))
+
         snapshot.lastBackupAt = now.addingTimeInterval(-9 * 3600)
         await reload()
 
@@ -142,6 +146,7 @@ extension AppModel {
             pendingNotebookID = fractions.id
         case "cards": await select(.cards)
         case "grades": await select(.grades)
+        case "trash": await select(.trash)
         default: await select(.today)
         }
     }
