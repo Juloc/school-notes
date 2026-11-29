@@ -1,5 +1,9 @@
 [
   {
+    "version": "0.7.0",
+    "text": "Hefte haben Seitengrößen (A4, A5, Letter, Bildschirm, hoch oder quer) und Papier je Seite. Ein PDF oder Bild lässt sich als Vorlage nehmen. Dazu kommen ein Inhalt mit benannten Lesezeichen, Verweise auf Seiten, Links in PDFs, mehrere Seiten auf einmal und ein Baum mit Heften in der Seitenleiste."
+  },
+  {
     "version": "0.6.0",
     "text": "Unter dem Titel liegen bis zu fünf Lieblingsstifte. Der gerade Textmarker zieht eine Linie, und Formen werden sauber, wenn du am Ende kurz hältst. Dazu kommen ein Auswahlwerkzeug, ein Zoom-Fenster zum Schreiben und Tabs für offene Hefte."
   },
