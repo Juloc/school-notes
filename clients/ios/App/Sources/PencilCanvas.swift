@@ -294,7 +294,11 @@ struct PencilCanvas: UIViewRepresentable {
             replacing = true
             canvas.drawing = PKDrawing(strokes: strokes)
             replacing = false
-            canvas.undoManager?.removeAllActions()
+            // A turn later, so a step PencilKit still registers for the stroke that was just replaced is cleared too, and never in the middle of an undo or redo.
+            Task { @MainActor [weak canvas] in
+                guard let undo = canvas?.undoManager, !undo.isUndoing, !undo.isRedoing else { return }
+                undo.removeAllActions()
+            }
         }
 
         /// Highlighter strokes lie behind everything else (PLAN-1.0 B2); the order inside each group stays.
