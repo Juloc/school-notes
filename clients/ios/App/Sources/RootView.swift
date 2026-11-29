@@ -52,12 +52,15 @@ struct RootView: View {
                 ToolbarItem(placement: .bottomBar) { Button("Einstellungen", systemImage: "gearshape") { showSettings = true } }
             }
         } detail: {
-            switch model.sidebar {
-            case .today: NavigationStack { TodayView() }
-            case .cards: NavigationStack { StudyHubView() }
-            case .grades: NavigationStack { GradesView() }
-            case .trash: NavigationStack { TrashView() }
-            default: FolderView()
+            VStack(spacing: 0) {
+                if !model.tabs.ids.isEmpty { NotebookTabBar() }
+                switch model.sidebar {
+                case .today: NavigationStack { TodayView() }
+                case .cards: NavigationStack { StudyHubView() }
+                case .grades: NavigationStack { GradesView() }
+                case .trash: NavigationStack { TrashView() }
+                default: FolderView()
+                }
             }
         }
         // The status line is always visible: what is saved, synced and backed up.
@@ -71,6 +74,7 @@ struct RootView: View {
             await model.purgeTrash()
             await model.reload()
             await model.consumePendingAction()
+            if !Demo.isOn { await model.restoreTabs() }
             await model.syncNow()
         }
         .onChange(of: model.writing) { _, writing in

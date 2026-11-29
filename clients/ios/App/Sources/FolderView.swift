@@ -67,6 +67,7 @@ struct FolderView: View {
                     editor = FolderEditorTarget(folder: folder, parent: folder.folderID, isSubject: true)
                 }
             }
+            .onChange(of: model.leaveRevision) { path = [] }
             .task(id: model.pendingNotebookID) {
                 // "Neue Seite für jetzt" asked for a notebook to be opened.
                 if let id = model.pendingNotebookID {
