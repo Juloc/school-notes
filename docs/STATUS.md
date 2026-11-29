@@ -74,6 +74,12 @@ unsignierte `.ipa`, Docker-Image und `compose.yaml`.
 
 **Phase E des [Plans bis 1.0](PLAN-1.0.md), KI über den Hub (29.11.2026, Branch `build/e-hub`):** Die KI läuft über den Hub, wenn Adresse, Schlüssel und Schalter in der Verwaltung stimmen, sonst über die eigene Brücke; kein stiller Rückfall; Grenze je Person und Tag; gleiche Anfragen werden eine; sichtbare Nutzung. **Nur gegen eine Attrappe des Hubs getestet, nicht gegen den echten.**
 
+**Phase F des [Plans bis 1.0](PLAN-1.0.md), Export und Tempo (29.11.2026, Branch `build/f-export`):** PDF-Export mit Strichen als Vektor, unsichtbarer Textebene aus der Erkennung und der Gliederung als PDF-Lesezeichen, auch für einzelne Seiten; das offene Format als ZIP (iPad und Web, [OPEN-FORMAT.md](OPEN-FORMAT.md)); Tempo-Grenzen als Tests (laufen auf dem Mac der CI); Prüfliste für deutsche Schrift ([PRUEFLISTE-DEUTSCHE-SCHRIFT.md](PRUEFLISTE-DEUTSCHE-SCHRIFT.md)).
+
+## Deutsche Schrift
+
+**Offen.** Die Prüfung am iPad hat noch niemand gemacht; die Liste steht in [PRUEFLISTE-DEUTSCHE-SCHRIFT.md](PRUEFLISTE-DEUTSCHE-SCHRIFT.md). Das Ergebnis kommt hierher.
+
 ## Nicht geprüft
 
 - **Die App auf einem echten iPad.** Offen sind: wie sich das Schreiben anfühlt, ob PencilKit-Striche sauber wiedererkannt und synchronisiert
