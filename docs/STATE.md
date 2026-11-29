@@ -4,6 +4,34 @@ Stand: 24.11.2026. Diese Seite ist für jede Sitzung, die hier weitermacht. Sie 
 `docs/LOCAL.md` (nicht eingecheckt). Ausführlicher Stand der Funktionen: [STATUS.md](STATUS.md). Plan des Umzugs: [SCOPE.md](SCOPE.md) und
 [ARCHITECTURE.md](ARCHITECTURE.md).
 
+## Aufräumen: To-do vom 29.11.2026 (noch nicht begonnen)
+
+Vom Eigentümer über die Sitzung „base: Chef“ (Aufräumen aller Repositorys). **Erst bauen, wenn der Eigentümer es freigibt**; es bauen höchstens zwei
+Sitzungen gleichzeitig. Der Bau bis 1.0 steht seit dem 29.11. still („Alles anhalten“): Phase A und B sind auf `main`, C und D liegen als PR #15 und #16
+offen (Korrekturen aus der Prüfung nur lokal auf `build/c-seiten` und `build/d-lernen`), E bis H nur lokal (`build/e-hub` … `build/h-teilen`, H als WIP).
+
+Für jedes Projekt:
+- README nach DOC-01 bis DOC-05 (`base/docs/RULES.md`): Produktseite auf Englisch in den Worten der Nutzer; Bildschirmfotos mit erfundenen Daten in
+  `docs/screenshots/`, gemacht von einem Skript (Beispiel: `calendar/dev/screenshots.sh`); Arbeitsnotizen in `docs/`. Bei jedem Release die README neu
+  lesen, Bildschirmfotos erneuern, wenn sich Sichtbares geändert hat, und ein GitHub-Release mit Hinweisen für Nutzer aus `CHANGELOG.md`.
+- Commits nur als `Juloc <25334456+Juloc@users.noreply.github.com>`.
+- Nirgends Privates (Beispiele: `example.com`, `192.0.2.x`).
+- Actions per Commit-Hash festgemacht (OPS-06); Dependabot monatlich, ein gebündelter PR je Art.
+- Neu seit Basis 0.4.12: Compose wirklich minimal (App ohne `environment`; Datenbank nur `POSTGRES_PASSWORD`; eine vorhandene Datenbank behält
+  `BASE_DB`, `TZ` kann weg; die Datenbank bekommt nie einen Port). `base/LESSONS.md` lesen und `docs/LESSONS.md` führen. Namen in kebab-case. Fehlt ein
+  gemeinsamer Teil: Notlösung, der Basis sagen, übergeben. Versionen live nachschlagen. Dem Eigentümer auf Englisch antworten, jede Runde endet mit
+  „Other important / What you need to know / Open questions“.
+
+Für School Notes:
+- Noch nicht durchgegangen.
+- 6 offene Dependabot-PRs: den PR auf Npgsql 11 schließen, nicht mergen (Entscheidung des Eigentümers für die Basis: Npgsql bleibt auf 10, .NET 10 LTS);
+  das Update der JWT-Bibliothek und die Updates der Actions übernehmen.
+- Actions sind nicht per Hash festgemacht (OPS-06), einige sind Hauptversionen zurück (`checkout` v4 statt v7, `download-artifact` v4 statt v8).
+- Die README ist deutsch und beschreibt den Aufbau: nach DOC-01 bis DOC-05 neu schreiben, mit den Bildschirmfotos in `docs/screenshots/` (vorher auf
+  echte Daten prüfen).
+- Die Kopie der Basis ist 0.3.4, zwölf Releases zurück (Basis ist 0.4.12).
+- Der lokale Ordner heißt noch `JuNotes`; nach der neuen Namensregel `school-notes` (umziehen, wenn in dem Ordner keine Sitzung läuft).
+
 ## Phase A des Plans bis 1.0 (28.11.2026, Branch `build/a-verlaesslichkeit`, PR gegen `main`)
 
 Gebaut, pro Punkt in einem Commit. Entscheidungen des Eigentümers vom 28.11.2026: **A6** wie im Plan vorgeschlagen, Zeitpunkt nach **Tag und Uhrzeit**; **A7** Google Drive über **„Mit Google anmelden“** (nicht Werte eintippen).
