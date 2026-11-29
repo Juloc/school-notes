@@ -87,7 +87,7 @@ namespace JuNotes.Backend.Backup
             return body.RootElement.GetProperty("id").GetString() ?? throw new IOException("Google Drive gave no folder id.");
         }
 
-        // Tells Google the access is over; a failure is fine (the token is forgotten here either way).
+        // Tells Google the access is over; a failure is fine (the token is forgotten here either way), also when Google does not answer in time.
         public async Task RevokeAsync(string refreshToken, CancellationToken ct)
         {
             try
@@ -96,6 +96,9 @@ namespace JuNotes.Backend.Backup
                 using var _ = await client.SendAsync(request, ct);
             }
             catch (HttpRequestException)
+            {
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
             {
             }
         }

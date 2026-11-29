@@ -114,8 +114,11 @@ namespace JuNotes.Frontend.Api
                     var folder = await google.CreateFolderAsync(client.ClientId, client.ClientSecret, refresh, ctx.RequestAborted);
                     await settings.ConnectDriveAsync(refresh, folder, ctx.RequestAborted);
                 }
-                catch (Exception failure) when (failure is IOException or HttpRequestException or System.Text.Json.JsonException or KeyNotFoundException or InvalidOperationException)
+                // Google not answering in time is a failure like any other (the client gives up after 30 seconds); only the browser going away is not.
+                catch (Exception failure) when (failure is IOException or HttpRequestException or System.Text.Json.JsonException or KeyNotFoundException or InvalidOperationException
+                    || (failure is OperationCanceledException && !ctx.RequestAborted.IsCancellationRequested))
                 {
+                    await audit.AddAsync(flow.UserName, "backup.drive_connect_failed", ctx.ClientIp(), failure.GetType().Name, ctx.RequestAborted);
                     return Back("failed");
                 }
 
