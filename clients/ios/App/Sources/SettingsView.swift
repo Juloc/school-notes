@@ -14,6 +14,7 @@ struct SettingsView: View {
     /// What signing out found still waiting, for the question; nil when everything is on the server.
     @State private var signOutWarning: String?
     @State private var testResult: String?
+    @AppStorage(ToolPicker.snapShapesKey) private var snapShapes = true
 
     private var server: URL? { ServerSettings(urlString: address, token: "", personName: "").url }
 
@@ -32,6 +33,14 @@ struct SettingsView: View {
                     Text("Benachrichtigungen")
                 } footer: {
                     Text("Das iPad meldet sich selbst. Es schaut alle paar Stunden im Hintergrund nach, die Meldungen kommen also nicht auf die Sekunde genau. Erlaubnis dafür steht unter Einstellungen des iPads, School Notes, Mitteilungen.")
+                }
+
+                Section {
+                    Toggle("Formen begradigen", isOn: $snapShapes)
+                } header: {
+                    Text("Schreiben")
+                } footer: {
+                    Text("Hältst du den Stift am Ende eines Strichs kurz still, wird daraus eine saubere Linie, ein Pfeil, ein Rechteck, ein Kreis oder ein Dreieck.")
                 }
 
                 Section {
