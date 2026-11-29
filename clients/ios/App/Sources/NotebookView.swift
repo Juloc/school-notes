@@ -229,6 +229,7 @@ struct NotebookView: View {
                  onNearBottom: { Task { await nearBottom(of: page) } })
             .contextMenu {
                 Button("Papier und Größe", systemImage: "doc.badge.gearshape") { setup = page }
+                Button("Seite als PDF teilen", systemImage: "square.and.arrow.up") { Task { if let url = await model.exportPDF(notebook, only: [page.id]) { model.shareItem = ShareItem(url: url) } } }
                 Button("Seite löschen", systemImage: "trash", role: .destructive) { Task { await trash(page) } }
             }
     }
