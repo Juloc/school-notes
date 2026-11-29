@@ -27,8 +27,16 @@ namespace JuNotes.Backend.Tests
 
             public List<string> Calls { get; } = [];
 
+            // Google not answering in time: what HttpClient throws when its own timeout runs out.
+            public bool TimesOut { get; set; }
+
             protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
             {
+                if (TimesOut)
+                {
+                    throw new TaskCanceledException("The request was canceled due to the configured HttpClient.Timeout.", new TimeoutException());
+                }
+
                 var url = request.RequestUri!.ToString();
                 var form = request.Content is null ? "" : await request.Content.ReadAsStringAsync(cancellationToken);
                 Calls.Add(request.Method + " " + url);
@@ -321,6 +329,34 @@ namespace JuNotes.Backend.Tests
             Assert.Equal(HttpStatusCode.NoContent, (await scene.AdaClient.SendAsync(Admin(HttpMethod.Delete, "/backups/drive"))).StatusCode);
             Assert.Contains(scene.Google.Calls, call => call.Contains("/revoke", StringComparison.Ordinal));
             Assert.False((await ReadAsync(await scene.AdaClient.SendAsync(Admin(HttpMethod.Get, "/backups/settings")))).GetProperty("drive").GetProperty("connected").GetBoolean());
+        }
+
+        [RequiresDatabaseFact]
+        public async Task When_Google_does_not_answer_in_time_the_browser_sees_the_failed_page_and_the_security_log_has_the_entry()
+        {
+            await using var scene = await StartAsync();
+            Assert.Equal(HttpStatusCode.NoContent, (await scene.SaveAsync($$"""{"code":"{{scene.Factor.Next(scene.Ada)}}","driveClientId":"client-id","driveClientSecret":"client-secret-of-the-test"}""")).StatusCode);
+
+            async Task<string> StartAndComeBackAsync()
+            {
+                var started = await scene.AdaClient.SendAsync(Admin(HttpMethod.Post, "/backups/drive/connect", $$"""{"code":"{{scene.Factor.Next(scene.Ada)}}"}"""));
+                var query = HttpUtility.ParseQueryString(new Uri((await ReadAsync(started)).GetProperty("url").GetString()!).Query);
+                scene.Google.Challenge = query["code_challenge"];
+                return await CallbackAsync(scene, query["state"]!, cookie: $"notes_drive_flow={query["state"]}");
+            }
+
+            scene.Google.TimesOut = true;
+            Assert.Contains("drive/failed", await StartAndComeBackAsync());
+            Assert.Equal(1, await CountAsync(scene, "select count(*) from account_audit where event = 'backup.drive_connect_failed'"));
+
+            scene.Google.TimesOut = false;
+            Assert.Contains("drive/connected", await StartAndComeBackAsync());
+
+            // Disconnecting while Google does not answer: the access is forgotten here all the same, and the log says so.
+            scene.Google.TimesOut = true;
+            Assert.Equal(HttpStatusCode.NoContent, (await scene.AdaClient.SendAsync(Admin(HttpMethod.Delete, "/backups/drive"))).StatusCode);
+            Assert.False((await ReadAsync(await scene.AdaClient.SendAsync(Admin(HttpMethod.Get, "/backups/settings")))).GetProperty("drive").GetProperty("connected").GetBoolean());
+            Assert.Equal(1, await CountAsync(scene, "select count(*) from account_audit where event = 'backup.drive_disconnected'"));
         }
 
         // A restore from the copy the settings page set up: the encrypted copy is decrypted with the passphrase typed on the page and read back with pg_restore into an
