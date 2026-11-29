@@ -10,6 +10,8 @@ enum SidebarItem: Hashable {
     case trash
     /// The top level of the library: the folders and the notebooks that lie in no folder.
     case root
+    /// A notebook in the tree of the sidebar: choosing it opens the notebook (PLAN-1.0 C6).
+    case notebook(UUID)
 }
 
 /// What the whole app shares: the local database, the library the sidebar and lists show, and the sync with the server.
@@ -22,6 +24,8 @@ final class AppModel {
     var folders: [Subject] = []
     /// How many notebooks lie directly in each folder, for the subtitle of its card.
     var notebookCounts: [UUID: Int] = [:]
+    /// The notebooks in each folder, for the tree of the sidebar.
+    var sidebarNotebooks: [UUID: [Notebook]] = [:]
     var notebooks: [Notebook] = []
     var trashed: [Notebook] = []
     /// Pages in the trash, by notebook (PLAN-1.0 A2).
@@ -129,6 +133,9 @@ final class AppModel {
         let everyNotebook = (try? await store.allNotebooks()) ?? []
         SpotlightIndex.update(tree: tree, notebooks: everyNotebook)
         notebookCounts = Dictionary(grouping: everyNotebook.compactMap(\.subjectID), by: { $0 }).mapValues(\.count)
+        var inFolders: [UUID: [Notebook]] = [:]
+        for notebook in everyNotebook { if let folder = notebook.subjectID { inFolders[folder, default: []].append(notebook) } }
+        sidebarNotebooks = inFolders.mapValues { $0.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending } }
         await reloadNotebooks()
         trashed = ((try? await store.trashedNotebooks()) ?? []).sorted { ($0.trashedAt ?? .distantPast) > ($1.trashedAt ?? .distantPast) }
         await reloadTrashedPages()
@@ -156,6 +163,11 @@ final class AppModel {
     }
 
     func select(_ item: SidebarItem?) async {
+        // a notebook in the tree opens at once, and the sidebar then shows the folder it lies in
+        if case .notebook(let id) = item {
+            await open(notebookID: id, pageID: nil)
+            return
+        }
         sidebar = item
         await reloadNotebooks()
     }
