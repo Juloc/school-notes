@@ -36,6 +36,8 @@ struct NotebookView: View {
             ToolbarItem(placement: .primaryAction) {
                 Menu {
                     Button("Als PDF teilen", systemImage: "square.and.arrow.up") { Task { if let url = await model.exportPDF(notebook) { model.shareItem = ShareItem(url: url) } } }
+                    Button("Als ZIP, offenes Format", systemImage: "doc.zipper") { Task { if let url = await model.exportOpenFormat(only: notebook) { model.shareItem = ShareItem(url: url) } } }
+                    Button("Als ZIP, offenes Format", systemImage: "doc.zipper") { Task { if let url = await model.exportOpenFormat(only: notebook) { model.shareItem = ShareItem(url: url) } } }
                 } label: {
                     Label("Teilen", systemImage: "square.and.arrow.up")
                 }
