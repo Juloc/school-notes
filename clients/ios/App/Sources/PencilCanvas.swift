@@ -48,15 +48,20 @@ final class ToolPicker {
         picker.setVisible(true, forFirstResponder: canvas)
     }
 
-    /// Takes the pen of the favourites bar into the hand.
-    func use(_ pen: FavoritePen) {
+    /// The PencilKit tool of a pen of the bar, `magnified` times as thick (for the zoom window).
+    static func inkingTool(for pen: FavoritePen, magnified: Double = 1) -> PKInkingTool {
         let ink: PKInkingTool.InkType
         switch pen.tool {
         case .marker: ink = .marker
         case .pencil: ink = .pencil
         default: ink = .pen
         }
-        let tool = PKInkingTool(ink, color: StrokeConversion.color(hex: pen.color), width: CGFloat(pen.clamped.width))
+        return PKInkingTool(ink, color: StrokeConversion.color(hex: pen.color), width: CGFloat(pen.clamped.width * magnified))
+    }
+
+    /// Takes the pen of the favourites bar into the hand.
+    func use(_ pen: FavoritePen) {
+        let tool = Self.inkingTool(for: pen)
         self.tool = tool
         straightMarker = pen.tool == .marker && pen.straight
         picker.selectedTool = tool
@@ -69,6 +74,9 @@ final class ToolPicker {
 @MainActor
 final class CanvasHandle {
     fileprivate weak var coordinator: PencilCanvas.Coordinator?
+
+    /// The page's drawing is on the screen and can take strokes; until then `finish` does nothing.
+    var isReady: Bool { coordinator != nil }
 
     /// Every stroke on the page, with the id it has in the sync.
     func strokes() -> [Stroke] { coordinator?.currentStrokes() ?? [] }
