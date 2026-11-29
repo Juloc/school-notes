@@ -116,9 +116,12 @@ struct PencilCanvas: UIViewRepresentable {
         private var loading = false
         private var replacing = false
         private weak var canvas: PKCanvasView?
-        /// While the lasso drags strokes, they are not on the canvas; this is the whole drawing as it was.
+        /// While the lasso drags strokes, they are not on the canvas: these are the lifted strokes, and the whole drawing as it was when they were lifted. Every way out
+        /// (the edit is written, the drag is cancelled, the selection goes away, anything else changes the page) puts them back first, so nothing stays off the page.
         private var suspended = false
+        private var lifted: [PKStroke] = []
         private var heldOriginals: [PKStroke] = []
+        private var heldRest: [String] = []
         private var idleTask: Task<Void, Never>?
 
         init(parent: PencilCanvas) { self.parent = parent }
@@ -151,7 +154,7 @@ struct PencilCanvas: UIViewRepresentable {
 
         // MARK: The lasso (PLAN-1.0 B4)
 
-        private var allStrokes: [PKStroke] { suspended ? heldOriginals : (canvas?.drawing.strokes ?? []) }
+        private var allStrokes: [PKStroke] { (canvas?.drawing.strokes ?? []) + (suspended ? lifted : []) }
 
         func currentStrokes() -> [Stroke] {
             allStrokes.compactMap { pk in
@@ -165,7 +168,11 @@ struct PencilCanvas: UIViewRepresentable {
         func beginEditing(_ ids: Set<UUID>) -> (image: UIImage, rect: CGRect)? {
             guard let canvas, !suspended else { return nil }
             let all = canvas.drawing.strokes
-            let chosen = all.filter { known[StrokeConversion.fingerprint($0)].map(ids.contains) ?? false }
+            var chosen: [PKStroke] = []
+            var rest: [PKStroke] = []
+            for pk in all {
+                if known[StrokeConversion.fingerprint(pk)].map(ids.contains) ?? false { chosen.append(pk) } else { rest.append(pk) }
+            }
             guard !chosen.isEmpty else { return nil }
             let rect = chosen.map(\.renderBounds).reduce(CGRect.null) { $0.union($1) }.insetBy(dx: -2, dy: -2)
             var image = UIImage()
@@ -173,36 +180,52 @@ struct PencilCanvas: UIViewRepresentable {
                 image = PKDrawing(strokes: chosen).image(from: rect, scale: canvas.traitCollection.displayScale)
             }
             heldOriginals = all
+            heldRest = rest.map { StrokeConversion.fingerprint($0) }
+            lifted = chosen
             suspended = true
-            let lifted = Set(chosen.map { StrokeConversion.fingerprint($0) })
-            replacing = true
-            canvas.drawing = PKDrawing(strokes: all.filter { !lifted.contains(StrokeConversion.fingerprint($0)) })
-            replacing = false
+            replaceDrawing(rest)
             return (image, rect)
+        }
+
+        /// The whole drawing with the lifted strokes back in it, and the lasso no longer holding them. When nothing else changed meanwhile it is the drawing exactly as it
+        /// was (same order); when something did (she wrote, an undo), it is what is on the page now plus the lifted strokes.
+        private func takeBackLifted() -> [PKStroke] {
+            let now = canvas?.drawing.strokes ?? []
+            let back = now.map { StrokeConversion.fingerprint($0) } == heldRest ? heldOriginals : Self.markersBehind(now + lifted)
+            suspended = false
+            lifted = []
+            heldOriginals = []
+            heldRest = []
+            return back
+        }
+
+        /// Ends a lift without an edit: the strokes come back where they were.
+        private func endSuspension() {
+            guard suspended else { return }
+            replaceDrawing(takeBackLifted())
         }
 
         func finishEditing(removing ids: Set<UUID>, adding strokes: [Stroke]) -> [UUID] {
             guard let canvas else { return [] }
-            let originals = suspended ? heldOriginals : canvas.drawing.strokes
-            suspended = false
-            heldOriginals = []
+            let originals = suspended ? takeBackLifted() : canvas.drawing.strokes
             var kept: [PKStroke] = []
             for pk in originals {
                 let key = StrokeConversion.fingerprint(pk)
                 if let id = known[key], ids.contains(id) { known[key] = nil } else { kept.append(pk) }
             }
             var created: [PKStroke] = []
-            for (index, stroke) in strokes.enumerated() {
-                let pk = StrokeConversion.pkStroke(from: stroke, creationDate: Date().addingTimeInterval(Double(index) * 0.001))
+            for stroke in strokes {
+                // the same whole-second dates as `attach`, so the fingerprint of the stroke read back from the canvas is the one remembered here
+                counter += 1
+                let pk = StrokeConversion.pkStroke(from: stroke, creationDate: Date(timeIntervalSince1970: 1_000_000_000 + Double(counter)))
                 known[StrokeConversion.fingerprint(pk)] = stroke.id
                 created.append(pk)
             }
-            replacing = true
-            canvas.drawing = PKDrawing(strokes: Self.markersBehind(kept + created))
-            replacing = false
+            replaceDrawing(Self.markersBehind(kept + created))
 
             if !ids.isEmpty || !strokes.isEmpty {
-                // saved by hand, because the drawing was set under `replacing`: one chain with the other writes, so nothing is deleted before it was saved
+                // saved by hand, because the drawing was set under `replacing`: one chain with the other writes, the new strokes before the old ones are deleted,
+                // so a failure in between leaves a stroke twice rather than not at all
                 let pageID = parent.pageID
                 let store = parent.store
                 let failed = parent.onStoreFailure
@@ -211,16 +234,30 @@ struct PencilCanvas: UIViewRepresentable {
                 writes = Task {
                     await previous?.value
                     do {
-                        for id in ids { try await store.remove(Stroke(id: id, points: []), on: pageID) }
                         for stroke in strokes { try await store.put(stroke, on: pageID) }
+                        for id in ids { try await store.remove(Stroke(id: id, points: []), on: pageID) }
                         await MainActor.run { changed() }
                     } catch {
                         await MainActor.run { failed() }
                     }
                 }
                 parent.onStrokeCount(canvas.drawing.strokes.count)
+                // written in the zoom window or by the lasso: searchable like any other writing, and writing near the foot adds the next page
+                scheduleIndexing(canvas)
+                if let lowest = created.map(\.renderBounds.maxY).max(),
+                   AutoPages.needsNewPage(writingAtY: Double(lowest), pageHeight: Double(parent.logicalSize.height), isLastPage: true) {
+                    parent.onNearBottom()
+                }
             }
             return strokes.map(\.id)
+        }
+
+        /// Sets the drawing from the app (not from the Pencil); this change itself is not saved, whoever calls it saves what it means.
+        private func replaceDrawing(_ strokes: [PKStroke]) {
+            guard let canvas else { return }
+            replacing = true
+            canvas.drawing = PKDrawing(strokes: strokes)
+            replacing = false
         }
 
         /// Highlighter strokes lie behind everything else (PLAN-1.0 B2); the order inside each group stays.
@@ -258,13 +295,13 @@ struct PencilCanvas: UIViewRepresentable {
         }
 
         private func drawingChanged(_ canvas: PKCanvasView) {
-            guard !loading, !replacing, !suspended else { return }
+            guard !loading, !replacing else { return }
+            // The page changed while the lasso held strokes off it (an undo, say): they go back first, else they would be taken for deleted. Nothing is dropped.
+            endSuspension()
             var strokes = canvas.drawing.strokes
             if let better = refinedStrokes(strokes) {
                 // set the refined drawing in place of the one she drew; the replaced stroke was never saved, the new one is saved as any other
-                replacing = true
-                canvas.drawing = PKDrawing(strokes: better)
-                replacing = false
+                replaceDrawing(better)
                 strokes = better
             }
             var seen = Set<String>()
