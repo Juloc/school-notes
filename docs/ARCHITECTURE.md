@@ -430,3 +430,9 @@ Stand 25.11.2026. Ziel: Das iPad koppelt sich mit einem Einmalcode (10.1) und sc
 ## 13. Sicherungsziele auf einer Seite (Phase A7, gebaut 28.11.2026)
 
 `BackupSettings` (Frontend) liefert dem `BackupService` über `IBackupMirrorSource` bei jeder Sicherung das aktuelle `BackupMirror`; Werte der Seite gehen vor der Umgebung. Geheimnisse (Passphrase, Client-Geheimnis, Refresh-Token) liegen mit `SecretBox` in den Instanz-Einstellungen der Basis; kein Weg gibt sie zurück. Wer die Passphrase verliert, kann keine Kopie lesen: Die Seite sagt, sie außerhalb aufzubewahren (die Basis-Ausnahme „Passphrase nicht nur in der Datenbank“ löst sich so: Der Eigentümer tippt sie selbst und hat sie). Google: `GoogleDriveAuth` (Code-Fluss mit PKCE, Bereich `drive.file`, eigener Ordner).
+
+## 14. Zeichenwerkzeuge der App (Phase B, gebaut 28.11.2026)
+
+- Reine Geometrie liegt im Kern (`JuNotesCore/Drawing`, unter Linux getestet); die Oberfläche (`PencilCanvas`, `LassoLayer`, `ZoomStrip`, `FavoritePensBar`, `NotebookTabBar`) ist dünn darüber. Gespeichert wird nichts Neues auf dem Server: ein Strich bleibt ein Strich im selben Format, ein bearbeiteter Strich ist ein neuer Strich (der alte wird gelöscht), also ändert sich der Abgleich nicht und `/api/v1` bleibt, wie er ist.
+- `PencilCanvas.Coordinator` ersetzt frisch gemachte Striche vor dem Speichern (gerader Textmarker, erkannte Form) und schreibt die Fläche für das Lasso über `CanvasHandle` (`lift`, `finish`) in einem Zug neu; die Fingerabdrücke der Striche (`StrokeConversion.fingerprint`) bleiben der Weg, Striche wiederzuerkennen.
+- Geräteeinstellungen (Lieblingsstifte, offene Tabs, zuletzt benutzte Seite je Heft) liegen in `UserDefaults`, nicht im Abgleich und nicht auf dem Server.
