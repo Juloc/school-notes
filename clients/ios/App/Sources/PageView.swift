@@ -9,6 +9,8 @@ struct PageView: View {
     let displayWidth: CGFloat
     let onStrokeCount: (Int) -> Void
     let onNearBottom: () -> Void
+    /// She wrote on this page or tapped it: it is the page she is on (review C5).
+    var onActive: () -> Void = {}
 
     @Environment(AppModel.self) private var model
     @State private var strokes: [Stroke]?
@@ -83,13 +85,19 @@ struct PageView: View {
                     onNearBottom: onNearBottom,
                     onStoreFailure: { model.storeFailed() },
                     onChanged: { model.scheduleSync() },
-                    handle: handle
+                    handle: handle,
+                    onBegan: onActive,
+                    onFingerTap: { point in
+                        onActive()
+                        openPDFLink(at: point)
+                    }
                 )
             } else {
                 ProgressView()
             }
             ObjectLayer(objects: model.editingObjects ? objects : objects.filter { $0.type == .audio || $0.type == .link }, displayWidth: displayWidth, logicalSize: CGSize(width: logical.width, height: logical.height), editable: model.editingObjects)
-            // the links of an imported PDF lie over the writing, so a tap on one is for the link (a stroke is made with the Pencil, a tap with a finger)
+            // the links of an imported PDF: a finger tap on the drawing opens one (`openPDFLink`), the Pencil writes over it; here they are only
+            // there for VoiceOver and take no touch (review C6)
             if case .pdf(let assetID, let index) = page.content, !model.editingObjects {
                 pdfLinks(assetID: assetID, index: index)
             }
@@ -108,7 +116,8 @@ struct PageView: View {
         .shadow(color: .black.opacity(0.18), radius: 3, y: 1)
         .task(id: page.id) { strokes = (try? await model.store.strokes(pageID: page.id)) ?? [] }
         .task(id: ObjectsKey(pageID: page.id, revision: model.objectRevision)) { objects = (try? await model.store.objects(pageID: page.id)) ?? [] }
-        .task(id: model.assetRevision) {
+        // a new file arrived, or the page got another template (review C3)
+        .task(id: PaperKey(assetRevision: model.assetRevision, paper: page.customPaper)) {
             if case .scan(let assetID) = page.content {
                 scanImage = await Task.detached { AssetFiles.image(for: assetID) }.value
             }
@@ -128,23 +137,33 @@ struct PageView: View {
         }
     }
 
-    /// The links of a PDF page, as touch areas over the page; a tap goes to the page it names or opens the address (PLAN-1.0 C4).
+    /// The links of a PDF page for VoiceOver (PLAN-1.0 C4); they take no touch, so the Pencil writes over them.
     private func pdfLinks(assetID: UUID, index: Int) -> some View {
         GeometryReader { geometry in
             ForEach(Array(PDFPages.shared.links(assetID: assetID, pageIndex: index).enumerated()), id: \.offset) { _, link in
                 Color.clear
-                    .contentShape(Rectangle())
                     .frame(width: link.rect.width * geometry.size.width, height: link.rect.height * geometry.size.height)
                     .position(x: link.rect.midX * geometry.size.width, y: link.rect.midY * geometry.size.height)
-                    .onTapGesture {
-                        switch link.target {
-                        case .page(let target): model.linkRequest = LinkRequest(pdfAsset: assetID, pdfIndex: target)
-                        case .url(let url): if ["http", "https"].contains(url.scheme?.lowercased() ?? "") { model.linkRequest = LinkRequest(url: url) }
-                        }
-                    }
+                    .allowsHitTesting(false)
+                    .accessibilityElement()
                     .accessibilityLabel("Link")
                     .accessibilityAddTraits(.isLink)
+                    .accessibilityAction { follow(link, assetID: assetID) }
             }
+        }
+    }
+
+    /// A finger tap on the page: when it hits a link of the PDF, the link is followed; a page link goes to the page of the notebook, an address only when it is http or https.
+    private func openPDFLink(at point: CGPoint) {
+        guard !model.editingObjects, !model.lassoActive, case .pdf(let assetID, let index) = page.content else { return }
+        guard let link = PDFPages.shared.links(assetID: assetID, pageIndex: index).first(where: { $0.rect.contains(point) }) else { return }
+        follow(link, assetID: assetID)
+    }
+
+    private func follow(_ link: PDFPageLink, assetID: UUID) {
+        switch link.target {
+        case .page(let target): model.linkRequest = LinkRequest(pdfAsset: assetID, pdfIndex: target)
+        case .url(let url): if ["http", "https"].contains(url.scheme?.lowercased() ?? "") { model.linkRequest = LinkRequest(url: url) }
         }
     }
 
@@ -201,4 +220,10 @@ struct PageView: View {
 private struct ObjectsKey: Hashable {
     var pageID: UUID
     var revision: Int
+}
+
+/// What the pictures of a page are loaded again for: a file arrived from the server, or the page has another template now.
+private struct PaperKey: Equatable {
+    let assetRevision: Int
+    let paper: CustomPaper?
 }
