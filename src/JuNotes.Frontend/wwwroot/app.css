@@ -37,3 +37,6 @@ details.card > summary { cursor: pointer; font-weight: 600; }
 
 /* a side of a card made of her own handwriting */
 .card-side { display: block; max-width: 100%; max-height: 140px; margin-top: 4px; border-radius: var(--r-s); }
+
+/* the words that were found in the handwriting */
+mark { background: Mark; color: MarkText; border-radius: 2px; padding: 0 2px; }
