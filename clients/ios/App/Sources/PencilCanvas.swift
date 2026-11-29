@@ -179,9 +179,11 @@ struct PencilCanvas: UIViewRepresentable {
 
         private var allStrokes: [PKStroke] { (canvas?.drawing.strokes ?? []) + (suspended ? lifted : []) }
 
+        /// The strokes the lasso and the zoom window can use. A stroke with a mask (partly erased by a pixel eraser) is left out: the stored format has no mask, so a
+        /// lasso edit would bring back the erased part.
         func currentStrokes() -> [Stroke] {
             allStrokes.compactMap { pk in
-                guard let id = known[StrokeConversion.fingerprint(pk)] else { return nil }
+                guard pk.mask == nil, let id = known[StrokeConversion.fingerprint(pk)] else { return nil }
                 var stroke = StrokeConversion.stroke(from: pk)
                 stroke.id = id
                 return stroke
