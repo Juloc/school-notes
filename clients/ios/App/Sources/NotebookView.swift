@@ -100,6 +100,10 @@ struct NotebookView: View {
         .onAppear {
             model.writing = true
             model.applyCurrentPen()
+            model.noteOpened(notebook)
+        }
+        .onChange(of: currentPageID) { _, id in
+            if let id { model.rememberPage(id, in: notebook.id) }
         }
         .onChange(of: model.pageRevision) { Task { await reloadPages() } }
         .onDisappear {
@@ -215,7 +219,14 @@ struct NotebookView: View {
         }
         pages = loaded
         // A search result or a fresh scan asks for one page.
-        if let wanted = model.pendingPageID, loaded.contains(where: { $0.id == wanted }) { currentPageID = wanted } else { currentPageID = loaded.first?.id }
+        if let wanted = model.pendingPageID, loaded.contains(where: { $0.id == wanted }) {
+            currentPageID = wanted
+        } else if let last = model.lastPage(of: notebook.id), loaded.contains(where: { $0.id == last }) {
+            // the app opens on the page she wrote on last
+            currentPageID = last
+        } else {
+            currentPageID = loaded.first?.id
+        }
         model.pendingPageID = nil
     }
 
