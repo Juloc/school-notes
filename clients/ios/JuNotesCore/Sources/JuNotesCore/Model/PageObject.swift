@@ -32,6 +32,7 @@ public struct PageObject: SyncEntity {
     /// For a link: the page it leads to.
     public var targetPageID: UUID?
 
+    public var unknownFields: [String: JSONValue] = [:]
     public var parentID: UUID? { pageID }
 
     public init(id: UUID = UUID(), pageID: UUID, type: Kind, x: Double, y: Double, width: Double? = nil, height: Double? = nil, rotation: Double = 0, text: String? = nil, assetID: UUID? = nil, color: String? = nil, fontSize: Double = 16, z: Int = 0, targetPageID: UUID? = nil) {
@@ -81,7 +82,8 @@ public struct PageObject: SyncEntity {
         return copy
     }
 
-    enum CodingKeys: String, CodingKey { case type, x, y, width, height, rotation, text, assetID, color, fontSize, z, targetPageID = "target" }
+    enum CodingKeys: String, CodingKey, CaseIterable { case type, x, y, width, height, rotation, text, assetID, color, fontSize, z, targetPageID = "target" }
+    public static let knownKeys = Set(CodingKeys.allCases.map(\.stringValue))
 
     public init(from decoder: any Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -104,7 +106,7 @@ public struct PageObject: SyncEntity {
 
     public static func decode(_ record: SyncRecord) throws -> PageObject {
         guard record.kind == kind, !record.deleted, let payload = record.payload, let parent = record.parentID else { throw EntityCoding.Failure.notDecodable(record.kind) }
-        var object: PageObject = try EntityCoding.decode(payload)
+        var object: PageObject = try EntityCoding.entity(payload)
         object.id = record.id
         object.pageID = parent
         return object

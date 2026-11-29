@@ -78,6 +78,7 @@ public struct Flashcard: SyncEntity {
     public var sourcePageID: UUID?
     public var schedule: CardSchedule
 
+    public var unknownFields: [String: JSONValue] = [:]
     public var parentID: UUID? { subjectID }
 
     public init(id: UUID = UUID(), subjectID: UUID, front: String, back: String, sourcePageID: UUID? = nil, schedule: CardSchedule = CardSchedule()) {
@@ -89,7 +90,8 @@ public struct Flashcard: SyncEntity {
         self.schedule = schedule
     }
 
-    enum CodingKeys: String, CodingKey { case front, back, sourcePageID, schedule }
+    enum CodingKeys: String, CodingKey, CaseIterable { case front, back, sourcePageID, schedule }
+    public static let knownKeys = Set(CodingKeys.allCases.map(\.stringValue))
 
     public init(from decoder: any Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -103,7 +105,7 @@ public struct Flashcard: SyncEntity {
 
     public static func decode(_ record: SyncRecord) throws -> Flashcard {
         guard record.kind == kind, !record.deleted, let payload = record.payload, let parent = record.parentID else { throw EntityCoding.Failure.notDecodable(record.kind) }
-        var card: Flashcard = try EntityCoding.decode(payload)
+        var card: Flashcard = try EntityCoding.entity(payload)
         card.id = record.id
         card.subjectID = parent
         return card

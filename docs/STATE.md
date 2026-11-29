@@ -30,6 +30,8 @@ Keine neue Entscheidung des Eigentümers nötig (der Plan legt alles fest). **Nu
 - **C6 Seitenleiste:** `SidebarTree` (Ordner mit ihren Heften, Zweige klappen auf und bleiben es, `UserDefaults`/`AppStorage`), neues `SidebarItem.notebook`; neue Einstellung „Seitenleiste beim Schreiben ausblenden“ (Vorgabe an, wie bisher).
 - **C7 Doppelseite:** Knopf „Doppelseite“ am Ende der Werkzeugleiste, zwei Seiten nebeneinander (1 und 2, 3 und 4 …) bei genug Breite, für jedes Heft.
 - **Nicht geprüft:** alles an der Bedienung; die Übersetzung der App; PDF-Links mit echten PDFs; wie PencilKit und die zwei Seiten nebeneinander zusammenspielen.
+- **Nach der Prüfung (29.11.2026):**
+  - **Unbekannte Felder bleiben:** Der Server ersetzt beim Schreiben die ganze Nutzlast einer Zeile. Ab dieser Version behält die App beim Lesen die Felder, die sie nicht kennt (`SyncEntity.unknownFields`), und schreibt sie unverändert zurück; ein Feld, das sie kennt, schreibt sie immer selbst. **Geräte mit einer älteren Version können neue Felder weiter löschen**, sobald sie eine Zeile ändern (etwa die Größe oder die Vorlage einer Seite, die Bilder einer Karte beim Bewerten). Darum alle Geräte zusammen aktualisieren.
 
 ## Phase B des Plans bis 1.0: Schreiben wie in GoodNotes, nur ruhiger (28.11.2026, Branch `build/b-schreiben`, abgezweigt von `build/a-verlaesslichkeit`)
 
