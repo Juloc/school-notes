@@ -53,6 +53,13 @@ struct ModelTests {
         #expect(try Page.decode(record).content == .pdf(assetID: uuid(5), pageIndex: 4))
     }
 
+    @Test func aPageNeedsItsScanAndTheFileOfItsTemplate() {
+        #expect(Page(notebookID: uuid(2), sort: "i").assetIDs.isEmpty)
+        #expect(Page(notebookID: uuid(2), sort: "i", content: .pdf(assetID: uuid(5), pageIndex: 1)).assetIDs == [uuid(5)])
+        #expect(Page(notebookID: uuid(2), sort: "i", customPaper: CustomPaper(assetID: uuid(31), isPDF: true)).assetIDs == [uuid(31)])
+        #expect(Page(notebookID: uuid(2), sort: "i", content: .scan(assetID: uuid(7)), customPaper: CustomPaper(assetID: uuid(32), isPDF: false)).assetIDs == [uuid(7), uuid(32)])
+    }
+
     @Test func aStrokeBelongsToAPage() throws {
         let stroke = Stroke(id: uuid(101), tool: .marker, color: "#ffcc00", width: 12, points: [StrokePoint(x: 1, y: 2, pressure: 0.5)])
         let change = try stroke.change(pageID: uuid(3))
