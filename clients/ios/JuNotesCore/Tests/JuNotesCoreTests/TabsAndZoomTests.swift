@@ -70,4 +70,20 @@ struct TabsAndZoomTests {
         let size = ZoomWindow.frame(forStripWidth: 700, stripHeight: 140, magnification: 3.5)
         #expect(size.width == 200 && size.height == 40)
     }
+
+    @Test func aStrokeWrittenInTheStripGoesBackToThePageSmallerWithItsInk() {
+        let mapping = ZoomMapping(frame: ZoomWindow(x: 100, y: 200, width: 200, height: 60), magnification: 3.5)
+        let written = Stroke(color: "#112233", width: 7, points: [StrokePoint(x: 35, y: 70), StrokePoint(x: 350, y: 140)])
+        let onPage = mapping.toPage(written)
+        #expect(onPage.points.map(\.x) == [110, 200] && onPage.points.map(\.y) == [220, 240])
+        #expect(onPage.width == 2 && onPage.color == "#112233")
+        let back = mapping.toStrip(onPage)
+        #expect(back.points.map(\.x) == [35, 350] && back.width == 7)
+    }
+
+    @Test func theStripShowsOnlyWhatTouchesTheFrame() {
+        let mapping = ZoomMapping(frame: ZoomWindow(x: 100, y: 200, width: 200, height: 60), magnification: 3)
+        #expect(mapping.shows(Stroke(points: [StrokePoint(x: 150, y: 220)])))
+        #expect(!mapping.shows(Stroke(points: [StrokePoint(x: 500, y: 700)])))
+    }
 }
