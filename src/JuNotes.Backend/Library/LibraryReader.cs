@@ -10,7 +10,7 @@ namespace JuNotes.Backend.Library
     // The front of a notebook as she designed it: a colour, a gradient or her picture, with an emoji on it.
     public sealed record CoverInfo(string Style, string ColorA, string ColorB, Guid? AssetId, string? Emoji);
 
-    public sealed record NotebookInfo(Guid Id, Guid? SubjectId, string Title, string Type, string Template, DateTimeOffset? CreatedAt, CoverInfo? Cover = null);
+    public sealed record NotebookInfo(Guid Id, Guid? SubjectId, string Title, string Type, string Template, DateTimeOffset? CreatedAt, CoverInfo? Cover = null, string? PageSize = null, bool Landscape = false);
 
     // Something she put on a page besides handwriting: a text box, photo, sticker, tape or recording. Positions are in page points.
     public sealed record ObjectInfo(Guid Id, string Type, double X, double Y, double Width, double Height, double Rotation, string? Text, Guid? AssetId, string? Color, double FontSize, int Z);
@@ -27,7 +27,9 @@ namespace JuNotes.Backend.Library
         string? Heading,
         string? PrintedText,
         string? Solution,
-        IReadOnlyList<string> Additions);
+        IReadOnlyList<string> Additions,
+        string? PageSize = null,
+        bool? Landscape = null);
 
     // A mark and a card as the iPad syncs them, for lists in the web: no average is computed here (the rules of the school year live on the iPad).
     public sealed record GradeInfo(Guid Id, Guid SubjectId, double Value, string Category, double? Weight, DateTimeOffset? Date, string Title);
@@ -78,7 +80,7 @@ namespace JuNotes.Backend.Library
                     cover = new CoverInfo(Text(node, "style") ?? "gradient", colorA, Text(node, "colorB") ?? colorA, Guid.TryParse(Text(node, "assetID"), out var picture) ? picture : null, Text(node, "emoji"));
                 }
 
-                result.Add(new NotebookInfo(id, parent, Text(payload, "title") ?? "Heft", Text(payload, "type") ?? "pages", Text(payload, "template") ?? "ruled", Date(payload, "createdAt"), cover));
+                result.Add(new NotebookInfo(id, parent, Text(payload, "title") ?? "Heft", Text(payload, "type") ?? "pages", Text(payload, "template") ?? "ruled", Date(payload, "createdAt"), cover, Text(payload, "pageSize"), payload.TryGetProperty("landscape", out var turned) && turned.ValueKind == JsonValueKind.True));
             }
 
             return result.OrderBy(notebook => notebook.CreatedAt).ThenBy(notebook => notebook.Title, StringComparer.CurrentCultureIgnoreCase).ToList();
@@ -122,7 +124,8 @@ namespace JuNotes.Backend.Library
                 ? list.EnumerateArray().Select(item => item.GetString()).OfType<string>().ToList() : [];
             return new PageInfo(id, notebookId, Text(payload, "sort") ?? "", Text(payload, "template"), content.ValueKind == JsonValueKind.Object ? Text(content, "type") ?? "drawing" : "drawing",
                 content.ValueKind == JsonValueKind.Object && Guid.TryParse(Text(content, "assetID"), out var asset) ? asset : null, content.ValueKind == JsonValueKind.Object ? Number(content, "pageIndex") : 0,
-                Text(payload, "heading"), Text(payload, "printedText"), Text(payload, "solution"), additions);
+                Text(payload, "heading"), Text(payload, "printedText"), Text(payload, "solution"), additions,
+                Text(payload, "pageSize"), payload.TryGetProperty("landscape", out var turned) && turned.ValueKind is JsonValueKind.True or JsonValueKind.False ? turned.ValueKind == JsonValueKind.True : null);
         }
 
         public async Task<IReadOnlyList<GradeInfo>> GradesAsync(CancellationToken ct)

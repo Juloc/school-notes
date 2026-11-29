@@ -62,6 +62,42 @@ namespace JuNotes.Backend.Tests
         }
 
         [RequiresDatabaseFact]
+        public async Task A_page_is_drawn_in_the_size_of_its_notebook_or_its_own_and_only_the_owner_sees_it()
+        {
+            var scene = await StartAsync();
+            try
+            {
+                var small = Guid.Parse("50000000-0000-0000-0000-0000000000a1");
+                var inherits = Guid.Parse("50000000-0000-0000-0000-0000000000a2");
+                var own = Guid.Parse("50000000-0000-0000-0000-0000000000a3");
+                await scene.Host.Services.GetRequiredService<SyncService>().PushAsync(new PushRequest(
+                [
+                    Row("notebook", small, Folder, """{"title":"Klein","type":"pages","template":"blank","createdAt":"2026-11-10T08:00:00Z","pageSize":"a5","landscape":true}"""),
+                    Row("page", inherits, small, """{"sort":"a"}"""),
+                    Row("page", own, small, """{"sort":"b","pageSize":"letter","landscape":false}"""),
+                ]), new SyncOwner(scene.A, "ada", "test"), null, default);
+
+                var first = await JsonAsync(await scene.AClient.GetAsync(Url($"/api/web/v1/pages/{inherits}")));
+                Assert.Equal(595, first.GetProperty("width").GetDouble());
+                Assert.Equal(420, first.GetProperty("height").GetDouble());
+                Assert.Contains("viewBox=\"0 0 595 420\"", first.GetProperty("svg").GetString(), StringComparison.Ordinal);
+                var second = await JsonAsync(await scene.AClient.GetAsync(Url($"/api/web/v1/pages/{own}")));
+                Assert.Equal(612, second.GetProperty("width").GetDouble());
+                Assert.Equal(792, second.GetProperty("height").GetDouble());
+
+                // a page without any of it is an A4 sheet as before
+                var plain = await JsonAsync(await scene.AClient.GetAsync(Url($"/api/web/v1/pages/{Page}")));
+                Assert.Equal(595, plain.GetProperty("width").GetDouble());
+                Assert.Equal(842, plain.GetProperty("height").GetDouble());
+                Assert.Equal(HttpStatusCode.NotFound, (await scene.BClient.GetAsync(Url($"/api/web/v1/pages/{own}"))).StatusCode);
+            }
+            finally
+            {
+                await EndAsync(scene);
+            }
+        }
+
+        [RequiresDatabaseFact]
         public async Task Nothing_here_opens_without_a_session_and_the_app_token_is_not_a_key()
         {
             var scene = await StartAsync();
