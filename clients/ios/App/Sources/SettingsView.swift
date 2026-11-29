@@ -35,6 +35,14 @@ struct SettingsView: View {
                     Text("Das iPad meldet sich selbst. Es schaut alle paar Stunden im Hintergrund nach, die Meldungen kommen also nicht auf die Sekunde genau. Erlaubnis dafür steht unter Einstellungen des iPads, School Notes, Mitteilungen.")
                 }
 
+                if model.settings.isComplete {
+                    Section {
+                        Toggle("KI-Funktionen", isOn: Binding(get: { model.aiEnabled }, set: { value in Task { await model.setAI(value) } }))
+                    } footer: {
+                        Text("Aus: Nichts geht an die KI, auf dem iPad und im Web. Wer das Konto verwaltet, sieht, dass sie aus ist. Die KI läuft sonst nur, wenn du sie selbst aufrufst.")
+                    }
+                }
+
                 Section {
                     Toggle("Seitenleiste beim Schreiben ausblenden", isOn: $hideSidebarWhileWriting)
                 } footer: {

@@ -199,6 +199,7 @@ struct CoverEditor: View {
             .listRowBackground(Color.clear)
         }
 
+        if model.aiEnabled {
         Section {
             Button {
                 describing = true
@@ -213,6 +214,7 @@ struct CoverEditor: View {
             TextField("Worum geht es?", text: $wish)
             Button("Abbrechen", role: .cancel) {}
             Button("Entwerfen") { Task { await design() } }
+        }
         }
 
         Section("Verlauf") {
