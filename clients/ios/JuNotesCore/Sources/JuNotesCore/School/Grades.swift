@@ -143,6 +143,7 @@ public struct Grade: SyncEntity {
     public var weight: Double?
     public var date: Date
     public var title: String
+    public var unknownFields: [String: JSONValue] = [:]
     public var parentID: UUID? { subjectID }
 
     public init(id: UUID = UUID(), subjectID: UUID, value: Double, category: GradeCategory = .written, weight: Double? = nil, date: Date = Date(), title: String = "") {
@@ -155,7 +156,8 @@ public struct Grade: SyncEntity {
         self.title = title
     }
 
-    enum CodingKeys: String, CodingKey { case value, category, weight, date, title }
+    enum CodingKeys: String, CodingKey, CaseIterable { case value, category, weight, date, title }
+    public static let knownKeys = Set(CodingKeys.allCases.map(\.stringValue))
 
     public init(from decoder: any Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -170,7 +172,7 @@ public struct Grade: SyncEntity {
 
     public static func decode(_ record: SyncRecord) throws -> Grade {
         guard record.kind == kind, !record.deleted, let payload = record.payload, let parent = record.parentID else { throw EntityCoding.Failure.notDecodable(record.kind) }
-        var grade: Grade = try EntityCoding.decode(payload)
+        var grade: Grade = try EntityCoding.entity(payload)
         grade.id = record.id
         grade.subjectID = parent
         return grade

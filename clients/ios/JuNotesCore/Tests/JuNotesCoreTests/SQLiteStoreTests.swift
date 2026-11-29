@@ -225,6 +225,14 @@ struct SQLiteStoreTests {
         #expect(Set(try await store.referencedAssetIDs()) == [uuid(7), uuid(9)])
     }
 
+    @Test func theFileOfATemplateUsedAsPaperIsAReferencedAsset() async throws {
+        let store = try store()
+        try await store.put(Page(id: uuid(3), notebookID: uuid(2), sort: "i", customPaper: CustomPaper(assetID: uuid(31), isPDF: true, pageIndex: 1)))
+        try await store.put(Page(id: uuid(4), notebookID: uuid(2), sort: "j", content: .scan(assetID: uuid(7)), customPaper: CustomPaper(assetID: uuid(32), isPDF: false)))
+
+        #expect(Set(try await store.referencedAssetIDs()) == [uuid(31), uuid(32), uuid(7)])
+    }
+
     @Test func theRecognisedTextOfPagesCanBeReadBackInPageOrder() async throws {
         let store = try store()
         try await store.put(Page(id: uuid(10), notebookID: uuid(2), sort: "b"))
