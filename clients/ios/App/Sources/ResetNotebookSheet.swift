@@ -34,7 +34,7 @@ struct ResetNotebookSheet: View {
                             Section(day.day.formatted(.dateTime.weekday(.wide).day().month(.wide))) {
                                 ForEach(day.moments) { moment in
                                     Button { chosen = moment } label: {
-                                        LabeledContent(moment.date.formatted(date: .omitted, time: .shortened), value: moment.changes == 1 ? "1 Änderung" : "\(moment.changes) Änderungen")
+                                        LabeledContent(moment.date.formatted(date: .omitted, time: .shortened), value: moment.changes == 0 ? "vor den Änderungen" : moment.changes == 1 ? "1 Änderung" : "\(moment.changes) Änderungen")
                                     }
                                     .disabled(working)
                                 }
