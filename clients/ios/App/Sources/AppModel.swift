@@ -52,6 +52,8 @@ final class AppModel {
     var aiAllowed: Set<UUID> = []
     /// Objects on pages (photos, text boxes, stickers) can be moved, turned and resized while this is on.
     var editingObjects = false
+    /// The selection tool (lasso) is on: pages are selected from instead of written on (PLAN-1.0 B4).
+    var lassoActive = false
     var selectedObject: PageObject?
     /// Counts up when an object changed, so the pages read their objects again.
     var objectRevision = 0
