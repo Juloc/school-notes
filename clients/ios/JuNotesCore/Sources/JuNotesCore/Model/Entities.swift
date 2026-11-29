@@ -203,11 +203,14 @@ public struct Notebook: SyncEntity {
     public var tags: [String]
     /// Holds data about children, see `Subject.sensitive`.
     public var sensitive: Bool
+    /// The sheet of its pages unless a page has its own (nil: A4), and whether they are turned (PLAN-1.0 C1).
+    public var pageSize: PageSizeKind?
+    public var landscape: Bool
 
     /// The folder it lies in (the field is still called `subjectID`, as it was when folders were only subjects).
     public var parentID: UUID? { subjectID }
 
-    public init(id: UUID = UUID(), subjectID: UUID? = nil, title: String, type: NotebookKind = .pages, template: PageTemplate = .ruled, createdAt: Date = Date(), trashedAt: Date? = nil, cover: Cover? = nil, favorite: Bool = false, locked: Bool = false, tags: [String] = [], sensitive: Bool = false) {
+    public init(id: UUID = UUID(), subjectID: UUID? = nil, title: String, type: NotebookKind = .pages, template: PageTemplate = .ruled, createdAt: Date = Date(), trashedAt: Date? = nil, cover: Cover? = nil, favorite: Bool = false, locked: Bool = false, tags: [String] = [], sensitive: Bool = false, pageSize: PageSizeKind? = nil, landscape: Bool = false) {
         self.id = id
         self.subjectID = subjectID
         self.title = title
@@ -220,9 +223,11 @@ public struct Notebook: SyncEntity {
         self.locked = locked
         self.tags = tags
         self.sensitive = sensitive
+        self.pageSize = pageSize
+        self.landscape = landscape
     }
 
-    enum CodingKeys: String, CodingKey { case title, type, template, createdAt, trashedAt, cover, favorite, locked, tags, sensitive }
+    enum CodingKeys: String, CodingKey { case title, type, template, createdAt, trashedAt, cover, favorite, locked, tags, sensitive, pageSize, landscape }
 
     public init(from decoder: any Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -238,6 +243,8 @@ public struct Notebook: SyncEntity {
         locked = try values.decodeIfPresent(Bool.self, forKey: .locked) ?? false
         tags = try values.decodeIfPresent([String].self, forKey: .tags) ?? []
         sensitive = try values.decodeIfPresent(Bool.self, forKey: .sensitive) ?? false
+        pageSize = (try? values.decodeIfPresent(PageSizeKind.self, forKey: .pageSize)) ?? nil
+        landscape = try values.decodeIfPresent(Bool.self, forKey: .landscape) ?? false
     }
 
     /// The record's parent is the folder, which the payload does not repeat.
@@ -303,10 +310,13 @@ public struct Page: SyncEntity {
     public var trashedAt: Date?
     /// A bookmark, listed in the outline of the notebook.
     public var bookmarked: Bool
+    /// Its own sheet and turning, when it differs from the notebook's (PLAN-1.0 C1); nil follows the notebook.
+    public var pageSize: PageSizeKind?
+    public var landscape: Bool?
 
     public var parentID: UUID? { notebookID }
 
-    public init(id: UUID = UUID(), notebookID: UUID, sort: String, template: PageTemplate? = nil, content: PageContent = .drawing, autoCreated: Bool = false, heading: String? = nil, printedText: String? = nil, solution: String? = nil, additions: [String] = [], trashedAt: Date? = nil, bookmarked: Bool = false) {
+    public init(id: UUID = UUID(), notebookID: UUID, sort: String, template: PageTemplate? = nil, content: PageContent = .drawing, autoCreated: Bool = false, heading: String? = nil, printedText: String? = nil, solution: String? = nil, additions: [String] = [], trashedAt: Date? = nil, bookmarked: Bool = false, pageSize: PageSizeKind? = nil, landscape: Bool? = nil) {
         self.id = id
         self.notebookID = notebookID
         self.sort = sort
@@ -319,9 +329,11 @@ public struct Page: SyncEntity {
         self.additions = additions
         self.trashedAt = trashedAt
         self.bookmarked = bookmarked
+        self.pageSize = pageSize
+        self.landscape = landscape
     }
 
-    enum CodingKeys: String, CodingKey { case sort, template, content, autoCreated, heading, printedText, solution, additions, trashedAt, bookmarked }
+    enum CodingKeys: String, CodingKey { case sort, template, content, autoCreated, heading, printedText, solution, additions, trashedAt, bookmarked, pageSize, landscape }
 
     public init(from decoder: any Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -337,6 +349,8 @@ public struct Page: SyncEntity {
         additions = try values.decodeIfPresent([String].self, forKey: .additions) ?? []
         trashedAt = try values.decodeIfPresent(Date.self, forKey: .trashedAt)
         bookmarked = try values.decodeIfPresent(Bool.self, forKey: .bookmarked) ?? false
+        pageSize = (try? values.decodeIfPresent(PageSizeKind.self, forKey: .pageSize)) ?? nil
+        landscape = try values.decodeIfPresent(Bool.self, forKey: .landscape)
     }
 
     public static func decode(_ record: SyncRecord) throws -> Page {
@@ -363,5 +377,13 @@ extension Stroke {
         var stroke: Stroke = try EntityCoding.decode(payload)
         stroke.id = record.id
         return (stroke, page)
+    }
+}
+
+extension Page {
+    /// A new page after another: it takes over the paper and the sheet of the one before (PLAN-1.0 C2), so a notebook that changes paper half way goes on with it.
+    /// A scanned or imported page leaves its content behind; only the printed paper and the size follow.
+    public static func following(_ previous: Page?, in notebookID: UUID, sort: String, autoCreated: Bool) -> Page {
+        Page(notebookID: notebookID, sort: sort, template: previous?.template, autoCreated: autoCreated, pageSize: previous?.pageSize, landscape: previous?.landscape)
     }
 }

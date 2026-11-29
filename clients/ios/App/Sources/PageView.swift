@@ -19,12 +19,12 @@ struct PageView: View {
     @State private var handle = CanvasHandle()
 
     var body: some View {
-        let logical = PageGeometry.size(for: notebook.type)
+        let logical = PageGeometry.size(for: notebook, page: page)
         let height = displayWidth * logical.height / logical.width
 
         ZStack {
             Color.white
-            PageBackground(template: page.template ?? notebook.template)
+            PageBackground(template: page.template ?? notebook.template, logicalWidth: logical.width)
             if case .scan(let assetID) = page.content {
                 if let scanImage {
                     Image(uiImage: scanImage).resizable().scaledToFit().frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -35,7 +35,7 @@ struct PageView: View {
             if let printed = page.printedText {
                 // Printed by the app, such as the tasks of a mock test; she writes around it.
                 VStack {
-                    Text(printed).font(.system(size: 15 * displayWidth / PageGeometry.width)).foregroundStyle(.black)
+                    Text(printed).font(.system(size: 15 * displayWidth / logical.width)).foregroundStyle(.black)
                         .padding(.horizontal, displayWidth * 0.12).padding(.top, displayWidth * 0.08)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     Spacer()

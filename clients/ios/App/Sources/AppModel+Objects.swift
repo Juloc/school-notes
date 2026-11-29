@@ -23,7 +23,9 @@ extension AppModel {
         let defaults = PageObject.defaultSize(for: type)
         let width = size?.width ?? defaults.width
         let height = size?.height ?? defaults.height
-        let object = PageObject(pageID: pageID, type: type, x: (PageGeometry.width - width) / 2, y: 180 + Double(existing.count % 5) * 24, width: width, height: height, text: text, assetID: assetID, color: color, fontSize: fontSize, z: (existing.map(\.z).max() ?? -1) + 1)
+        var pageWidth = PageGeometry.width
+        if let page = try? await store.page(id: pageID), let notebook = try? await store.notebook(id: page.notebookID) { pageWidth = PageGeometry.size(for: notebook, page: page).width }
+        let object = PageObject(pageID: pageID, type: type, x: (pageWidth - width) / 2, y: 180 + Double(existing.count % 5) * 24, width: width, height: height, text: text, assetID: assetID, color: color, fontSize: fontSize, z: (existing.map(\.z).max() ?? -1) + 1)
         await save(object)
         editingObjects = true
         selectedObject = object

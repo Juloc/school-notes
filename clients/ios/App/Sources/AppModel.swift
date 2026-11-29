@@ -221,8 +221,8 @@ final class AppModel {
     }
 
     @discardableResult
-    func addNotebook(title: String, type: NotebookKind, template: PageTemplate, cover: Cover? = nil) async -> Notebook {
-        let notebook = Notebook(subjectID: selectedFolder?.id, title: title, type: type, template: template, cover: cover)
+    func addNotebook(title: String, type: NotebookKind, template: PageTemplate, cover: Cover? = nil, pageSize: PageSizeKind? = nil, landscape: Bool = false) async -> Notebook {
+        let notebook = Notebook(subjectID: selectedFolder?.id, title: title, type: type, template: template, cover: cover, pageSize: pageSize, landscape: landscape)
         await write { try await self.store.put(notebook) }
         await reloadNotebooks()
         return notebook
@@ -352,7 +352,9 @@ final class AppModel {
 
         let pages = (try? await store.pages(notebookID: notebook.id)) ?? []
         let heading = PageHeading.make(date: now, subject: subject.name)
-        let page = Page(notebookID: notebook.id, sort: PageOrder.key(after: pages.last?.sort, before: nil), heading: heading)
+        var draft = Page.following(pages.last, in: notebook.id, sort: PageOrder.key(after: pages.last?.sort, before: nil), autoCreated: false)
+        draft.heading = heading
+        let page = draft
         await write { try await self.store.put(page) }
 
         sidebar = .folder(subject.id)
