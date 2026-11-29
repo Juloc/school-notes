@@ -32,6 +32,7 @@ Keine neue Entscheidung des Eigentümers nötig (der Plan legt alles fest). **Nu
 - **Nicht geprüft:** alles an der Bedienung; die Übersetzung der App; PDF-Links mit echten PDFs; wie PencilKit und die zwei Seiten nebeneinander zusammenspielen.
 - **Nach der Prüfung (29.11.2026):**
   - **Unbekannte Felder bleiben:** Der Server ersetzt beim Schreiben die ganze Nutzlast einer Zeile. Ab dieser Version behält die App beim Lesen die Felder, die sie nicht kennt (`SyncEntity.unknownFields`), und schreibt sie unverändert zurück; ein Feld, das sie kennt, schreibt sie immer selbst. **Geräte mit einer älteren Version können neue Felder weiter löschen**, sobald sie eine Zeile ändern (etwa die Größe oder die Vorlage einer Seite, die Bilder einer Karte beim Bewerten). Darum alle Geräte zusammen aktualisieren.
+  - **Größe ändern versteckt keine Schrift mehr ungefragt:** Wird eine Seite in „Papier und Größe“ kleiner oder gedreht und läge dabei Schrift oder ein Objekt außerhalb, fragt die App einmal („Ein Teil der Schrift liegt dann außerhalb der Seite. Trotzdem ändern?“, `PageGeometry.hidesContent`); gelöscht wird nie etwas. Eine Seite, die in ein anderes Heft wandert, behält die Größe und Ausrichtung, die sie im alten Heft hatte (`Page.pinningSize(of:)`).
 
 ## Phase B des Plans bis 1.0: Schreiben wie in GoodNotes, nur ruhiger (28.11.2026, Branch `build/b-schreiben`, abgezweigt von `build/a-verlaesslichkeit`)
 
