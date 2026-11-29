@@ -327,4 +327,8 @@ export default {
   'ai.usage': 'Heute {today} von {limit} Anfragen, in diesem Monat {month}.',
   'err.ai.hub_url': 'Das ist keine Webadresse. Trag sie so ein: https://…',
   'err.ai.person_limit': 'Die Grenze je Person muss zwischen 1 und 200 liegen.',
+  'export.title': 'Alles mitnehmen',
+  'export.text': 'Alle deine Hefte als ZIP: eine Datei je Heft, eine Seite als Bild (SVG) und die Dateien dazu. Du brauchst dafür kein Programm von uns.',
+  'export.all': 'Alle Hefte herunterladen',
+  'export.notebook': 'Als ZIP herunterladen',
 };

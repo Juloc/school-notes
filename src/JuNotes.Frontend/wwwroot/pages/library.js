@@ -81,12 +81,13 @@ async function showNotebook(id, shared) {
     h('span', { class: 'row-end' }, page.contentType !== 'drawing' ? badge(t(`lib.type.${page.contentType}`)) : null, icon('right'))));
   const share = shared ? null : h('button', { class: 'btn outline', type: 'button' }, icon('user'), t('share.button'));
   if (share) share.addEventListener('click', () => shareDialog(notebook));
+  const download = shared ? null : h('a', { class: 'btn ghost', href: `${API}/notebooks/${encodeURIComponent(id)}/export`, download: '' }, icon('download'), t('export.notebook'));
   const reset = shared ? null : h('button', { class: 'btn ghost', type: 'button' }, icon('clock'), t('reset.button'));
   if (reset) reset.addEventListener('click', () => resetDialog(notebook));
   const body = h('div', { class: 'page stack l' },
     shared ? notice(t('shared.readonly', { name: notebook.ownerName })) : null,
     holders.length ? notice(t('share.sharedWith', { names: holders.map((x) => x.recipientName).join(', ') })) : null,
-    h('div', { class: 'notebook-head' }, coverEl(notebook, 'small', shared ? `${API}/shared/assets` : undefined), h('p', { class: 'muted', text: tp('lib.pages', pages.length) }), share, reset),
+    h('div', { class: 'notebook-head' }, coverEl(notebook, 'small', shared ? `${API}/shared/assets` : undefined), h('p', { class: 'muted', text: tp('lib.pages', pages.length) }), share, reset, download),
     pages.length ? h('div', { class: 'list' }, rows) : emptyState({ icon: 'file', title: t('lib.noPages.title'), text: t('lib.noPages.text') }));
   return { title: notebook.title, back: shared ? '#/' : (notebook.folderId ? `#/folder/${notebook.folderId}` : '#/'), body };
 }
