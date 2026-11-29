@@ -27,6 +27,8 @@ namespace JuNotes.Backend.Tests
             Item("sticker", "star.fill"),
             Item("tape"),
             Item("audio"),
+            Item("cover"),
+            Item("link", "Seite 4"),
         ];
 
         private static (int Elements, int Attributes, string Text) Measure(string markup)
