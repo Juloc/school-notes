@@ -327,4 +327,8 @@ export default {
   'ai.usage': 'Today {today} of {limit} requests, this month {month}.',
   'err.ai.hub_url': 'That is not a web address. Enter it like this: https://…',
   'err.ai.person_limit': 'The limit per person must be between 1 and 200.',
+  'export.title': 'Take everything with you',
+  'export.text': 'All your notebooks as a ZIP: one file per notebook, each page as a picture (SVG) and the files that go with them. You need no program of ours to read it.',
+  'export.all': 'Download all notebooks',
+  'export.notebook': 'Download as ZIP',
 };
