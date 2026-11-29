@@ -246,6 +246,15 @@ struct OutlineTests {
         #expect(entries[1].level == 1 && entries[1].source == .pdf && entries[2].source == .bookmark)
     }
 
+    @Test func twoChaptersOfTheSameNameOnOnePageAreTwoLines() {
+        let book = UUID(), file = UUID()
+        let pages = [Page(notebookID: book, sort: "a", content: .pdf(assetID: file, pageIndex: 0), bookmarked: true, bookmarkTitle: "Übung")]
+        let outline = [PDFOutlineItem(title: "Übung", pageIndex: 0, level: 0), PDFOutlineItem(title: "Übung", pageIndex: 0, level: 1)]
+        let entries = NotebookOutline.entries(pages: pages, pdfOutlines: [file: outline])
+        #expect(entries.count == 3)
+        #expect(Set(entries.map(\.id)).count == 3)
+    }
+
     @Test func aLinkObjectKeepsItsTargetAndAnOldAppIgnoresWhatItDoesNotKnow() throws {
         let target = UUID()
         let link = PageObject(pageID: UUID(), type: .link, x: 10, y: 20, text: "Seite 4", targetPageID: target)

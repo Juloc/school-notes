@@ -135,10 +135,6 @@ final class AppModel {
         cards = (try? await store.cards()) ?? []
         let everyNotebook = (try? await store.allNotebooks()) ?? []
         SpotlightIndex.update(tree: tree, notebooks: everyNotebook)
-        notebookCounts = Dictionary(grouping: everyNotebook.compactMap(\.subjectID), by: { $0 }).mapValues(\.count)
-        var inFolders: [UUID: [Notebook]] = [:]
-        for notebook in everyNotebook { if let folder = notebook.subjectID { inFolders[folder, default: []].append(notebook) } }
-        sidebarNotebooks = inFolders.mapValues { $0.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending } }
         await reloadNotebooks()
         trashed = ((try? await store.trashedNotebooks()) ?? []).sorted { ($0.trashedAt ?? .distantPast) > ($1.trashedAt ?? .distantPast) }
         await reloadTrashedPages()
@@ -156,11 +152,16 @@ final class AppModel {
     }
 
     func reloadNotebooks() async {
+        let everyNotebook = ((try? await store.allNotebooks()) ?? []).sorted { $0.createdAt < $1.createdAt }
+        // the counts and the notebooks of the tree in the sidebar follow every change of a notebook, not only a full reload (review C8)
+        notebookCounts = Dictionary(grouping: everyNotebook.compactMap(\.subjectID), by: { $0 }).mapValues(\.count)
+        var inFolders: [UUID: [Notebook]] = [:]
+        for notebook in everyNotebook { if let folder = notebook.subjectID { inFolders[folder, default: []].append(notebook) } }
+        sidebarNotebooks = inFolders.mapValues { $0.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending } }
         if let id = selectedFolder?.id {
             notebooks = (try? await store.notebooks(subjectID: id)) ?? []
         } else {
             // The top level also shows notebooks whose folder is gone, so none is ever lost from view.
-            let everyNotebook = ((try? await store.allNotebooks()) ?? []).sorted { $0.createdAt < $1.createdAt }
             notebooks = everyNotebook.filter { notebook in notebook.subjectID.map { tree.folder($0) == nil } ?? true }
         }
     }
