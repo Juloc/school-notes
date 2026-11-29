@@ -16,6 +16,8 @@ struct NotebookView: View {
     @State private var scrolledRowID: UUID?
     /// Whether two pages stand side by side now: the setting and enough width.
     @State private var showsDouble = false
+    /// The page she just wrote on or tapped: it becomes the current one without the list moving under the Pencil.
+    @State private var touchedPageID: UUID?
     @State private var showText = false
     @State private var showGrid = false
     @State private var showPhotos = false
@@ -214,6 +216,10 @@ struct NotebookView: View {
         // A page chosen elsewhere (the rail, the grid, a link, a new page) is scrolled to by its row.
         .onChange(of: currentPageID) { _, id in
             guard let id else { return }
+            if id == touchedPageID {
+                touchedPageID = nil
+                return
+            }
             let row = rowAnchor(id)
             if scrolledRowID != row { scrolledRowID = row }
         }
@@ -247,7 +253,11 @@ struct NotebookView: View {
         PageView(page: page, notebook: notebook, displayWidth: width,
                  onStrokeCount: { strokeCounts[page.id] = $0 },
                  onNearBottom: { Task { await nearBottom(of: page) } },
-                 onActive: { if currentPageID != page.id { currentPageID = page.id } })
+                 onActive: {
+                     guard currentPageID != page.id else { return }
+                     touchedPageID = page.id
+                     currentPageID = page.id
+                 })
             .contextMenu {
                 Button("Papier und Größe", systemImage: "doc.badge.gearshape") { setup = page }
                 Button("Seite löschen", systemImage: "trash", role: .destructive) { Task { await trash(page) } }
