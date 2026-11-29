@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds an unsigned JuNotes.ipa on macOS. Signing happens later: with a free Apple ID through iloader or Impactor, or with a developer account through TestFlight.
+# Builds an unsigned SchoolNotes.ipa (the app inside is still JuNotes.app, its technical name) on macOS. Signing happens later: with a free Apple ID through iloader or Impactor, or with a developer account through TestFlight.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -24,5 +24,5 @@ xcodebuild \
 
 mkdir -p "$out/Payload"
 cp -R "$out/derived/Build/Products/Release-iphoneos/JuNotes.app" "$out/Payload/"
-(cd "$out" && zip -qry JuNotes.ipa Payload)
-echo "$out/JuNotes.ipa"
+(cd "$out" && zip -qry SchoolNotes.ipa Payload)
+echo "$out/SchoolNotes.ipa"

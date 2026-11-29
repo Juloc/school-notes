@@ -42,7 +42,7 @@ var builder = WebApplication.CreateBuilder(args);
 // The base reaches the same database as the rest of the server; an installation made before the base arrived keeps its ConnectionStrings__JuNotes.
 builder.Configuration["BASE_DB"] ??= builder.Configuration.GetConnectionString("JuNotes");
 // The one place where the app says what it is (read by /api/about, the sign-in pages and the people management).
-builder.AddBase(new BaseAppOptions("notes", "Notes", typeof(Program).Assembly)
+builder.AddBase(new BaseAppOptions("notes", "School Notes", typeof(Program).Assembly)
 {
     Description = new Localized("Notebooks for school and everyday life, written by hand or typed.", "Hefte für Schule und Alltag, von Hand geschrieben oder getippt."),
     Icon = "file",

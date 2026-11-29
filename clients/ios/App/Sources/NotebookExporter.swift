@@ -14,7 +14,7 @@ enum NotebookExporter {
         var rendered: [(Page, [Stroke])] = []
         for page in pages { rendered.append((page, try await store.strokes(pageID: page.id))) }
 
-        let info: [String: Any] = [kCGPDFContextTitle as String: notebook.title, kCGPDFContextCreator as String: "JuNotes"]
+        let info: [String: Any] = [kCGPDFContextTitle as String: notebook.title, kCGPDFContextCreator as String: "School Notes"]
         let format = UIGraphicsPDFRendererFormat()
         format.documentInfo = info
         return UIGraphicsPDFRenderer(bounds: bounds, format: format).pdfData { context in

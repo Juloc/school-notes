@@ -1,4 +1,4 @@
-# Notes (JuNotes): working rules
+# School Notes (formerly JuNotes): working rules
 
 Built on the shared base of the app family. base version: **0.3.4** (the copy in `base/`). This repository is public.
 

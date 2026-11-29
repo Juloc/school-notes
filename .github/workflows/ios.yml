@@ -37,8 +37,8 @@ jobs:
         run: scripts/build-ipa.sh "$RUNNER_TEMP/ipa"
       - uses: actions/upload-artifact@v4
         with:
-          name: JuNotes-unsigned-ipa
-          path: ${{ runner.temp }}/ipa/JuNotes.ipa
+          name: SchoolNotes-unsigned-ipa
+          path: ${{ runner.temp }}/ipa/SchoolNotes.ipa
           retention-days: 14
 
   screenshots:
@@ -58,7 +58,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: JuNotes-screenshots
+          name: SchoolNotes-screenshots
           path: ${{ runner.temp }}/screenshots/*.png
           retention-days: 14
 
@@ -73,18 +73,18 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: JuNotes-unsigned-ipa
+          name: SchoolNotes-unsigned-ipa
           path: ipa
       - name: Write the SideStore source
-        run: scripts/make-source.sh ipa/JuNotes.ipa "$JUNOTES_VERSION" "${{ github.repository }}" ipa/source.json
+        run: scripts/make-source.sh ipa/SchoolNotes.ipa "$JUNOTES_VERSION" "${{ github.repository }}" ipa/source.json
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           notes="Version $JUNOTES_VERSION, gebaut aus ${GITHUB_SHA::7}. Unsigniert: mit iloader oder SideStore auf dem iPad installieren."
           if gh release view latest >/dev/null 2>&1; then
-            gh release edit latest --notes "$notes" --title "JuNotes (neueste Version)"
+            gh release edit latest --notes "$notes" --title "School Notes (neueste Version)"
           else
-            gh release create latest --notes "$notes" --title "JuNotes (neueste Version)" --prerelease
+            gh release create latest --notes "$notes" --title "School Notes (neueste Version)" --prerelease
           fi
-          gh release upload latest ipa/JuNotes.ipa ipa/source.json --clobber
+          gh release upload latest ipa/SchoolNotes.ipa ipa/source.json --clobber

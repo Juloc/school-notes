@@ -10,12 +10,12 @@ base="https://github.com/$repo/releases/download/latest"
 
 cat > "$out" <<JSON
 {
-  "name": "JuNotes",
+  "name": "School Notes",
   "identifier": "app.junotes.source",
   "subtitle": "Notizen für die Schule",
   "apps": [
     {
-      "name": "JuNotes",
+      "name": "School Notes",
       "bundleIdentifier": "app.junotes.ios",
       "developerName": "Juloc",
       "subtitle": "Hefte, Noten und Lernen auf dem iPad",
@@ -23,13 +23,13 @@ cat > "$out" <<JSON
       "version": "$version",
       "versionDate": "$today",
       "size": $size,
-      "downloadURL": "$base/JuNotes.ipa",
+      "downloadURL": "$base/SchoolNotes.ipa",
       "versions": [
         {
           "version": "$version",
           "date": "$today",
           "size": $size,
-          "downloadURL": "$base/JuNotes.ipa",
+          "downloadURL": "$base/SchoolNotes.ipa",
           "localizedDescription": "Neue Version aus der CI."
         }
       ]

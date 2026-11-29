@@ -29,7 +29,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Benachrichtigungen")
                 } footer: {
-                    Text("Das iPad meldet sich selbst. Es schaut alle paar Stunden im Hintergrund nach, die Meldungen kommen also nicht auf die Sekunde genau. Erlaubnis dafür steht unter Einstellungen des iPads, JuNotes, Mitteilungen.")
+                    Text("Das iPad meldet sich selbst. Es schaut alle paar Stunden im Hintergrund nach, die Meldungen kommen also nicht auf die Sekunde genau. Erlaubnis dafür steht unter Einstellungen des iPads, School Notes, Mitteilungen.")
                 }
             }
             .navigationTitle("Einstellungen")
