@@ -14,6 +14,11 @@ namespace JuNotes.Backend.Tests
         private static readonly Guid Stroke1 = Guid.Parse("00000000-0000-0000-0000-00000000a011");
         private static readonly Guid Stroke2 = Guid.Parse("00000000-0000-0000-0000-00000000a012");
         private static readonly Guid Stroke3 = Guid.Parse("00000000-0000-0000-0000-00000000a013");
+        private static readonly Guid Stroke4 = Guid.Parse("00000000-0000-0000-0000-00000000a014");
+        private static readonly Guid Stroke5 = Guid.Parse("00000000-0000-0000-0000-00000000a015");
+        private static readonly Guid Other = Guid.Parse("00000000-0000-0000-0000-00000000a101");
+        private static readonly Guid PageIn = Guid.Parse("00000000-0000-0000-0000-00000000a102");
+        private static readonly Guid PageOut = Guid.Parse("00000000-0000-0000-0000-00000000a103");
 
         private sealed class Scene(AdminHost host, TestDatabase database, FakeCodex fake) : IAsyncDisposable
         {
@@ -171,6 +176,56 @@ namespace JuNotes.Backend.Tests
             Assert.Equal(new HashSet<Guid> { Stroke2, Stroke3 }.Count, (await scene.LiveStrokesAsync()).Count);
             Assert.Contains(Stroke2, await scene.LiveStrokesAsync());
             Assert.Equal(1, await scene.CountAsync("select count(*) from entities where kind = 'notebook' and payload->>'title' = 'Mathe neu'"));
+        }
+
+        [RequiresDatabaseFact]
+        public async Task A_quiet_notebook_with_one_erase_today_offers_the_state_before_it()
+        {
+            await using var scene = await StartAsync();
+            await scene.PushAsync(scene.AdaDevice, Row("notebook", Notebook, null, """{"title":"Mathe"}"""), Row("page", Page, Notebook, """{"sort":"a"}"""), Row("stroke", Stroke1, Page), Row("stroke", Stroke2, Page));
+            await scene.ExecAsync("update entities set changed_at = now() - interval '40 days'");    // written long before the thirty days
+            await scene.PushAsync(scene.AdaDevice, Row("stroke", Stroke1, Page, deleted: true));     // the one stretch inside them: an erase by mistake
+
+            var moments = (await ReadAsync(await scene.AdaWeb.SendAsync(Web(HttpMethod.Get, $"/api/web/v1/notebooks/{Notebook}/history")))).GetProperty("moments").EnumerateArray().ToList();
+            var before = Assert.Single(moments);
+            Assert.Equal(0, before.GetProperty("changes").GetInt32());
+            Assert.InRange(DateTimeOffset.UtcNow - before.GetProperty("at").GetDateTimeOffset(), TimeSpan.Zero, TimeSpan.FromMinutes(1));
+
+            var reset = await scene.AdaWeb.SendAsync(Web(HttpMethod.Post, $"/api/web/v1/notebooks/{Notebook}/reset", $$"""{"at":"{{before.GetProperty("at").GetString()}}"}"""));
+            Assert.Equal(HttpStatusCode.OK, reset.StatusCode);
+            Assert.Equal(1, (await ReadAsync(reset)).GetProperty("restored").GetInt32());
+            var live = await scene.LiveStrokesAsync();
+            Assert.Equal(2, live.Count);
+            Assert.Contains(Stroke2, live);
+        }
+
+        [RequiresDatabaseFact]
+        public async Task A_reset_touches_only_what_belongs_to_the_notebook_now_and_pages_that_moved_in_or_out_stay_as_they_are()
+        {
+            await using var scene = await StartAsync();
+
+            // Two hours ago: notebook A ("Mathe") with Page (stroke 3 comes later) and PageOut (stroke 2); notebook B with PageIn (stroke 1).
+            await scene.PushAsync(scene.AdaDevice, Row("notebook", Notebook, null, """{"title":"Mathe"}"""), Row("notebook", Other, null, """{"title":"Bio"}"""),
+                Row("page", Page, Notebook, """{"sort":"a"}"""), Row("page", PageOut, Notebook, """{"sort":"b"}"""), Row("page", PageIn, Other, """{"sort":"c"}"""),
+                Row("stroke", Stroke1, PageIn), Row("stroke", Stroke2, PageOut));
+            await scene.AgeAsync();
+
+            // Since: PageIn moved into A and got stroke 4, stroke 1 erased; PageOut moved to B and got stroke 5, stroke 2 erased; stroke 3 written on Page.
+            await scene.PushAsync(scene.AdaDevice, Row("page", PageIn, Notebook, """{"sort":"c"}"""), Row("page", PageOut, Other, """{"sort":"b"}"""),
+                Row("stroke", Stroke4, PageIn), Row("stroke", Stroke1, PageIn, deleted: true), Row("stroke", Stroke5, PageOut), Row("stroke", Stroke2, PageOut, deleted: true),
+                Row("stroke", Stroke3, Page));
+
+            var then = (await ReadAsync(await scene.AdaWeb.SendAsync(Web(HttpMethod.Get, $"/api/web/v1/notebooks/{Notebook}/history")))).GetProperty("moments").EnumerateArray().First();
+            var reset = await scene.AdaWeb.SendAsync(Web(HttpMethod.Post, $"/api/web/v1/notebooks/{Notebook}/reset", $$"""{"at":"{{then.GetProperty("at").GetString()}}"}"""));
+            Assert.Equal(HttpStatusCode.OK, reset.StatusCode);
+            var result = await ReadAsync(reset);
+            Assert.Equal(0, result.GetProperty("restored").GetInt32());
+            Assert.Equal(1, result.GetProperty("removed").GetInt32());     // stroke 3, nothing else
+
+            // The page that came in stays in A with all its writing; the page that went out stays in B with all its writing; nothing came back on either.
+            Assert.Equal(1, await scene.CountAsync($"select count(*) from entities where kind = 'page' and id = '{PageIn}' and parent_id = '{Notebook}' and not deleted"));
+            Assert.Equal(1, await scene.CountAsync($"select count(*) from entities where kind = 'page' and id = '{PageOut}' and parent_id = '{Other}' and not deleted"));
+            Assert.Equal(new HashSet<Guid> { Stroke4, Stroke5 }, await scene.LiveStrokesAsync());
         }
 
         [RequiresDatabaseFact]

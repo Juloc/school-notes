@@ -18,13 +18,16 @@ namespace JuNotes.Frontend.Admin
         bool DriveSecretSet,
         bool DriveConnected,
         string DriveSource,
+        string? CopiesHeld,
         IReadOnlyList<BackupMirror.Result> Results);
 
     // The backup targets of the settings page (PLAN-1.0 A7), instead of the environment: the NAS folder, the passphrase of the copies, Google Drive (signed in once through
     // Google). Stored in the instance settings of the base under keys of our own that no generic rule knows (so the plain settings API can neither read nor write them);
     // the passphrase, the client secret and the refresh token are encrypted with the key of the server that is not in the database (SecretBox) and never returned.
     // A value the page has not set yet comes from the environment as before, so a running installation keeps its copies until the administrator sets them here.
-    public sealed class BackupSettings(SettingsStore store, SecretBox box, BackupOptions environment, ILogger<BackupMirror> mirrorLog) : IBackupMirrorSource, IDisposable
+    // Copies leave the server only encrypted: without a readable passphrase the NAS and Drive get nothing (the mirror is held), the log and the security log say so, and
+    // the page shows it; the backup here goes on as always.
+    public sealed partial class BackupSettings(SettingsStore store, SecretBox box, BackupOptions environment, AuditStore audit, ILogger<BackupMirror> mirrorLog) : IBackupMirrorSource, IDisposable
     {
         public const string NasKey = "notes.backup.copy_to";
         public const string PassphraseKey = "notes.backup.passphrase";
@@ -49,7 +52,13 @@ namespace JuNotes.Frontend.Admin
 
         public void Dispose() => _gate.Dispose();
 
-        private sealed record Values(string? Nas, bool NasHere, string? Passphrase, bool PassphraseHere, DriveOptions Drive, bool DriveHere);
+        private sealed record Values(string? Nas, bool NasHere, string? Passphrase, bool PassphraseHere, bool PassphraseUnreadable, DriveOptions Drive, bool DriveHere)
+        {
+            public bool HasDestinations => !string.IsNullOrWhiteSpace(Nas) || Drive.IsComplete;
+
+            // Why no copy may go out (BackupMirror.Held), or null.
+            public string? Held => !HasDestinations || !string.IsNullOrEmpty(Passphrase) ? null : PassphraseUnreadable ? BackupMirror.PassphraseUnreadable : BackupMirror.NoPassphrase;
+        }
 
         public async Task<BackupMirror?> CurrentAsync(CancellationToken ct)
         {
@@ -74,7 +83,26 @@ namespace JuNotes.Frontend.Admin
                     destinations.Add(new GoogleDriveDestination(new HttpClient { Timeout = TimeSpan.FromMinutes(30) }, values.Drive));
                 }
 
-                _mirror = destinations.Count == 0 ? null : new BackupMirror(destinations, values.Passphrase, environment.Keep, mirrorLog) { Finished = KeepResultsAsync };
+                var held = values.Held;
+                if (values.PassphraseUnreadable)
+                {
+                    LogUnreadable(mirrorLog);
+                }
+
+                _mirror = destinations.Count == 0 ? null : new BackupMirror(destinations, values.Passphrase, environment.Keep, mirrorLog)
+                {
+                    Held = held,
+                    Finished = async (results, token) =>
+                    {
+                        await KeepResultsAsync(results, token);
+                        if (held is not null)
+                        {
+                            await audit.AddAsync("server", "backup.copies_held", null, held == BackupMirror.PassphraseUnreadable
+                                ? "no copy to NAS or Drive: the stored passphrase cannot be decrypted (key of the server changed?)"
+                                : "no copy to NAS or Drive: no passphrase is set", token);
+                        }
+                    },
+                };
                 _built = true;
                 return _mirror;
             }
@@ -98,19 +126,32 @@ namespace JuNotes.Frontend.Admin
                 !string.IsNullOrEmpty(values.Drive.ClientSecret),
                 values.Drive.IsComplete,
                 Source(values.DriveHere, environment.Drive.IsComplete),
+                values.Held,
                 results);
         }
 
         // The NAS folder: an absolute path to an existing folder, not the server's own backups or files (a mounted share of the NAS). Empty: no copies there, also when
-        // the environment names one. Null: unchanged. Returns an error code or null.
-        public async Task<string?> SaveAsync(string? nasPath, string? passphrase, bool clearPassphrase, string? clientId, string? clientSecret, CancellationToken ct)
+        // the environment names one. Null: unchanged. A value that is only the one of the environment sent back (the page shows it) is unchanged too: saving another field
+        // never moves the NAS or Drive from the environment onto the page. Returns an error code or null, and which parts changed (names, never values).
+        public async Task<(string? Error, IReadOnlyList<string> Changed)> SaveAsync(string? nasPath, string? passphrase, string? clientId, string? clientSecret, CancellationToken ct)
         {
+            var current = await ReadAsync(ct);
+            if (!current.NasHere && nasPath is not null && nasPath.Trim() == (environment.CopyTo ?? string.Empty).Trim())
+            {
+                nasPath = null;
+            }
+
+            if (!current.DriveHere && clientId is not null && clientSecret is not { Length: > 0 } && clientId.Trim() == (environment.Drive.ClientId ?? string.Empty).Trim())
+            {
+                clientId = null;
+            }
+
             if (nasPath is { Length: > 0 } path)
             {
                 path = path.Trim();
                 if (!Path.IsPathFullyQualified(path) || !Directory.Exists(path))
                 {
-                    return "backup.nas_missing";
+                    return ("backup.nas_missing", []);
                 }
 
                 var full = Path.GetFullPath(path).TrimEnd(Path.DirectorySeparatorChar);
@@ -118,7 +159,7 @@ namespace JuNotes.Frontend.Admin
                 {
                     if (full == own || full.StartsWith(own + Path.DirectorySeparatorChar, StringComparison.Ordinal) || own.StartsWith(full + Path.DirectorySeparatorChar, StringComparison.Ordinal))
                     {
-                        return "backup.nas_own";
+                        return ("backup.nas_own", []);
                     }
                 }
 
@@ -127,21 +168,20 @@ namespace JuNotes.Frontend.Admin
 
             if (passphrase is { } phrase && phrase.Length < MinPassphrase)
             {
-                return "backup.passphrase_short";
+                return ("backup.passphrase_short", []);
             }
 
+            var changed = new List<string>();
             if (nasPath is not null)
             {
                 await store.SetInstanceAsync(NasKey, JsonSerializer.Serialize(nasPath), ct);
+                changed.Add("NAS folder");
             }
 
-            if (clearPassphrase)
-            {
-                await store.SetInstanceAsync(PassphraseKey, JsonSerializer.Serialize(string.Empty), ct);
-            }
-            else if (passphrase is not null)
+            if (passphrase is not null)
             {
                 await SealAsync(PassphraseKey, passphrase, ct);
+                changed.Add("passphrase");
             }
 
             if (clientId is not null)
@@ -154,8 +194,13 @@ namespace JuNotes.Frontend.Admin
                 await SealAsync(ClientSecretKey, clientSecret.Trim(), ct);
             }
 
+            if (clientId is not null || clientSecret is { Length: > 0 })
+            {
+                changed.Add("Drive client");
+            }
+
             await InvalidateAsync();
-            return null;
+            return (null, changed);
         }
 
         // What the sign-in at Google needs from here: the client of the Google app the administrator made.
@@ -206,11 +251,13 @@ namespace JuNotes.Frontend.Admin
             var drive = driveHere
                 ? new DriveOptions { ClientId = Text(all, ClientIdKey), ClientSecret = Open(all, ClientSecretKey), RefreshToken = Open(all, RefreshKey), FolderId = Text(all, FolderKey) }
                 : environment.Drive;
+            var opened = passphrase is null ? environment.Passphrase : Open(all, PassphraseKey);
             return new Values(
                 nas is null ? environment.CopyTo : nas,
                 nas is not null,
-                passphrase is null ? environment.Passphrase : Open(all, PassphraseKey),
+                opened,
                 passphrase is not null,
+                passphrase is { Length: > 0 } && opened is null,
                 drive,
                 driveHere);
         }
@@ -236,6 +283,9 @@ namespace JuNotes.Frontend.Admin
             all.TryGetValue(key, out var json) && JsonElement.Parse(json) is { ValueKind: JsonValueKind.String } element ? element.GetString() : null;
 
         private static string Source(bool here, bool environment) => here ? "settings" : environment ? "environment" : "none";
+
+        [LoggerMessage(Level = LogLevel.Warning, Message = "The passphrase of the backups stored on the page cannot be decrypted (was the key of the server replaced?). No copy goes to the NAS or to Google Drive until it is set again on the page of the backups")]
+        private static partial void LogUnreadable(ILogger logger);
     }
 
     // One sign-in at Google that is under way: it belongs to the administrator who started it, lasts ten minutes and is used once. The browser carries the state in a
