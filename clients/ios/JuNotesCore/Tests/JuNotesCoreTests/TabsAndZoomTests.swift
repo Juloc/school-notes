@@ -127,6 +127,34 @@ struct PageSizeTests {
         #expect(PageGeometry.size(for: book, page: onlyTurned) == (420, 595))
     }
 
+    @Test func aSmallerOrTurnedSheetAsksOnlyWhenWritingWouldLieOutside() {
+        let a4 = PageSizeKind.a4.upright, a5 = PageSizeKind.a5.upright
+        let low = SelectionBox(minX: 40, minY: 600, maxX: 300, maxY: 700)
+        let top = SelectionBox(minX: 40, minY: 40, maxX: 300, maxY: 200)
+        let wide = SelectionBox(minX: 40, minY: 40, maxX: 560, maxY: 200)
+        #expect(PageGeometry.hidesContent(low, from: a4, to: a5))
+        #expect(!PageGeometry.hidesContent(top, from: a4, to: a5))
+        #expect(!PageGeometry.hidesContent(nil, from: a4, to: a5))
+        // Turned: A4 across is 842 wide and 595 high.
+        #expect(PageGeometry.hidesContent(low, from: a4, to: (a4.height, a4.width)))
+        #expect(!PageGeometry.hidesContent(top, from: a4, to: (a4.height, a4.width)))
+        // Growing never asks, and a stroke that only touches the new edge does not count.
+        #expect(!PageGeometry.hidesContent(wide, from: a5, to: a4))
+        #expect(!PageGeometry.hidesContent(SelectionBox(minX: 0, minY: 0, maxX: 420.5, maxY: 100), from: a4, to: a5))
+    }
+
+    @Test func aMovedPageKeepsTheSizeItHadInItsNotebook() {
+        let book = notebook(.a5, landscape: true)
+        let follows = Page(notebookID: book.id, sort: "a").pinningSize(of: book)
+        #expect(follows.pageSize == .a5 && follows.landscape == true)
+        let own = Page(notebookID: book.id, sort: "b", pageSize: .letter, landscape: false).pinningSize(of: book)
+        #expect(own.pageSize == .letter && own.landscape == false)
+        let plain = Page(notebookID: book.id, sort: "c").pinningSize(of: notebook())
+        #expect(plain.pageSize == .a4 && plain.landscape == false)
+        let board = Page(notebookID: book.id, sort: "d").pinningSize(of: notebook(type: .whiteboard))
+        #expect(board.pageSize == nil && board.landscape == nil)
+    }
+
     @Test func aWhiteboardKeepsItsOwnSize() {
         let size = PageGeometry.size(for: notebook(.a5, landscape: true, type: .whiteboard), page: nil)
         #expect(size.width == 3000 && size.height == 2000)
@@ -216,6 +244,15 @@ struct OutlineTests {
         #expect(entries.map(\.title) == ["Kapitel 1", "Abschnitt 1.1", "Wichtig", "Do 19.11.", "Seite 4"])
         #expect(entries.map(\.pageNumber) == [1, 2, 2, 3, 4])
         #expect(entries[1].level == 1 && entries[1].source == .pdf && entries[2].source == .bookmark)
+    }
+
+    @Test func twoChaptersOfTheSameNameOnOnePageAreTwoLines() {
+        let book = UUID(), file = UUID()
+        let pages = [Page(notebookID: book, sort: "a", content: .pdf(assetID: file, pageIndex: 0), bookmarked: true, bookmarkTitle: "Übung")]
+        let outline = [PDFOutlineItem(title: "Übung", pageIndex: 0, level: 0), PDFOutlineItem(title: "Übung", pageIndex: 0, level: 1)]
+        let entries = NotebookOutline.entries(pages: pages, pdfOutlines: [file: outline])
+        #expect(entries.count == 3)
+        #expect(Set(entries.map(\.id)).count == 3)
     }
 
     @Test func aLinkObjectKeepsItsTargetAndAnOldAppIgnoresWhatItDoesNotKnow() throws {
