@@ -18,7 +18,7 @@ namespace JuNotes.Backend.Library
         {
             ["svg"] = ["viewBox", "preserveAspectRatio"],
             ["g"] = ["class", "stroke-width", "fill", "stroke-linecap", "stroke-linejoin", "transform"],
-            ["rect"] = ["x", "y", "width", "height", "rx", "fill", "fill-opacity", "stroke", "stroke-width"],
+            ["rect"] = ["x", "y", "width", "height", "rx", "fill", "fill-opacity", "stroke", "stroke-width", "stroke-opacity", "stroke-dasharray"],
             ["line"] = ["x1", "y1", "x2", "y2", "stroke", "stroke-width"],
             ["circle"] = ["cx", "cy", "r", "fill", "stroke"],
             ["path"] = ["d", "stroke", "stroke-width", "stroke-opacity"],
@@ -118,6 +118,7 @@ namespace JuNotes.Backend.Library
                 "stroke-linecap" or "stroke-linejoin" => text == "round" ? text : null,
                 "text-anchor" => text is "middle" or "start" or "end" ? text : null,
                 "dominant-baseline" => text == "central" ? text : null,
+                "stroke-dasharray" => text.Split(' ', StringSplitOptions.RemoveEmptyEntries) is { Length: > 0 and <= 4 } parts && parts.All(part => Number().IsMatch(part)) ? text : null,
                 "font-weight" => text.Length is > 0 and <= 3 && text.All(char.IsAsciiDigit) ? text : null,
                 _ => Number().IsMatch(text) ? text : null,
             };
