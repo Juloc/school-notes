@@ -181,3 +181,32 @@ struct PaperTemplateTests {
         #expect(try Page.decode(broken).customPaper == nil)
     }
 }
+
+struct OutlineTests {
+    @Test func theOutlineListsBookmarksByNameAndChaptersOfAPdfInPageOrder() {
+        let book = UUID(), file = UUID()
+        let pages = [
+            Page(notebookID: book, sort: "a", content: .pdf(assetID: file, pageIndex: 0)),
+            Page(notebookID: book, sort: "b", content: .pdf(assetID: file, pageIndex: 1), bookmarked: true, bookmarkTitle: "  Wichtig "),
+            Page(notebookID: book, sort: "c", heading: "Do 19.11.", bookmarked: true),
+            Page(notebookID: book, sort: "d", bookmarked: true),
+            Page(notebookID: book, sort: "e", trashedAt: Date(), bookmarked: true),
+        ]
+        let outline = [PDFOutlineItem(title: "Kapitel 1", pageIndex: 0, level: 0), PDFOutlineItem(title: "Abschnitt 1.1", pageIndex: 1, level: 1)]
+        let entries = NotebookOutline.entries(pages: pages, pdfOutlines: [file: outline])
+        #expect(entries.map(\.title) == ["Kapitel 1", "Abschnitt 1.1", "Wichtig", "Do 19.11.", "Seite 4"])
+        #expect(entries.map(\.pageNumber) == [1, 2, 2, 3, 4])
+        #expect(entries[1].level == 1 && entries[1].source == .pdf && entries[2].source == .bookmark)
+    }
+
+    @Test func aLinkObjectKeepsItsTargetAndAnOldAppIgnoresWhatItDoesNotKnow() throws {
+        let target = UUID()
+        let link = PageObject(pageID: UUID(), type: .link, x: 10, y: 20, text: "Seite 4", targetPageID: target)
+        #expect(link.width == 170 && link.height == 36)
+        let record = SyncRecord(kind: .object, id: link.id, parentID: link.pageID, payload: try link.change().payload, deleted: false, seq: 1)
+        #expect(try PageObject.decode(record).targetPageID == target)
+        let page = Page(notebookID: UUID(), sort: "a", bookmarked: true, bookmarkTitle: "Satz des Pythagoras")
+        let pageRecord = SyncRecord(kind: .page, id: page.id, parentID: page.notebookID, payload: try page.change().payload, deleted: false, seq: 2)
+        #expect(try Page.decode(pageRecord).bookmarkTitle == "Satz des Pythagoras")
+    }
+}

@@ -6,8 +6,9 @@ import UIKit
 /// A notebook as a PDF: every page with its printed lines, scans, her writing and the text the app printed. Where she can open it in any other app.
 enum NotebookExporter {
     @MainActor
-    static func pdf(for notebook: Notebook, store: SQLiteStore) async throws -> Data {
-        let pages = try await store.pages(notebookID: notebook.id)
+    static func pdf(for notebook: Notebook, store: SQLiteStore, only pageIDs: Set<UUID>? = nil) async throws -> Data {
+        // all pages, or only the ones chosen (PLAN-1.0 C5), in the order of the notebook
+        let pages = try await store.pages(notebookID: notebook.id).filter { pageIDs?.contains($0.id) ?? true }
         func bounds(of page: Page?) -> CGRect {
             let size = PageGeometry.size(for: notebook, page: page)
             return CGRect(x: 0, y: 0, width: size.width, height: size.height)

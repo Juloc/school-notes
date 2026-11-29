@@ -7,6 +7,8 @@ public struct PageObject: SyncEntity {
 
     public enum Kind: String, Sendable, Codable, Equatable, CaseIterable {
         case text, image, sticker, tape, audio
+        /// A reference to another page of the notebook (PLAN-1.0 C4); a tap goes there.
+        case link
     }
 
     public var id: UUID
@@ -27,10 +29,12 @@ public struct PageObject: SyncEntity {
     public var fontSize: Double
     /// Higher stands in front.
     public var z: Int
+    /// For a link: the page it leads to.
+    public var targetPageID: UUID?
 
     public var parentID: UUID? { pageID }
 
-    public init(id: UUID = UUID(), pageID: UUID, type: Kind, x: Double, y: Double, width: Double? = nil, height: Double? = nil, rotation: Double = 0, text: String? = nil, assetID: UUID? = nil, color: String? = nil, fontSize: Double = 16, z: Int = 0) {
+    public init(id: UUID = UUID(), pageID: UUID, type: Kind, x: Double, y: Double, width: Double? = nil, height: Double? = nil, rotation: Double = 0, text: String? = nil, assetID: UUID? = nil, color: String? = nil, fontSize: Double = 16, z: Int = 0, targetPageID: UUID? = nil) {
         let size = Self.defaultSize(for: type)
         self.id = id
         self.pageID = pageID
@@ -45,6 +49,7 @@ public struct PageObject: SyncEntity {
         self.color = color
         self.fontSize = fontSize
         self.z = z
+        self.targetPageID = targetPageID
     }
 
     public static func defaultSize(for kind: Kind) -> (width: Double, height: Double) {
@@ -54,6 +59,7 @@ public struct PageObject: SyncEntity {
         case .sticker: (64, 64)
         case .tape: (150, 28)
         case .audio: (150, 40)
+        case .link: (170, 36)
         }
     }
 
@@ -75,7 +81,7 @@ public struct PageObject: SyncEntity {
         return copy
     }
 
-    enum CodingKeys: String, CodingKey { case type, x, y, width, height, rotation, text, assetID, color, fontSize, z }
+    enum CodingKeys: String, CodingKey { case type, x, y, width, height, rotation, text, assetID, color, fontSize, z, targetPageID = "target" }
 
     public init(from decoder: any Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -93,6 +99,7 @@ public struct PageObject: SyncEntity {
         color = try values.decodeIfPresent(String.self, forKey: .color)
         fontSize = try values.decodeIfPresent(Double.self, forKey: .fontSize) ?? 16
         z = try values.decodeIfPresent(Int.self, forKey: .z) ?? 0
+        targetPageID = try values.decodeIfPresent(UUID.self, forKey: .targetPageID)
     }
 
     public static func decode(_ record: SyncRecord) throws -> PageObject {

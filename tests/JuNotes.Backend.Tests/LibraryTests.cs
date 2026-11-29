@@ -76,6 +76,14 @@ namespace JuNotes.Backend.Tests
         }
 
         [Fact]
+        public void A_link_to_another_page_is_a_chip_with_its_words_and_nothing_from_the_text_gets_through_as_markup()
+        {
+            var svg = SvgAllowList.Clean(PageRenderer.Svg("pages", "blank", [], [Item("link", "Seite 4 <script>x()</script>")]));
+            Assert.Contains("↪ Seite 4", svg);
+            Assert.DoesNotContain("<script", svg, StringComparison.OrdinalIgnoreCase);
+        }
+
+        [Fact]
         public void A_photo_object_points_at_the_asset_route_and_a_symbol_sticker_becomes_a_star()
         {
             var asset = Guid.NewGuid();

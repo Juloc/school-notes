@@ -50,6 +50,8 @@ struct ObjectView: View {
                     model.selectedObject = object
                 } else if object.type == .audio, let id = object.assetID {
                     AudioPlayer.shared.toggle(id)
+                } else if object.type == .link, let target = object.targetPageID {
+                    model.linkRequest = LinkRequest(pageID: target)
                 }
             }
             .gesture(moveGesture, including: editable ? .all : .none)
@@ -137,6 +139,16 @@ struct ObjectView: View {
                 }
             }
             .clipShape(TapeShape())
+        case .link:
+            HStack(spacing: 6) {
+                Image(systemName: "arrow.turn.up.right")
+                Text(object.text ?? "Seite").lineLimit(1).font(.system(size: 14 * max(0.8, scale)))
+            }
+            .padding(.horizontal, 12)
+            .frame(width: width, height: height)
+            .background(Brand.accent.opacity(0.14), in: Capsule())
+            .overlay(Capsule().stroke(Brand.accent, lineWidth: 1))
+            .foregroundStyle(Brand.accent)
         case .audio:
             let playing = AudioPlayer.shared.playingID == object.assetID
             HStack(spacing: 8) {
