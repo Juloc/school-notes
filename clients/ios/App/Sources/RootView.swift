@@ -36,7 +36,7 @@ struct RootView: View {
                     Label("Papierkorb", systemImage: "trash").tag(SidebarItem.trash)
                 }
             }
-            .navigationTitle("JuNotes")
+            .navigationTitle("School Notes")
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     Menu {

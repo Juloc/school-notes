@@ -1,4 +1,6 @@
-# JuNotes
+# School Notes
+
+Früher JuNotes; technische Namen im Code (`JuNotes.*`, `JuNotesCore`, Bundle-ID, Datenbank) bleiben, damit nichts verloren geht.
 
 Notizen und Lernen für das iPad, mit Web-App und eigenem Server. Handschrift mit dem Apple Pencil Pro, Hefte, Scans,
 Suche und Lernhilfen, gebaut so, dass man immer sieht, was gerade passiert.

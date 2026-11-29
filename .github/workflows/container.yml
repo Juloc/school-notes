@@ -1,6 +1,6 @@
 name: Container
 
-# Builds the server image. A tag vX.Y.Z publishes ghcr.io/juloc/notes:X.Y.Z (no "latest");
+# Builds the server image. A tag vX.Y.Z publishes ghcr.io/juloc/school-notes:X.Y.Z (no "latest");
 # the tests run in the workflow "Server" on every push to main.
 on:
   push:
@@ -36,5 +36,5 @@ jobs:
           context: .
           push: true
           build-args: COMMIT=${{ github.sha }}
-          tags: ghcr.io/juloc/notes:${{ steps.version.outputs.value }}
+          tags: ghcr.io/juloc/school-notes:${{ steps.version.outputs.value }}
           labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}

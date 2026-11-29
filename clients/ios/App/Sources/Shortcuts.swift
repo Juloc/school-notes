@@ -52,7 +52,7 @@ enum SpotlightIndex {
             attributes.title = notebook.title
             let subject = notebook.subjectID.map { tree.pathTitle(of: $0) }.flatMap { $0.isEmpty ? nil : $0 }
             attributes.contentDescription = subject.map { "Heft in \($0)" } ?? "Heft"
-            attributes.keywords = [subject, notebook.title, "JuNotes"].compactMap { $0 }
+            attributes.keywords = [subject, notebook.title, "School Notes"].compactMap { $0 }
             return CSSearchableItem(uniqueIdentifier: notebook.id.uuidString, domainIdentifier: "notebooks", attributeSet: attributes)
         }
         let index = CSSearchableIndex.default()

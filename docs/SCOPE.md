@@ -1,8 +1,14 @@
-# Umfang: JuNotes wird `notes`
+# Umfang: JuNotes wird School Notes
 
 Stand: 24.11.2026. **Entwurf zur Durchsicht durch den Orchestrator.** Es wird nichts gebaut, bevor er den Plan gesehen hat. Dies ist ein Plan, kein Code und
 kein Seitenentwurf: Das Aussehen kommt aus dem Baukasten der Basis (dort ändert es sich gerade, 0.3.x), hier steht nur die Struktur.
 Technische Einzelheiten stehen in [ARCHITECTURE.md](ARCHITECTURE.md), der heutige Stand in [STATE.md](STATE.md).
+
+**29.11.2026, Name:** Das Projekt heißt **School Notes** (Entscheidung des Eigentümers; ersetzt `notes` aus Punkt 1 unten). Das Repository heißt
+`Juloc/school-notes`, auf dem iPad und im Browser steht „School Notes“, das Image wird `ghcr.io/juloc/school-notes`. Technische Namen bleiben, weil ein
+Wechsel Daten oder die Verbindung kosten würde: Bundle-ID `app.junotes.ios`, Kennung der Quelle `app.junotes.source`, der Ordner der App auf dem iPad,
+C#-Namensräume `JuNotes.*`, das Swift-Paket `JuNotesCore`, Datenbank und Benutzer `junotes`, `ConnectionStrings__JuNotes`, die Kennung `notes` bei der Basis
+(Name des Sitzungs-Cookies) und `name` in `/api/v1/status` (eingefrorener Vertrag). Wo unten „notes“ steht, ist School Notes gemeint.
 
 **28.11.2026:** Reihenfolge und Umfang bis 1.0 stehen jetzt in [PLAN-1.0.md](PLAN-1.0.md) (mit Zoom-Fenster, Tabs, Seitengrößen, Vorlagen, gemeinsamem Schreiben,
 Ton zu Strichen, Schreiben im Web, iPhone). Paperless entfällt; eine Mac-App ist nicht geplant.

@@ -33,16 +33,16 @@ targets:
         SWIFT_STRICT_CONCURRENCY: complete
         TARGETED_DEVICE_FAMILY: "2"
         GENERATE_INFOPLIST_FILE: YES
-        INFOPLIST_KEY_CFBundleDisplayName: JuNotes
+        INFOPLIST_KEY_CFBundleDisplayName: School Notes
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
         INFOPLIST_KEY_UIRequiresFullScreen: NO
-        INFOPLIST_KEY_NSCameraUsageDescription: JuNotes scannt Arbeitsblätter und Hefte mit der Kamera ab.
-        INFOPLIST_KEY_NSMicrophoneUsageDescription: JuNotes nimmt auf, wenn du eine Sprachaufnahme zu einer Seite machst.
-        INFOPLIST_KEY_NSPhotoLibraryUsageDescription: JuNotes fügt Fotos aus deiner Mediathek in Seiten und Cover ein.
-        INFOPLIST_KEY_NSFaceIDUsageDescription: JuNotes fragt nach Face ID, um gesperrte Hefte zu öffnen.
+        INFOPLIST_KEY_NSCameraUsageDescription: School Notes scannt Arbeitsblätter und Hefte mit der Kamera ab.
+        INFOPLIST_KEY_NSMicrophoneUsageDescription: School Notes nimmt auf, wenn du eine Sprachaufnahme zu einer Seite machst.
+        INFOPLIST_KEY_NSPhotoLibraryUsageDescription: School Notes fügt Fotos aus deiner Mediathek in Seiten und Cover ein.
+        INFOPLIST_KEY_NSFaceIDUsageDescription: School Notes fragt nach Face ID, um gesperrte Hefte zu öffnen.
 schemes:
   JuNotes:
     build:

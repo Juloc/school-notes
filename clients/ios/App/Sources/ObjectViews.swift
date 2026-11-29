@@ -334,7 +334,7 @@ struct AudioRecorderSheet: View {
                 Spacer()
                 Text(String(format: "%d:%02d", recorder.seconds / 60, recorder.seconds % 60)).font(.system(size: 56, weight: .semibold, design: .rounded)).monospacedDigit()
                 if denied {
-                    Text("Ohne Erlaubnis für das Mikrofon geht keine Aufnahme. Du kannst sie in den Einstellungen des iPads unter JuNotes erteilen.").multilineTextAlignment(.center).foregroundStyle(.secondary)
+                    Text("Ohne Erlaubnis für das Mikrofon geht keine Aufnahme. Du kannst sie in den Einstellungen des iPads unter School Notes erteilen.").multilineTextAlignment(.center).foregroundStyle(.secondary)
                 }
                 Button {
                     if recorder.isRecording { finish() } else { Task { denied = !(await recorder.start()) } }

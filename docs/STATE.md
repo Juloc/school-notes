@@ -7,7 +7,7 @@ Stand: 24.11.2026. Diese Seite ist für jede Sitzung, die hier weitermacht. Sie 
 ## Worum es geht
 
 Ein Ersatz für GoodNotes für eine Schülerin der praxisintegrierten Erzieherausbildung: iPad-App (SwiftUI, PencilKit), eigener Server (.NET, PostgreSQL),
-Web-Ansicht, KI-Hilfen über Codex, Noten, Stundenplan, Sicherungen. Der Eigentümer ist zugleich Admin. Das Projekt wird zu `notes` und zieht schrittweise
+Web-Ansicht, KI-Hilfen über Codex, Noten, Stundenplan, Sicherungen. Der Eigentümer ist zugleich Admin. Das Projekt heißt seit dem 29.11.2026 **School Notes** (vorher JuNotes, geplant war `notes`; was umbenannt ist und was bleibt: SCOPE.md) und zieht schrittweise
 auf die gemeinsame Basis um (Entscheidungen vom 24.11.2026 in SCOPE.md).
 
 ## Was fertig ist
@@ -320,10 +320,11 @@ cd clients/ios/JuNotesCore && swift test
 **Server lokal starten:** `dotnet run --project src/JuNotes.Frontend` (Umgebungsvariablen: `.env.example`).
 
 **App bauen und verteilen:** Die CI (Runner `xcode-27`) übersetzt, macht Bildschirmfotos im Demomodus (`-JuNotesDemo -JuNotesScreen <name>`) und
-veröffentlicht `JuNotes.ipa` plus `source.json` als Release `latest`. Installiert wird die `.ipa` per Sideloading; herunterladen mit
-`gh release download latest --repo Juloc/JuNotes -p JuNotes.ipa`.
+veröffentlicht `SchoolNotes.ipa` plus `source.json` als Release `latest` (bis zum ersten Lauf nach der Umbenennung heißt die Datei noch `JuNotes.ipa`).
+Installiert wird die `.ipa` per Sideloading; herunterladen mit `gh release download latest --repo Juloc/school-notes -p SchoolNotes.ipa`.
 
-**Server aktualisieren:** Ein Versions-Tag (`v0.3.0`) baut in der CI das Image `ghcr.io/juloc/notes:<version>`. Die Version steht in `Directory.Build.props`;
+**Server aktualisieren:** Ein Versions-Tag (`v0.3.0`) baut in der CI das Image `ghcr.io/juloc/school-notes:<version>` (bis 0.4.0 hieß es `ghcr.io/juloc/notes`; beim ersten Einspielen
+unter dem neuen Namen vorher prüfen, ob das neue Paket öffentlich ist, sonst kann der Server es nicht ziehen, und in der Compose-Datei den Namen ändern). Die Version steht in `Directory.Build.props`;
 der Tag muss ihr gleichen (die CI bricht sonst ab), und `/api/health` zeigt sie samt Commit. Bis `v0.2.0` stand dort immer `1.0.0`, weil die Version nicht ins Image
 kam; am Health-Endpunkt lässt sich darum nicht ablesen, ob 0.2.0 läuft, nur am Image im Stack. Das Aktualisieren geschieht auf der Docker-VM nach dem Eintrag in
 `docs/LOCAL.md` (Tag im Compose-File setzen, Container neu starten). Vor jeder Migration entsteht automatisch eine Sicherung.
