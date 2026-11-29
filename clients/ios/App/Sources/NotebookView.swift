@@ -20,6 +20,8 @@ struct NotebookView: View {
     @State private var laser = false
     @State private var setup: Page?
     @State private var showLinkPicker = false
+    /// Two pages side by side on a wide iPad, as in a book (PLAN-1.0 C7); kept for next time.
+    @AppStorage("doublePages") private var doublePages = false
 
     var body: some View {
         Group {
@@ -56,6 +58,10 @@ struct NotebookView: View {
                 Button("Scannen", systemImage: "doc.viewfinder") { model.scannerOrigin = ScanOrigin(notebook: notebook, afterPageID: currentPageID) }
             }
             // new tools go to the end of the bar and nothing wanders (rule 4 of PLAN-1.0)
+            ToolbarItem(placement: .primaryAction) {
+                Button(doublePages ? "Einzelseite" : "Doppelseite", systemImage: doublePages ? "rectangle.portrait" : "book") { doublePages.toggle() }
+                    .tint(doublePages ? Brand.accent : nil)
+            }
             ToolbarItem(placement: .primaryAction) {
                 Button(model.zoomOn ? "Zoom-Fenster schließen" : "Zoom-Fenster", systemImage: "plus.magnifyingglass") { model.zoomOn.toggle() }
                     .tint(model.zoomOn ? Brand.accent : nil)
@@ -161,20 +167,19 @@ struct NotebookView: View {
             // On a wide iPad a rail of small pages stands left of the sheet, the way pages of a book are leafed through.
             let showsRail = geometry.size.width > 760 && pages.count > 1
             let railWidth: CGFloat = showsRail ? 112 : 0
-            let width = min(geometry.size.width - 48 - railWidth, 820)
+            let side = geometry.size.width - 48 - railWidth
+            let double = doublePages && side > 900
+            let width = double ? (min(side, 1700) - 16) / 2 : min(side, 820)
             HStack(spacing: 0) {
                 if showsRail { pageRail }
                 ScrollView {
                     LazyVStack(spacing: 24) {
-                        ForEach(pages) { page in
-                            PageView(page: page, notebook: notebook, displayWidth: width,
-                                     onStrokeCount: { strokeCounts[page.id] = $0 },
-                                     onNearBottom: { Task { await nearBottom(of: page) } })
-                                .id(page.id)
-                                .contextMenu {
-                                    Button("Papier und Größe", systemImage: "doc.badge.gearshape") { setup = page }
-                                    Button("Seite löschen", systemImage: "trash", role: .destructive) { Task { await trash(page) } }
-                                }
+                        // a row is one page, or two side by side (the pages 1 and 2, 3 and 4 ...)
+                        ForEach(rows(double: double), id: \.first.id) { row in
+                            HStack(alignment: .top, spacing: 16) {
+                                ForEach(row.pages) { page in pageCell(page, width: width) }
+                            }
+                            .id(row.first.id)
                         }
                         Button("Neue Seite", systemImage: "plus") { Task { await addPage(auto: false) } }
                             .buttonStyle(.bordered)
@@ -187,6 +192,32 @@ struct NotebookView: View {
                 .scrollPosition(id: $currentPageID)
             }
         }
+    }
+
+    /// With two pages side by side the list scrolls to rows: the page to go to is found by the first page of its row.
+    private func rowAnchor(_ id: UUID) -> UUID {
+        guard doublePages, let index = pages.firstIndex(where: { $0.id == id }) else { return id }
+        return pages[index - index % 2].id
+    }
+
+    private struct PageRow {
+        let pages: [Page]
+        var first: Page { pages[0] }
+    }
+
+    private func rows(double: Bool) -> [PageRow] {
+        guard double else { return pages.map { PageRow(pages: [$0]) } }
+        return stride(from: 0, to: pages.count, by: 2).map { PageRow(pages: Array(pages[$0..<min($0 + 2, pages.count)])) }
+    }
+
+    private func pageCell(_ page: Page, width: CGFloat) -> some View {
+        PageView(page: page, notebook: notebook, displayWidth: width,
+                 onStrokeCount: { strokeCounts[page.id] = $0 },
+                 onNearBottom: { Task { await nearBottom(of: page) } })
+            .contextMenu {
+                Button("Papier und Größe", systemImage: "doc.badge.gearshape") { setup = page }
+                Button("Seite löschen", systemImage: "trash", role: .destructive) { Task { await trash(page) } }
+            }
     }
 
     /// Small pages with their numbers; the one she is on is framed. A tap goes there.
@@ -272,13 +303,13 @@ struct NotebookView: View {
     /// A tap on a link: go to the page it names, in this notebook, or open the address.
     private func open(_ request: LinkRequest) {
         if let id = request.pageID, pages.contains(where: { $0.id == id }) {
-            withAnimation { currentPageID = id }
+            withAnimation { currentPageID = rowAnchor(id) }
         } else if let asset = request.pdfAsset {
             let target = pages.first { page in
                 if case .pdf(let file, let index) = page.content { return file == asset && index == request.pdfIndex }
                 return false
             }
-            if let target { withAnimation { currentPageID = target.id } }
+            if let target { withAnimation { currentPageID = rowAnchor(target.id) } }
         } else if let url = request.url {
             UIApplication.shared.open(url)
         }
