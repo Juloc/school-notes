@@ -26,13 +26,14 @@ namespace JuNotes.Frontend.Api
         {
             var admin = app.MapGroup(WebApi.Prefix + "/admin").RequireRole("admin");
 
-            admin.MapGet("/overview", async (HttpContext ctx, OwnerDirectory owners, HealthService health, BackupService backups, SchoolImportService school, AiUsageStore usage, AiOptions ai, AiSettingsStore settings, CodexAccount codex, TimeProvider time) =>
+            admin.MapGet("/overview", async (HttpContext ctx, OwnerDirectory owners, HealthService health, BackupService backups, SchoolImportService school, AiUsageStore usage, AiOptions ai, AiSettingsStore settings, CodexAccount codex, JuNotes.Frontend.Admin.AiHubSettings hub, TimeProvider time) =>
             {
                 var ct = ctx.RequestAborted;
                 var last = backups.Latest();
                 var current = await settings.GetAsync(ct);
                 var recent = await usage.RecentAsync(7, ct);
                 var day = DateOnly.FromDateTime(time.GetUtcNow().UtcDateTime);
+                var mode = (await hub.ViewAsync(ct)).Mode;
                 return Results.Ok(new
                 {
                     databaseReady = await health.IsReadyAsync(ct),
@@ -40,7 +41,9 @@ namespace JuNotes.Frontend.Api
                     backup = last is null ? null : new { at = last.At, bytes = last.Bytes },
                     backupOverdue = BackupSchedule.IsOverdue(last?.At, time.GetUtcNow()),
                     school = school.Status,
-                    codex = await codex.StatusAsync(ct),
+                    // in the mode of the hub nobody asks the program of Codex (PLAN-1.0 E)
+                    mode,
+                    codex = mode == "hub" ? null : await codex.StatusAsync(ct),
                     limit = current.DailyLimit ?? ai.DailyLimit,
                     model = current.Model,
                     effort = current.Effort,

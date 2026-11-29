@@ -85,6 +85,8 @@ namespace JuNotes.Frontend.Api
                 return Results.Ok(new { enabled });
             });
 
+            api.MapAiUsageForPerson();
+
             // Resetting a notebook to an earlier state (PLAN-1.0 A6): the moments to choose from, and the reset itself. Only the owner's own notebook; a shared one is not reset
             // by its reader.
             api.MapGet("/notebooks/{id:guid}/history", async (Guid id, HttpContext ctx, NotebookHistory history) =>
