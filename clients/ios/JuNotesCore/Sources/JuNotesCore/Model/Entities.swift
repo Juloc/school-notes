@@ -372,10 +372,12 @@ public struct Page: SyncEntity {
     public var customPaper: CustomPaper?
     /// A name for the bookmark of this page, shown in the outline of the notebook (PLAN-1.0 C5).
     public var bookmarkTitle: String?
+    /// The text the iPad read from her handwriting on this page, kept so the server can search it (PLAN-1.0 G1). Only the iPad writes it; at most `maximumRecognizedText` characters.
+    public var recognizedText: String?
 
     public var parentID: UUID? { notebookID }
 
-    public init(id: UUID = UUID(), notebookID: UUID, sort: String, template: PageTemplate? = nil, content: PageContent = .drawing, autoCreated: Bool = false, heading: String? = nil, printedText: String? = nil, solution: String? = nil, additions: [String] = [], trashedAt: Date? = nil, bookmarked: Bool = false, pageSize: PageSizeKind? = nil, landscape: Bool? = nil, customPaper: CustomPaper? = nil, bookmarkTitle: String? = nil) {
+    public init(id: UUID = UUID(), notebookID: UUID, sort: String, template: PageTemplate? = nil, content: PageContent = .drawing, autoCreated: Bool = false, heading: String? = nil, printedText: String? = nil, solution: String? = nil, additions: [String] = [], trashedAt: Date? = nil, bookmarked: Bool = false, pageSize: PageSizeKind? = nil, landscape: Bool? = nil, customPaper: CustomPaper? = nil, bookmarkTitle: String? = nil, recognizedText: String? = nil) {
         self.id = id
         self.notebookID = notebookID
         self.sort = sort
@@ -392,9 +394,10 @@ public struct Page: SyncEntity {
         self.landscape = landscape
         self.customPaper = customPaper
         self.bookmarkTitle = bookmarkTitle
+        self.recognizedText = recognizedText
     }
 
-    enum CodingKeys: String, CodingKey { case sort, template, content, autoCreated, heading, printedText, solution, additions, trashedAt, bookmarked, pageSize, landscape, customPaper = "paper", bookmarkTitle }
+    enum CodingKeys: String, CodingKey { case sort, template, content, autoCreated, heading, printedText, solution, additions, trashedAt, bookmarked, pageSize, landscape, customPaper = "paper", bookmarkTitle, recognizedText }
 
     public init(from decoder: any Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -414,6 +417,7 @@ public struct Page: SyncEntity {
         landscape = try values.decodeIfPresent(Bool.self, forKey: .landscape)
         customPaper = (try? values.decodeIfPresent(CustomPaper.self, forKey: .customPaper)) ?? nil
         bookmarkTitle = try values.decodeIfPresent(String.self, forKey: .bookmarkTitle)
+        recognizedText = try values.decodeIfPresent(String.self, forKey: .recognizedText)
     }
 
     public static func decode(_ record: SyncRecord) throws -> Page {
@@ -444,6 +448,18 @@ extension Stroke {
 }
 
 extension Page {
+    public static let maximumRecognizedText = 30_000
+
+    /// The page with this recognised text, or nil when that changes nothing (the text is the same, or empty and there was none). Empty text clears it; a long text is cut.
+    public func settingRecognizedText(_ text: String) -> Page? {
+        let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let value: String? = clean.isEmpty ? nil : String(clean.prefix(Self.maximumRecognizedText))
+        guard value != recognizedText else { return nil }
+        var copy = self
+        copy.recognizedText = value
+        return copy
+    }
+
     /// A new page after another: it takes over the paper and the sheet of the one before (PLAN-1.0 C2), so a notebook that changes paper half way goes on with it.
     /// A scanned or imported page leaves its content behind; only the printed paper and the size follow.
     public static func following(_ previous: Page?, in notebookID: UUID, sort: String, autoCreated: Bool) -> Page {

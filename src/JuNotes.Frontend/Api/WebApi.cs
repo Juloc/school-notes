@@ -21,7 +21,7 @@ namespace JuNotes.Frontend.Api
 
     public sealed record AiSwitchBody(bool? Enabled);
 
-    public sealed record SearchResult(IReadOnlyList<FolderDto> Folders, IReadOnlyList<NotebookDto> Notebooks);
+    public sealed record SearchResult(IReadOnlyList<FolderDto> Folders, IReadOnlyList<NotebookDto> Notebooks, IReadOnlyList<PageHit>? Pages = null);
 
     // The reading side of the web app, for the pages in the toolkit of the base. Every path is behind the session (the guard of the base) and answers only what belongs to the
     // person who asks; somebody else's notebook, page or file is a 404 like one that does not exist. Lists come page by page (LIST-01). The instance token is never read here.
@@ -152,19 +152,21 @@ namespace JuNotes.Frontend.Api
             });
 
             // Names of folders and notebooks. The text the iPad recognises in handwriting stays there (it is not synced), so the web cannot search inside pages yet.
-            api.MapGet("/search", async (string? q, HttpContext ctx, Libraries libraries) =>
+            api.MapGet("/search", async (string? q, HttpContext ctx, Libraries libraries, HandwritingSearch handwriting) =>
             {
                 var term = (q ?? string.Empty).Trim();
                 if (term.Length is 0 or > 100)
                 {
-                    return Results.Ok(new SearchResult([], []));
+                    return Results.Ok(new SearchResult([], [], []));
                 }
 
                 var mine = Mine(ctx, libraries);
                 bool Has(string text) => text.Contains(term, StringComparison.CurrentCultureIgnoreCase);
                 var folders = (await mine.SubjectsAsync(ctx.RequestAborted)).Where(folder => Has(folder.Name)).Take(30).Select(Folder).ToList();
                 var notebooks = (await mine.NotebooksAsync(ctx.RequestAborted)).Where(notebook => Has(notebook.Title)).Take(30).Select(Notebook).ToList();
-                return Results.Ok(new SearchResult(folders, notebooks));
+                // the handwriting the iPad read (PLAN-1.0 G1): her own pages and those of notebooks shared with her
+                var pages = await handwriting.SearchAsync(ctx.Person().UserId, term, ctx.RequestAborted);
+                return Results.Ok(new SearchResult(folders, notebooks, pages));
             });
         }
 
