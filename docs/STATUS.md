@@ -68,6 +68,8 @@ unsignierte `.ipa`, Docker-Image und `compose.yaml`.
 
 **Phase B des [Plans bis 1.0](PLAN-1.0.md), Schreiben (28.11.2026, Branch `build/b-schreiben`):** Leiste mit bis zu fünf Lieblingsstiften, gerader Textmarker hinter der Schrift, Formen werden sauber (Stift am Ende halten), eigenes Lasso (Größe, Farbe, Kopieren, Löschen), Zoom-Fenster zum Schreiben, Tabs für offene Hefte, App öffnet auf der zuletzt beschriebenen Seite. **Nur übersetzt und im Kern getestet, nie am iPad.**
 
+**Phase C des [Plans bis 1.0](PLAN-1.0.md), Seiten und Ordnung (29.11.2026, Branch `build/c-seiten`):** Seitengrößen und Querformat, Papier je Seite, eigene Vorlagen aus PDF oder Bild, Inhalt mit benannten Lesezeichen, Verweise auf Seiten und Links in PDFs, mehrere Seiten auf einmal, Baum mit Heften in der Seitenleiste, Doppelseite. **Nur übersetzt und im Kern getestet, nie am iPad.**
+
 ## Nicht geprüft
 
 - **Die App auf einem echten iPad.** Offen sind: wie sich das Schreiben anfühlt, ob PencilKit-Striche sauber wiedererkannt und synchronisiert
