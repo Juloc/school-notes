@@ -9,6 +9,14 @@ struct LassoSelection: Equatable {
     var box: SelectionBox
 }
 
+/// What the last "Löschen" took away, for a few seconds, so it can come back.
+struct DeletedSelection {
+    let id = UUID()
+    var strokes: [Stroke]
+    var objects: [PageObject]
+    var box: SelectionBox
+}
+
 /// The selection tool of our own (PLAN-1.0 B4). The selection of PencilKit is not open to apps, so this is a layer over the page: a loop drawn with a finger or the Pencil
 /// selects strokes and objects; then they can be moved (drag inside), made larger or smaller (drag the corner), coloured, copied, straightened or deleted. A stroke is only
 /// ever added or deleted in the sync, so an edited stroke is a new stroke and the old one is deleted; the page is rewritten once per edit, not at every step of a drag.
@@ -29,6 +37,15 @@ struct LassoLayer: View {
     @GestureState private var looping = false
     @GestureState private var moving = false
     @GestureState private var scaling = false
+    /// The objects as the lasso last changed them. The page reads its objects again only after they are saved, so a second quick edit starts from these.
+    @State private var edited: [UUID: PageObject] = [:]
+    /// The saves of objects run one after the other, so a later edit never lands before an earlier one.
+    @State private var saving: Task<Void, Never>?
+    @State private var deleted: DeletedSelection?
+    /// The part of the page that is on the screen, and the size of the bars, so a bar stands next to the selection where she can see it.
+    @State private var visible: CGRect?
+    @State private var barSize = CGSize(width: 440, height: 48)
+    @State private var undoSize = CGSize(width: 220, height: 48)
 
     private static let colors = ["#1d1d1f", "#1d2a8f", "#c0262d", "#2e7d32", "#ef6c00", "#6a1b9a"]
 
@@ -47,9 +64,22 @@ struct LassoLayer: View {
                 .stroke(Brand.accent, style: StrokeStyle(lineWidth: 2, lineCap: .round, dash: [6, 4]))
                 .allowsHitTesting(false)
             }
-            if let selection { selectionView(selection) }
+            if let selection {
+                selectionView(selection)
+                actions(selection)
+                    .onGeometryChange(for: CGSize.self) { $0.size } action: { barSize = $0 }
+                    .position(barPosition(for: selection.box, size: barSize))
+            } else if let deleted {
+                undoBar(deleted)
+                    .onGeometryChange(for: CGSize.self) { $0.size } action: { undoSize = $0 }
+                    .position(barPosition(for: deleted.box, size: undoSize))
+            }
         }
-        .overlay(alignment: .top) { if let selection { actions(selection) } }
+        .onGeometryChange(for: CGRect?.self) { $0.bounds(of: .scrollView) } action: { visible = $0 }
+        .onChange(of: objects) { _, fresh in
+            // what the page has read back is the newest now
+            edited = edited.filter { id, mine in fresh.first { $0.id == id } != mine }
+        }
         .onChange(of: looping || moving || scaling) { _, active in if !active { gestureReset() } }
         // turning the selection off, leaving the notebook: lifted strokes go back onto the page
         .onDisappear { putBack() }
@@ -58,7 +88,7 @@ struct LassoLayer: View {
     /// Runs after a gesture is over, whether it ended or was cancelled. After an end, `onEnded` has already written the edit; after a cancel the strokes are still
     /// lifted and go back as they were. Deferred, so it comes after `onEnded` whichever of the two SwiftUI calls first.
     private func gestureReset() {
-        Task { @MainActor in
+        Task {
             guard !looping, !moving, !scaling else { return }
             path = []
             putBack()
@@ -94,12 +124,15 @@ struct LassoLayer: View {
     private func select(_ polygon: [Vec]) {
         let all = handle.strokes()
         let strokeIDs = Lasso.strokes(in: polygon, from: all)
-        let chosenObjects = objects.filter { $0.type != .audio }
+        // the objects where the lasso last put them, also copies the page has not read back yet
+        let current = objects.map { edited[$0.id] ?? $0 } + edited.values.filter { mine in !objects.contains { $0.id == mine.id } }
+        let chosenObjects = current.filter { $0.type != .audio }
         let objectIDs = Lasso.objects(in: polygon, from: chosenObjects)
         guard !strokeIDs.isEmpty || !objectIDs.isEmpty else { return }
         let strokes = all.filter { strokeIDs.contains($0.id) }
         let held = chosenObjects.filter { objectIDs.contains($0.id) }
         guard let box = SelectionBox.around(strokes: strokes, objects: held) else { return }
+        deleted = nil
         selection = LassoSelection(strokeIDs: strokeIDs, objectIDs: objectIDs, box: box)
     }
 
@@ -174,7 +207,22 @@ struct LassoLayer: View {
 
     // MARK: Edits
 
-    private func selectedObjects(_ selection: LassoSelection) -> [PageObject] { objects.filter { selection.objectIDs.contains($0.id) } }
+    private func selectedObjects(_ selection: LassoSelection) -> [PageObject] {
+        selection.objectIDs.compactMap { id in edited[id] ?? objects.first { $0.id == id } }
+    }
+
+    /// Saves and deletes objects after the saves before it.
+    private func persist(saving changed: [PageObject] = [], deleting gone: [PageObject] = []) {
+        let previous = saving
+        let model = model
+        saving = Task {
+            await previous?.value
+            for object in gone { await model.delete(object) }
+            for object in changed { await model.save(object) }
+        }
+    }
+
+    private func remember(_ changed: [PageObject]) { for object in changed { edited[object.id] = object } }
 
     /// Writes one edit: the selected strokes become new strokes (the old ones are deleted), the objects change in place; the box follows.
     private func commit(_ edit: SelectionEdit) {
@@ -196,17 +244,46 @@ struct LassoLayer: View {
             return copy
         }
         let newIDs = handle.finish(removing: Set(old.map(\.id)), adding: edited)
-        let held = selectedObjects(current)
-        Task { for object in held { await model.save(object.applying(edit)) } }
+        let held = selectedObjects(current).map { $0.applying(edit) }
+        remember(held)
+        persist(saving: held)
         selection = LassoSelection(strokeIDs: newIDs, objectIDs: current.objectIDs, box: current.box.moved(by: edit))
     }
 
+    /// Deletes at once, and offers "Rückgängig" for a few seconds.
     private func delete(_ current: LassoSelection) {
         putBack()
-        handle.finish(removing: Set(current.strokeIDs), adding: [])
+        let strokes = handle.strokes(ids: Set(current.strokeIDs))
         let held = selectedObjects(current)
-        Task { for object in held { await model.delete(object) } }
+        handle.finish(removing: Set(current.strokeIDs), adding: [])
+        for object in held { edited[object.id] = nil }
+        persist(deleting: held)
         selection = nil
+        let gone = DeletedSelection(strokes: strokes, objects: held, box: current.box)
+        deleted = gone
+        Task {
+            try? await Task.sleep(for: .seconds(6))
+            if deleted?.id == gone.id { deleted = nil }
+        }
+    }
+
+    /// Brings back what was deleted, as new strokes and objects in the same place (in the sync a stroke is only added or deleted), selected again.
+    private func undoDelete(_ gone: DeletedSelection) {
+        deleted = nil
+        let strokes = gone.strokes.map { stroke -> Stroke in
+            var copy = stroke
+            copy.id = UUID()
+            return copy
+        }
+        let newIDs = handle.finish(removing: [], adding: strokes)
+        let back = gone.objects.map { object -> PageObject in
+            var copy = object
+            copy.id = UUID()
+            return copy
+        }
+        remember(back)
+        persist(saving: back)
+        selection = LassoSelection(strokeIDs: newIDs, objectIDs: back.map(\.id), box: gone.box)
     }
 
     /// A copy a little to the side, which is then the selection.
@@ -228,7 +305,8 @@ struct LassoLayer: View {
             newObjects.append(duplicate)
         }
         let saved = newObjects
-        Task { for object in saved { await model.save(object) } }
+        remember(saved)
+        persist(saving: saved)
         selection = LassoSelection(strokeIDs: newIDs, objectIDs: newObjects.map(\.id), box: current.box.moved(by: shift))
     }
 
@@ -271,6 +349,33 @@ struct LassoLayer: View {
         .padding(.vertical, 10)
         .background(.regularMaterial, in: Capsule())
         .shadow(radius: 3, y: 1)
-        .padding(.top, 10)
+    }
+
+    private func undoBar(_ gone: DeletedSelection) -> some View {
+        HStack(spacing: 14) {
+            Text("Gelöscht").foregroundStyle(.secondary)
+            Button("Rückgängig", systemImage: "arrow.uturn.backward") { undoDelete(gone) }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .background(.regularMaterial, in: Capsule())
+        .shadow(radius: 3, y: 1)
+    }
+
+    /// Where a bar stands (its middle, in page points on the screen): under the selection, or over it when there is no room below, kept on the page and inside the
+    /// part of it that is on the screen.
+    private func barPosition(for box: SelectionBox, size: CGSize) -> CGPoint {
+        let page = CGRect(x: 0, y: 0, width: displayWidth, height: logicalSize.height * scale)
+        let area = visible.map { $0.intersection(page) }.flatMap { $0.isNull || $0.height < size.height + 24 ? nil : $0 } ?? page
+        let margin: CGFloat = 12
+        let top = CGFloat(box.minY) * scale
+        let bottom = CGFloat(box.minY + box.height) * scale
+        let below = bottom + margin + size.height / 2
+        let above = top - margin - size.height / 2
+        var y = below + size.height / 2 <= area.maxY - margin ? below : above
+        y = min(max(y, area.minY + margin + size.height / 2), area.maxY - margin - size.height / 2)
+        let half = min(size.width / 2, page.width / 2)
+        let x = min(max(CGFloat(box.minX + box.width / 2) * scale, page.minX + half + 8), max(page.minX + half + 8, page.maxX - half - 8))
+        return CGPoint(x: x, y: y)
     }
 }
