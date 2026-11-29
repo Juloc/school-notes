@@ -209,9 +209,12 @@ function settingsCard(s) {
 
   const save = h('button', { class: 'btn primary', type: 'button', text: t('adm.bs.save') });
   save.addEventListener('click', () => withCode(t('adm.bs.saveTitle'), async (code) => {
-    const body = { code, nasPath: value(nas).trim(), driveClientId: value(clientId).trim() || null };
+    // Only what was changed goes back: a value shown from the environment stays there when another field is saved.
+    const body = { code };
+    if (value(nas).trim() !== (s.nas.path || '')) body.nasPath = value(nas).trim();
     if (value(phrase)) body.passphrase = value(phrase);
     if (value(clientSecret)) body.driveClientSecret = value(clientSecret);
+    if (value(clientId).trim() && (value(clientId).trim() !== (s.drive.clientId || '') || body.driveClientSecret)) body.driveClientId = value(clientId).trim();
     await api('PUT', `${A}/backups/settings`, body);
     toast(t('adm.bs.saved'), { kind: 'ok' });
     location.reload();
@@ -229,6 +232,7 @@ function settingsCard(s) {
   });
 
   return h('section', { class: 'card stack s' }, h('h2', { class: 'card-title', text: t('adm.bs.title') }), h('p', { class: 'muted', text: t('adm.bs.intro') }),
+    s.held ? notice(heldText(s.held), 'danger') : null,
     nas, source(s.nas.source),
     phrase, source(s.passphrase.source), h('p', { class: 'field-hint', text: t('adm.bs.keepPassphrase') }),
     h('h3', { class: 'section-title', text: 'Google Drive' }),
@@ -238,6 +242,9 @@ function settingsCard(s) {
     clientId, clientSecret,
     h('div', { class: 'cluster' }, save, connect, disconnect));
 }
+
+// Why no copy went out: the two codes of the server in words, any other error as it came.
+const heldText = (code) => ({ 'backup.held_no_passphrase': t('adm.bs.heldNone'), 'backup.held_passphrase_unreadable': t('adm.bs.heldUnreadable') })[code] || code;
 
 export async function backupsPage({ outcome } = {}) {
   if (outcome) toast(t(outcome === 'connected' ? 'adm.bs.driveOk' : 'adm.bs.driveFailed'), { kind: outcome === 'connected' ? 'ok' : 'danger' });
@@ -253,10 +260,10 @@ export async function backupsPage({ outcome } = {}) {
     h('section', { class: 'card stack s' }, h('h2', { class: 'card-title', text: t('adm.keyTitle') }), keyNote),
     h('section', { class: 'card stack s' }, h('h2', { class: 'card-title', text: t('adm.otherPlaces') }),
       b.destinations.length
-        ? [h('p', { class: 'muted', text: t(b.encrypts ? 'adm.copiesEncrypted' : 'adm.copiesPlain') }), h('div', { class: 'list' }, b.destinations.map((d) => {
+        ? [s.held ? notice(heldText(s.held), 'danger') : h('p', { class: 'muted', text: t('adm.copiesEncrypted') }), h('div', { class: 'list' }, b.destinations.map((d) => {
           const last = s.results.find((r) => r.destination === d) || b.results.find((r) => r.destination === d);
           const when = last && last.at ? ` · ${fmtDate(last.at)}` : '';
-          return row(d, last ? (last.ok ? t('adm.lastOk') + when : `${last.error}${when}`) : t('adm.noCopyYet'), badge(last ? (last.ok ? t('adm.ok') : t('adm.failedShort')) : '–', last ? (last.ok ? 'ok' : 'danger') : ''));
+          return row(d, last ? (last.ok ? t('adm.lastOk') + when : `${heldText(last.error)}${when}`) : t('adm.noCopyYet'), badge(last ? (last.ok ? t('adm.ok') : t('adm.failedShort')) : '–', last ? (last.ok ? 'ok' : 'danger') : ''));
         }))]
         : h('p', { class: 'muted', text: t('adm.noPlaces') })),
     h('section', { class: 'card stack s' }, h('h2', { class: 'card-title', text: t('adm.existing') }),

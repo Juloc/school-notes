@@ -203,6 +203,14 @@ namespace JuNotes.Backend.Backup
 
         public bool Encrypts => !string.IsNullOrEmpty(passphrase);
 
+        // Why no copy goes out at all (an error code), or null. Copies to the NAS or to Google Drive are never made without a passphrase (owner's rule of 29.11.2026):
+        // a held mirror sends nothing, logs a warning and reports every destination as failed with this code, so the page shows it. The backup here is not touched.
+        public string? Held { get; init; }
+
+        public const string NoPassphrase = "backup.held_no_passphrase";
+
+        public const string PassphraseUnreadable = "backup.held_passphrase_unreadable";
+
         public IReadOnlyList<Result> Last { get; private set; } = [];
 
         // Told after every run, so the results can be kept beyond this instance (the settings page shows the last result of each destination).
@@ -219,6 +227,13 @@ namespace JuNotes.Backend.Backup
             var results = new List<Result>();
             foreach (var destination in destinations)
             {
+                if (Held is { } held)
+                {
+                    LogHeld(logger, destination.Name, held);
+                    results.Add(new Result(destination.Name, false, held, DateTimeOffset.UtcNow));
+                    continue;
+                }
+
                 try
                 {
                     foreach (var file in files)
@@ -306,6 +321,9 @@ namespace JuNotes.Backend.Backup
 
         [LoggerMessage(Level = LogLevel.Warning, Message = "The results of copying the backup could not be kept")]
         private static partial void LogNotKept(ILogger logger, Exception exception);
+
+        [LoggerMessage(Level = LogLevel.Warning, Message = "No copy of the backup went to {Destination}: {Reason}. Copies leave the server only encrypted; set the passphrase on the page of the backups (the backup here is complete)")]
+        private static partial void LogHeld(ILogger logger, string destination, string reason);
 
         [LoggerMessage(Level = LogLevel.Warning, Message = "Copying the backup to {Destination} failed")]
         private static partial void LogFailed(ILogger logger, string destination, Exception exception);

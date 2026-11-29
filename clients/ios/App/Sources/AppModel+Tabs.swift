@@ -17,13 +17,15 @@ extension AppModel {
 
     func openTab(_ id: UUID) async { await open(notebookID: id, pageID: nil) }
 
-    /// Closes a tab. The notebook that is open passes to the neighbouring tab; with none left the notebook closes and the library shows.
+    /// Closes a tab. The notebook that is open passes to the neighbouring tab; with none left, or when the neighbour is locked and stays locked, the notebook closes
+    /// and the library shows (she is never left in a notebook whose tab is gone).
     func closeTab(_ id: UUID) async {
         let wasOpen = tabs.active == id && writing
         tabs.close(id)
         UserDefaults.standard.set(tabs.encoded(), forKey: Self.tabsKey)
         guard wasOpen else { return }
-        if let next = tabs.active { await open(notebookID: next, pageID: nil) } else { leaveRevision += 1 }
+        if let next = tabs.active, await open(notebookID: next, pageID: nil) { return }
+        leaveRevision += 1
     }
 
     /// At the start: tabs of notebooks that are gone drop out, the titles are read, and the app goes back to the notebook she was in (not a locked one: that asks first).

@@ -27,8 +27,16 @@ namespace JuNotes.Backend.Tests
 
             public List<string> Calls { get; } = [];
 
+            // Google not answering in time: what HttpClient throws when its own timeout runs out.
+            public bool TimesOut { get; set; }
+
             protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
             {
+                if (TimesOut)
+                {
+                    throw new TaskCanceledException("The request was canceled due to the configured HttpClient.Timeout.", new TimeoutException());
+                }
+
                 var url = request.RequestUri!.ToString();
                 var form = request.Content is null ? "" : await request.Content.ReadAsStringAsync(cancellationToken);
                 Calls.Add(request.Method + " " + url);
@@ -220,6 +228,71 @@ namespace JuNotes.Backend.Tests
         }
 
         [RequiresDatabaseFact]
+        public async Task Without_a_readable_passphrase_no_copy_leaves_the_server_and_the_page_and_the_security_log_say_so()
+        {
+            await using var scene = await StartAsync();
+            var nas = Directory.CreateDirectory(Path.Combine(_folder, "nas")).FullName;
+
+            // No passphrase at all: the backup here is made, nothing goes to the NAS.
+            Assert.Equal(HttpStatusCode.NoContent, (await scene.SaveAsync($$"""{"code":"{{scene.Factor.Next(scene.Ada)}}","nasPath":"{{nas}}"}""")).StatusCode);
+            Assert.Equal(BackupMirror.NoPassphrase, (await ReadAsync(await scene.AdaClient.SendAsync(Admin(HttpMethod.Get, "/backups/settings")))).GetProperty("held").GetString());
+            Assert.Equal(HttpStatusCode.OK, (await scene.AdaClient.SendAsync(Admin(HttpMethod.Post, "/backups/run"))).StatusCode);
+            Assert.Empty(Directory.GetFiles(nas));
+            Assert.Contains(Directory.GetFiles(scene.Host.BackupDirectory), file => file.EndsWith(".dump", StringComparison.Ordinal));
+            var result = Assert.Single((await ReadAsync(await scene.AdaClient.SendAsync(Admin(HttpMethod.Get, "/backups/settings")))).GetProperty("results").EnumerateArray());
+            Assert.False(result.GetProperty("ok").GetBoolean());
+            Assert.Equal(BackupMirror.NoPassphrase, result.GetProperty("error").GetString());
+            Assert.Equal(1, await CountAsync(scene, "select count(*) from account_audit where event = 'backup.copies_held'"));
+
+            // A passphrase that is stored but cannot be read any more (as after the key of the server was replaced): still nothing leaves, never unencrypted.
+            Assert.Equal(HttpStatusCode.NoContent, (await scene.SaveAsync($$"""{"code":"{{scene.Factor.Next(scene.Ada)}}","passphrase":"{{Passphrase}}"}""")).StatusCode);
+            await using (var broken = scene.Database.Data.CreateCommand("update instance_settings set value = to_jsonb($1::text) where key = 'notes.backup.passphrase'"))
+            {
+                broken.Parameters.AddWithValue(Convert.ToBase64String(RandomNumberGenerator.GetBytes(48)));
+                Assert.Equal(1, await broken.ExecuteNonQueryAsync());
+            }
+
+            var view = await ReadAsync(await scene.AdaClient.SendAsync(Admin(HttpMethod.Get, "/backups/settings")));
+            Assert.Equal(BackupMirror.PassphraseUnreadable, view.GetProperty("held").GetString());
+            Assert.False(view.GetProperty("passphrase").GetProperty("set").GetBoolean());
+            Assert.Equal(HttpStatusCode.OK, (await scene.AdaClient.SendAsync(Admin(HttpMethod.Post, "/backups/run"))).StatusCode);
+            Assert.Empty(Directory.GetFiles(nas));
+            Assert.Equal(2, await CountAsync(scene, "select count(*) from account_audit where event = 'backup.copies_held'"));
+        }
+
+        [RequiresDatabaseFact]
+        public async Task Saving_one_field_leaves_the_NAS_and_Drive_of_the_environment_where_they_are()
+        {
+            var notMounted = Path.Combine(_folder, "nicht-eingehaengt");
+            await using var scene = await StartAsync(new()
+            {
+                ["Backup:CopyTo"] = notMounted,
+                ["Backup:Drive:ClientId"] = "env-client",
+                ["Backup:Drive:ClientSecret"] = "env-secret",
+                ["Backup:Drive:RefreshToken"] = "env-refresh",
+                ["Backup:Drive:FolderId"] = "env-folder",
+            });
+            var before = await ReadAsync(await scene.AdaClient.SendAsync(Admin(HttpMethod.Get, "/backups/settings")));
+            Assert.Equal("environment", before.GetProperty("nas").GetProperty("source").GetString());
+            Assert.Equal("environment", before.GetProperty("drive").GetProperty("source").GetString());
+
+            // What the page shows from the environment comes back with the passphrase (as an older page sent it): only the passphrase changes.
+            var saved = await scene.SaveAsync($$"""{"code":"{{scene.Factor.Next(scene.Ada)}}","nasPath":"{{notMounted}}","passphrase":"{{Passphrase}}","driveClientId":"env-client"}""");
+            Assert.Equal(HttpStatusCode.NoContent, saved.StatusCode);
+
+            var after = await ReadAsync(await scene.AdaClient.SendAsync(Admin(HttpMethod.Get, "/backups/settings")));
+            Assert.Equal("environment", after.GetProperty("nas").GetProperty("source").GetString());
+            Assert.Equal(notMounted, after.GetProperty("nas").GetProperty("path").GetString());
+            Assert.Equal("environment", after.GetProperty("drive").GetProperty("source").GetString());
+            Assert.True(after.GetProperty("drive").GetProperty("connected").GetBoolean());
+            Assert.Equal("settings", after.GetProperty("passphrase").GetProperty("source").GetString());
+            var text = await scene.SettingsTextAsync();
+            Assert.DoesNotContain(JuNotes.Frontend.Admin.BackupSettings.NasKey, text, StringComparison.Ordinal);
+            Assert.DoesNotContain(JuNotes.Frontend.Admin.BackupSettings.ClientIdKey, text, StringComparison.Ordinal);
+            Assert.Equal(1, await CountAsync(scene, "select count(*) from account_audit where event = 'backup.settings_changed' and detail = 'passphrase'"));
+        }
+
+        [RequiresDatabaseFact]
         public async Task Connecting_Google_Drive_takes_the_way_back_only_once_in_the_same_browser_and_keeps_only_an_encrypted_token()
         {
             await using var scene = await StartAsync();
@@ -256,6 +329,34 @@ namespace JuNotes.Backend.Tests
             Assert.Equal(HttpStatusCode.NoContent, (await scene.AdaClient.SendAsync(Admin(HttpMethod.Delete, "/backups/drive"))).StatusCode);
             Assert.Contains(scene.Google.Calls, call => call.Contains("/revoke", StringComparison.Ordinal));
             Assert.False((await ReadAsync(await scene.AdaClient.SendAsync(Admin(HttpMethod.Get, "/backups/settings")))).GetProperty("drive").GetProperty("connected").GetBoolean());
+        }
+
+        [RequiresDatabaseFact]
+        public async Task When_Google_does_not_answer_in_time_the_browser_sees_the_failed_page_and_the_security_log_has_the_entry()
+        {
+            await using var scene = await StartAsync();
+            Assert.Equal(HttpStatusCode.NoContent, (await scene.SaveAsync($$"""{"code":"{{scene.Factor.Next(scene.Ada)}}","driveClientId":"client-id","driveClientSecret":"client-secret-of-the-test"}""")).StatusCode);
+
+            async Task<string> StartAndComeBackAsync()
+            {
+                var started = await scene.AdaClient.SendAsync(Admin(HttpMethod.Post, "/backups/drive/connect", $$"""{"code":"{{scene.Factor.Next(scene.Ada)}}"}"""));
+                var query = HttpUtility.ParseQueryString(new Uri((await ReadAsync(started)).GetProperty("url").GetString()!).Query);
+                scene.Google.Challenge = query["code_challenge"];
+                return await CallbackAsync(scene, query["state"]!, cookie: $"notes_drive_flow={query["state"]}");
+            }
+
+            scene.Google.TimesOut = true;
+            Assert.Contains("drive/failed", await StartAndComeBackAsync());
+            Assert.Equal(1, await CountAsync(scene, "select count(*) from account_audit where event = 'backup.drive_connect_failed'"));
+
+            scene.Google.TimesOut = false;
+            Assert.Contains("drive/connected", await StartAndComeBackAsync());
+
+            // Disconnecting while Google does not answer: the access is forgotten here all the same, and the log says so.
+            scene.Google.TimesOut = true;
+            Assert.Equal(HttpStatusCode.NoContent, (await scene.AdaClient.SendAsync(Admin(HttpMethod.Delete, "/backups/drive"))).StatusCode);
+            Assert.False((await ReadAsync(await scene.AdaClient.SendAsync(Admin(HttpMethod.Get, "/backups/settings")))).GetProperty("drive").GetProperty("connected").GetBoolean());
+            Assert.Equal(1, await CountAsync(scene, "select count(*) from account_audit where event = 'backup.drive_disconnected'"));
         }
 
         // A restore from the copy the settings page set up: the encrypted copy is decrypted with the passphrase typed on the page and read back with pg_restore into an
