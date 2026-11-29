@@ -53,7 +53,8 @@ struct LearnMenu: View {
 
     var body: some View {
         Menu {
-            ForEach([LearnKind.quiz, .test, .cards, .check, .copy]) { kind in
+            // with the AI switched off only the copy mode is left, which asks nobody
+            ForEach(model.aiEnabled ? [LearnKind.quiz, .test, .cards, .check, .copy] : [.copy]) { kind in
                 Button(kind.title, systemImage: kind.symbol) { start(kind) }
             }
         } label: {

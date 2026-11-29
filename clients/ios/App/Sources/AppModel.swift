@@ -76,6 +76,8 @@ final class AppModel {
     var settings: ServerSettings
     /// The pens in the bar under the title of a notebook (PLAN-1.0 B1).
     var favoritePens = AppModel.loadPens()
+    /// The switch for all AI functions (PLAN-1.0 D3): off hides every button that would ask the AI. The server holds the truth; this is its last answer.
+    var aiEnabled = UserDefaults.standard.object(forKey: "aiEnabled") as? Bool ?? true
     /// The templates of her own, a PDF or a picture as paper (PLAN-1.0 C3).
     var paperTemplates = AppModel.loadTemplates()
 
@@ -314,6 +316,7 @@ final class AppModel {
         if case .synced = result {
             if let info = try? await transport.info() { snapshot.lastBackupAt = info.lastBackupAt }
             await refreshSchool(using: transport)
+            await refreshAISwitch(using: transport)
             await syncAssets(using: transport)
             await reload()
         }
