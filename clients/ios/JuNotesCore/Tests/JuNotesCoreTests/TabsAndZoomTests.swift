@@ -281,6 +281,13 @@ struct HandwrittenCardTests {
         #expect(try Flashcard.decode(bare).front.isEmpty)
     }
 
+    @Test func aCardNeedsThePicturesOfItsSides() {
+        let front = UUID(), back = UUID()
+        #expect(Flashcard(subjectID: UUID(), front: "a", back: "b").assetIDs.isEmpty)
+        #expect(Flashcard(subjectID: UUID(), front: "", back: "", frontImageID: front, backImageID: back).assetIDs == [front, back])
+        #expect(Flashcard(subjectID: UUID(), front: "a", back: "", backImageID: back).assetIDs == [back])
+    }
+
     @Test func aCoverStripIsAnObjectWithADefaultSize() {
         let strip = PageObject(pageID: UUID(), type: .cover, x: 0, y: 0)
         #expect(strip.width == 240 && strip.height == 44)
