@@ -84,7 +84,8 @@ final class AppModel {
     /// The pens in the bar under the title of a notebook (PLAN-1.0 B1).
     var favoritePens = AppModel.loadPens()
     /// The switch for all AI functions (PLAN-1.0 D3): off hides every button that would ask the AI. The server holds the truth; this is its last answer.
-    var aiEnabled = UserDefaults.standard.object(forKey: "aiEnabled") as? Bool ?? true
+    /// Kept per person (review D5), so a cache of one account never stands for another.
+    var aiEnabled = UserDefaults.standard.object(forKey: AppModel.aiEnabledKey()) as? Bool ?? true
     /// The templates of her own, a PDF or a picture as paper (PLAN-1.0 C3).
     var paperTemplates = AppModel.loadTemplates()
 
@@ -224,7 +225,10 @@ final class AppModel {
             return
         }
         for grade in grades where grade.subjectID == folder.id { await write { try await self.store.write(grade.deletion()) } }
-        for card in cards where card.subjectID == folder.id { await write { try await self.store.write(card.deletion()) } }
+        for card in cards where card.subjectID == folder.id {
+            await write { try await self.store.write(card.deletion()) }
+            for id in card.assetIDs { await forgetPicture(id) }
+        }
         await write { try await self.store.write(folder.deletion()) }
         if selectedFolder?.id == folder.id { sidebar = folder.folderID.map { .folder($0) } ?? .root }
         await reload()
