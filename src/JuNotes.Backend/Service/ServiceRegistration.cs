@@ -47,7 +47,10 @@ namespace JuNotes.Backend.Service
                     destinations.Add(new GoogleDriveDestination(new HttpClient { Timeout = TimeSpan.FromMinutes(30) }, backup.Drive));
                 }
 
-                return new BackupMirror(destinations, backup.Passphrase, backup.Keep, provider.GetRequiredService<ILogger<BackupMirror>>());
+                return new BackupMirror(destinations, backup.Passphrase, backup.Keep, provider.GetRequiredService<ILogger<BackupMirror>>())
+                {
+                    Held = string.IsNullOrEmpty(backup.Passphrase) ? BackupMirror.NoPassphrase : null,
+                };
             });
             // With a settings page (IBackupMirrorSource, PLAN-1.0 A7) the copies follow it; without one, the environment as before.
             services.AddSingleton(provider => new BackupService(connectionString, backup, provider.GetRequiredService<TimeProvider>(), provider.GetRequiredService<ILogger<BackupService>>(), provider.GetRequiredService<BackupMirror>(), provider.GetService<IBackupMirrorSource>()));

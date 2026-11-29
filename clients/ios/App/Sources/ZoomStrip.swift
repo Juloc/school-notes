@@ -14,6 +14,10 @@ struct ZoomStrip: View {
     @Environment(AppModel.self) private var model
     /// Counts up when the strip has to be drawn again (a stroke came in, the frame moved).
     @State private var revision = 0
+    /// Strokes written in the strip that could not go onto the page yet, because its drawing was not ready. They stay in the strip and go onto the page as soon as it
+    /// is; never dropped (rule 6).
+    @State private var pending: [Stroke] = []
+    @State private var pendingPageID: UUID?
 
     var body: some View {
         GeometryReader { geometry in
@@ -21,12 +25,13 @@ struct ZoomStrip: View {
             let mapping = ZoomMapping(frame: frame, magnification: Self.magnification)
             ZStack(alignment: .topTrailing) {
                 ZoomCanvas(
-                    strokes: (model.canvasHandles[pageID]?.strokes() ?? []).filter(mapping.shows).map(mapping.toStrip),
+                    strokes: shownStrokes().filter(mapping.shows).map(mapping.toStrip),
                     revision: revision,
                     frameKey: "\(frame.x),\(frame.y)",
-                    tool: ToolPicker.shared.tool,
+                    // the pen of the bar, read from the model so the strip changes with it
+                    pen: model.favoritePens.current,
                     magnification: Self.magnification,
-                    onWritten: { written in write(written, mapping: mapping, stripWidth: geometry.size.width) }
+                    onWritten: { written in write(written, mapping: mapping) }
                 )
                 HStack(spacing: 10) {
                     Button { step(by: -0.8, stripWidth: geometry.size.width) } label: { Image(systemName: "chevron.left") }.accessibilityLabel("Zurück")
@@ -39,11 +44,23 @@ struct ZoomStrip: View {
                 .padding(8)
             }
             .background(Color.white)
+            .onAppear { startIfNeeded(stripWidth: geometry.size.width) }
+            .onChange(of: pageID) {
+                flushPending()
+                model.zoomFrame = nil
+                startIfNeeded(stripWidth: geometry.size.width)
+            }
+            .onChange(of: geometry.size.width) { _, width in fitFrame(stripWidth: width) }
         }
         .frame(height: Self.height)
         .overlay(alignment: .top) { Divider() }
-        .onAppear { startIfNeeded() }
-        .onChange(of: pageID) { model.zoomFrame = nil; startIfNeeded() }
+        .task(id: pending.count) { await applyPendingWhenReady() }
+        .onDisappear { flushPending() }
+    }
+
+    /// The strokes of the page, and what is still waiting to go onto it.
+    private func shownStrokes() -> [Stroke] {
+        (model.canvasHandles[pageID]?.strokes() ?? []) + (pendingPageID == pageID ? pending : [])
     }
 
     private func size(stripWidth: CGFloat) -> (width: Double, height: Double) {
@@ -56,12 +73,28 @@ struct ZoomStrip: View {
         return ZoomWindow(x: 0, y: 80, width: size.width, height: size.height)
     }
 
-    /// The frame starts at the beginning of the last line she wrote, or at the top of the page.
-    private func startIfNeeded() {
+    /// The frame starts at the beginning of the last line she wrote, or at the top of the page, with the size the strip shows, so the frame on the page is right
+    /// from the start.
+    private func startIfNeeded(stripWidth: CGFloat) {
         model.zoomPageID = pageID
-        guard model.zoomFrame == nil else { return }
-        let lowest = (model.canvasHandles[pageID]?.strokes() ?? []).flatMap(\.points).map(\.y).max() ?? 110
-        model.zoomFrame = ZoomWindow(x: 0, y: max(0, lowest - 40), width: 100, height: 40)
+        guard model.zoomFrame == nil else {
+            fitFrame(stripWidth: stripWidth)
+            return
+        }
+        let size = size(stripWidth: stripWidth)
+        let lowest = shownStrokes().flatMap(\.points).map(\.y).max() ?? 110
+        let y = min(max(0, lowest - size.height * 0.6), max(0, Double(pageSize.height) - size.height))
+        model.zoomFrame = ZoomWindow(x: 0, y: y, width: size.width, height: size.height)
+        revision += 1
+    }
+
+    /// The strip changed its width (the iPad turned): the frame keeps its place and takes the new size.
+    private func fitFrame(stripWidth: CGFloat) {
+        guard let frame = model.zoomFrame else { return }
+        let size = size(stripWidth: stripWidth)
+        guard abs(frame.width - size.width) > 0.5 || abs(frame.height - size.height) > 0.5 else { return }
+        model.zoomFrame = ZoomWindow(x: min(frame.x, max(0, Double(pageSize.width) - size.width)), y: min(frame.y, max(0, Double(pageSize.height) - size.height)),
+                                     width: size.width, height: size.height)
         revision += 1
     }
 
@@ -74,18 +107,52 @@ struct ZoomStrip: View {
     }
 
     /// Strokes written in the strip go onto the page, and the frame follows the pen.
-    private func write(_ written: [Stroke], mapping: ZoomMapping, stripWidth: CGFloat) {
-        guard let handle = model.canvasHandles[pageID] else { return }
+    private func write(_ written: [Stroke], mapping: ZoomMapping) {
         let onPage = written.map { stroke -> Stroke in
             var copy = mapping.toPage(stroke)
             copy.id = UUID()
             return copy
         }
-        handle.finish(removing: [], adding: onPage)
+        if let handle = model.canvasHandles[pageID], handle.isReady {
+            handle.finish(removing: [], adding: onPage)
+        } else {
+            if pendingPageID != pageID { flushPending() }
+            pendingPageID = pageID
+            pending += onPage
+        }
         if let pen = onPage.last?.points.last {
             model.zoomFrame = mapping.frame.following(penX: pen.x, penY: pen.y, pageWidth: Double(pageSize.width), pageHeight: Double(pageSize.height))
         }
         revision += 1
+    }
+
+    /// Waits for the page's drawing and then puts the waiting strokes on it.
+    private func applyPendingWhenReady() async {
+        while !pending.isEmpty, !Task.isCancelled {
+            if let page = pendingPageID, let handle = model.canvasHandles[page], handle.isReady {
+                handle.finish(removing: [], adding: pending)
+                pending = []
+                pendingPageID = nil
+                revision += 1
+                return
+            }
+            try? await Task.sleep(for: .milliseconds(300))
+        }
+    }
+
+    /// The strip goes away or moves to another page while strokes still wait: onto the page if it is there, else straight into the database (the page reads them
+    /// when it opens).
+    private func flushPending() {
+        guard !pending.isEmpty, let page = pendingPageID else { return }
+        let strokes = pending
+        pending = []
+        pendingPageID = nil
+        if let handle = model.canvasHandles[page], handle.isReady {
+            handle.finish(removing: [], adding: strokes)
+            return
+        }
+        let store = model.store
+        Task { await model.write { for stroke in strokes { try await store.put(stroke, on: page) } } }
     }
 }
 
@@ -95,7 +162,7 @@ struct ZoomCanvas: UIViewRepresentable {
     let strokes: [Stroke]
     let revision: Int
     let frameKey: String
-    let tool: PKInkingTool?
+    let pen: FavoritePen?
     let magnification: Double
     let onWritten: ([Stroke]) -> Void
 
@@ -128,11 +195,11 @@ struct ZoomCanvas: UIViewRepresentable {
 
     /// The pen of the bar, with the thickness the strip multiplies, so the ink looks as thick next to the enlarged page as it will be on the page.
     private func applyTool(_ canvas: PKCanvasView) {
-        guard let tool else {
+        guard let pen else {
             canvas.tool = PKInkingTool(.pen, color: .black, width: 2.5 * magnification)
             return
         }
-        canvas.tool = PKInkingTool(tool.inkType, color: tool.color, width: tool.width * magnification)
+        canvas.tool = ToolPicker.inkingTool(for: pen, magnified: magnification)
     }
 
     @MainActor
