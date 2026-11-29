@@ -15,7 +15,7 @@ namespace JuNotes.Frontend.Api
 
     public sealed record PageDto(Guid Id, Guid NotebookId, string Sort, string ContentType, Guid? AssetId, int PdfPageIndex, string? Heading, string? PrintedText, string? Solution, IReadOnlyList<string> Additions);
 
-    public sealed record PageView(PageDto Page, string NotebookType, string Svg);
+    public sealed record PageView(PageDto Page, string NotebookType, string Svg, double Width, double Height);
 
     public sealed record ResetRequest(DateTimeOffset? At);
 
@@ -148,8 +148,9 @@ namespace JuNotes.Frontend.Api
         internal static async Task<PageView> ViewAsync(LibraryReader reader, PageInfo page, NotebookInfo notebook, string assetPrefix, CancellationToken ct)
         {
             var template = page.ContentType == "drawing" ? page.Template ?? notebook.Template : "blank";
-            var svg = SvgAllowList.Clean(PageRenderer.Svg(notebook.Type, template, await reader.StrokesAsync(page.Id, ct), await reader.ObjectsAsync(page.Id, ct), assetPrefix));
-            return new PageView(Page(page), notebook.Type, svg);
+            var svg = SvgAllowList.Clean(PageRenderer.Svg(notebook.Type, template, await reader.StrokesAsync(page.Id, ct), await reader.ObjectsAsync(page.Id, ct), assetPrefix, page.PageSize ?? notebook.PageSize, page.Landscape ?? notebook.Landscape));
+            var (width, height) = PageRenderer.SizeOf(notebook.Type, page.PageSize ?? notebook.PageSize, page.Landscape ?? notebook.Landscape);
+            return new PageView(Page(page), notebook.Type, svg, width, height);
         }
 
         private static LibraryReader Mine(HttpContext ctx, Libraries libraries) => libraries.Of(ctx.Person().UserId);

@@ -20,6 +20,12 @@ namespace JuNotes.Backend.Tests
         {
             Assert.Equal("0 0 595 842", Parse(PageRenderer.Svg("pages", "blank", [])).Root!.Attribute("viewBox")!.Value);
             Assert.Equal("0 0 3000 2000", Parse(PageRenderer.Svg("whiteboard", "blank", [])).Root!.Attribute("viewBox")!.Value);
+            // the sheets of paper (C1): A5, Letter and the screen, upright or turned; a whiteboard keeps its own size
+            Assert.Equal("0 0 420 595", Parse(PageRenderer.Svg("pages", "blank", [], null, "/Notes/Asset/", "a5")).Root!.Attribute("viewBox")!.Value);
+            Assert.Equal("0 0 792 612", Parse(PageRenderer.Svg("pages", "blank", [], null, "/Notes/Asset/", "letter", landscape: true)).Root!.Attribute("viewBox")!.Value);
+            Assert.Equal("0 0 600 800", Parse(PageRenderer.Svg("pages", "blank", [], null, "/Notes/Asset/", "screen")).Root!.Attribute("viewBox")!.Value);
+            Assert.Equal("0 0 595 842", Parse(PageRenderer.Svg("pages", "blank", [], null, "/Notes/Asset/", "unbekannt")).Root!.Attribute("viewBox")!.Value);
+            Assert.Equal("0 0 3000 2000", Parse(PageRenderer.Svg("whiteboard", "blank", [], null, "/Notes/Asset/", "a5", landscape: true)).Root!.Attribute("viewBox")!.Value);
         }
 
         [Fact]

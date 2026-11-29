@@ -13,11 +13,29 @@ namespace JuNotes.Backend.Library
         public const double BoardWidth = 3000;
         public const double BoardHeight = 2000;
 
-        public static (double Width, double Height) SizeOf(string notebookType) => notebookType == "whiteboard" ? (BoardWidth, BoardHeight) : (PageWidth, PageHeight);
-
-        public static string Svg(string notebookType, string template, IReadOnlyList<StrokeInfo> strokes, IReadOnlyList<ObjectInfo>? objects = null, string assetPath = "/Notes/Asset/")
+        // The sheets of paper, upright, in the same units as on the iPad (JuNotesCore PageSizeKind): an unknown name is an A4 sheet.
+        public static (double Width, double Height) PaperSize(string? pageSize) => pageSize switch
         {
-            var (width, height) = SizeOf(notebookType);
+            "a5" => (420, 595),
+            "letter" => (612, 792),
+            "screen" => (600, 800),
+            _ => (PageWidth, PageHeight),
+        };
+
+        public static (double Width, double Height) SizeOf(string notebookType, string? pageSize = null, bool landscape = false)
+        {
+            if (notebookType == "whiteboard")
+            {
+                return (BoardWidth, BoardHeight);
+            }
+
+            var (width, height) = PaperSize(pageSize);
+            return landscape ? (height, width) : (width, height);
+        }
+
+        public static string Svg(string notebookType, string template, IReadOnlyList<StrokeInfo> strokes, IReadOnlyList<ObjectInfo>? objects = null, string assetPath = "/Notes/Asset/", string? pageSize = null, bool landscape = false)
+        {
+            var (width, height) = SizeOf(notebookType, pageSize, landscape);
             var svg = new StringBuilder();
             svg.Append(CultureInfo.InvariantCulture, $"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {Num(width)} {Num(height)}\" preserveAspectRatio=\"xMidYMid meet\">");
             svg.Append("<g class=\"paper\" stroke-width=\"0.6\">");
