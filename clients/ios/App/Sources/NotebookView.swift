@@ -139,9 +139,12 @@ struct NotebookView: View {
             model.applyCurrentPen()
             model.noteOpened(notebook)
             model.revealedCovers.removeAll()
+            // a front of a card waits for its back on one page only (review D5)
+            Task { await model.cancelCardFront() }
         }
-        .onChange(of: currentPageID) { _, id in
+        .onChange(of: currentPageID) { old, id in
             if let id { model.rememberPage(id, in: notebook.id) }
+            if old != nil { Task { await model.cancelCardFront() } }
         }
         .onChange(of: model.pageRevision) { Task { await reloadPages() } }
         .onDisappear {

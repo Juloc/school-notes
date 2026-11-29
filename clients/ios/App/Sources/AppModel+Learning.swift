@@ -47,6 +47,14 @@ extension AppModel {
     func deleteCard(_ card: Flashcard) async {
         await write { try await self.store.write(card.deletion()) }
         cards.removeAll { $0.id == card.id }
+        // the pictures of a card made of her handwriting go with it (review D5)
+        for id in card.assetIDs { await forgetPicture(id) }
+    }
+
+    /// Starts a learning mode: every strip that hides an answer is shut first (PLAN-1.0 D2, review D4).
+    func startLearning(_ request: LearnRequest) {
+        revealedCovers.removeAll()
+        learnRequest = request
     }
 
     // MARK: Pages the app writes on

@@ -211,6 +211,11 @@ public actor SQLiteStore: SyncStore {
         try database.query("select id from assets where uploaded = 0") { $0.text(0).flatMap(UUID.init(uuidString:)) }.compactMap { $0 }
     }
 
+    /// Forgets a file the app made and then dropped (the unfinished front of a card, the pictures of a deleted card): it is not sent any more.
+    public func forgetAsset(_ id: UUID) throws {
+        try database.run("delete from assets where id = ?", [.text(id.uuidString)])
+    }
+
     public func markAssetUploaded(_ id: UUID) throws {
         try database.run("insert into assets (id, uploaded) values (?, 1) on conflict (id) do update set uploaded = 1", [.text(id.uuidString)])
     }
