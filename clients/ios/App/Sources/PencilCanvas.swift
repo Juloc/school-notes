@@ -107,6 +107,11 @@ struct PencilCanvas: UIViewRepresentable {
     let onStoreFailure: () -> Void
     let onChanged: () -> Void
     var handle: CanvasHandle?
+    /// The Pencil began a stroke here: this is the page she is on (review C5).
+    var onBegan: () -> Void = {}
+    /// A tap with a finger, at a point given as a share of the page's width and height (0 to 1). The Pencil never reaches it, so a
+    /// link of a PDF answers a finger and the Pencil writes over it (review C6).
+    var onFingerTap: ((CGPoint) -> Void)?
 
     func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
 
@@ -122,6 +127,10 @@ struct PencilCanvas: UIViewRepresentable {
         canvas.minimumZoomScale = 0.05
         canvas.maximumZoomScale = 8
         canvas.delegate = context.coordinator
+        let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.fingerTapped(_:)))
+        tap.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
+        tap.cancelsTouchesInView = false
+        canvas.addGestureRecognizer(tap)
         context.coordinator.attach(canvas, strokes: initialStrokes)
         handle?.coordinator = context.coordinator
         applyScale(canvas)
@@ -130,6 +139,8 @@ struct PencilCanvas: UIViewRepresentable {
 
     func updateUIView(_ canvas: PKCanvasView, context: Context) {
         context.coordinator.parent = self
+        // the page may have changed its size or turning (PLAN-1.0 C1); the drawing area follows before the scale (review C7)
+        if canvas.contentSize != logicalSize { canvas.contentSize = logicalSize }
         applyScale(canvas)
     }
 
@@ -176,7 +187,16 @@ struct PencilCanvas: UIViewRepresentable {
         }
 
         nonisolated func canvasViewDidBeginUsingTool(_ canvasView: PKCanvasView) {
-            MainActor.assumeIsolated { ToolPicker.shared.activate(canvasView) }
+            MainActor.assumeIsolated {
+                ToolPicker.shared.activate(canvasView)
+                parent.onBegan()
+            }
+        }
+
+        @objc func fingerTapped(_ recognizer: UITapGestureRecognizer) {
+            guard recognizer.state == .ended, let canvas, let onTap = parent.onFingerTap, canvas.bounds.width > 0, canvas.bounds.height > 0 else { return }
+            let point = recognizer.location(in: canvas)
+            onTap(CGPoint(x: (point.x - canvas.bounds.minX) / canvas.bounds.width, y: (point.y - canvas.bounds.minY) / canvas.bounds.height))
         }
 
         nonisolated func canvasViewDrawingDidChange(_ canvasView: PKCanvasView) {
