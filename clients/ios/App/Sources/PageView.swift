@@ -14,6 +14,7 @@ struct PageView: View {
     @State private var strokes: [Stroke]?
     @State private var scanImage: UIImage?
     @State private var pdfImage: UIImage?
+    @State private var paperImage: UIImage?
     @State private var showSolution = false
     @State private var objects: [PageObject] = []
     @State private var handle = CanvasHandle()
@@ -24,7 +25,16 @@ struct PageView: View {
 
         ZStack {
             Color.white
-            PageBackground(template: page.template ?? notebook.template, logicalWidth: logical.width)
+            if let paper = page.customPaper {
+                // a template of her own instead of the printed paper
+                if let paperImage {
+                    Image(uiImage: paperImage).resizable().scaledToFit().frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    VStack(spacing: 8) { ProgressView(); Text(AssetFiles.exists(paper.assetID) ? "Vorlage wird geöffnet" : "Vorlage wird vom Server geholt").font(.footnote).foregroundStyle(.secondary) }
+                }
+            } else {
+                PageBackground(template: page.template ?? notebook.template, logicalWidth: logical.width)
+            }
             if case .scan(let assetID) = page.content {
                 if let scanImage {
                     Image(uiImage: scanImage).resizable().scaledToFit().frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -100,6 +110,16 @@ struct PageView: View {
             }
             if case .pdf(let assetID, let index) = page.content {
                 pdfImage = PDFPages.shared.image(assetID: assetID, pageIndex: index, width: displayWidth)
+            }
+            if let paper = page.customPaper {
+                if paper.isPDF {
+                    paperImage = PDFPages.shared.image(assetID: paper.assetID, pageIndex: paper.pageIndex, width: displayWidth)
+                } else {
+                    let id = paper.assetID
+                    paperImage = await Task.detached { AssetFiles.image(for: id) }.value
+                }
+            } else {
+                paperImage = nil
             }
         }
     }

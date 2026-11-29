@@ -335,6 +335,23 @@ namespace JuNotes.Backend.Tests
         }
 
         [RequiresDatabaseFact]
+        public async Task A_template_used_as_paper_is_readable_through_the_share_but_only_the_owners_own_file()
+        {
+            await using var scene = await Scene.StartAsync();
+            await scene.ShareAsync(Shared, scene.Bea);
+            var paperPage = Guid.Parse("50000000-0000-0000-0000-0000000000f1");
+            Assert.Equal(HttpStatusCode.NotFound, (await Get(scene.BeaClient, $"/shared/assets/{FileLoose}")).StatusCode);
+
+            await scene.Sync.PushAsync(new PushRequest([Row("page", paperPage, Shared, $$$"""{"sort":"c","paper":{"assetID":"{{{FileLoose}}}","isPDF":false,"pageIndex":0}}""")]), scene.AsAda, null, default);
+            Assert.Equal(HttpStatusCode.OK, (await Get(scene.BeaClient, $"/shared/assets/{FileLoose}")).StatusCode);
+
+            // a notebook can name any id as its paper: another person's file stays out of reach
+            await scene.Sync.PushAsync(new PushRequest([Row("page", paperPage, Shared, $$$"""{"sort":"c","paper":{"assetID":"{{{FileCleo}}}","isPDF":false,"pageIndex":0}}""")]), scene.AsAda, null, default);
+            Assert.Equal(HttpStatusCode.NotFound, (await Get(scene.BeaClient, $"/shared/assets/{FileCleo}")).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, (await Get(scene.BeaClient, $"/shared/assets/{FileLoose}")).StatusCode);
+        }
+
+        [RequiresDatabaseFact]
         public async Task A_page_in_the_trash_and_a_file_only_that_page_used_are_gone_for_the_recipient()
         {
             await using var scene = await Scene.StartAsync();

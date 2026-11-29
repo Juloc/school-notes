@@ -142,3 +142,42 @@ struct NewPageTests {
         #expect(first.template == nil && first.pageSize == nil && first.landscape == nil)
     }
 }
+
+struct PaperTemplateTests {
+    private func template(_ name: String, file: UUID = UUID()) -> PaperTemplate { PaperTemplate(name: name, paper: CustomPaper(assetID: file, isPDF: false)) }
+
+    @Test func theCollectionKeepsTheNewestFirstNoTwoOfTheSameFileAndAtMostThirty() {
+        var all = PaperTemplates()
+        let file = UUID()
+        let first = all.add(template("Linien", file: file))
+        let again = all.add(template("Doppelt", file: file))
+        let second = all.add(template("Noten"))
+        #expect(first && !again && second)
+        #expect(all.items.map(\.name) == ["Noten", "Linien"])
+        for n in 0..<40 { all.add(template("T\(n)")) }
+        #expect(all.items.count == 30)
+    }
+
+    @Test func renamingKeepsAShortNonEmptyNameAndTheCollectionSurvivesTheStore() {
+        var all = PaperTemplates()
+        let first = template("Linien")
+        all.add(first)
+        all.rename(first.id, to: "  ")
+        #expect(all.items[0].name == "Linien")
+        all.rename(first.id, to: String(repeating: "x", count: 100))
+        #expect(all.items[0].name.count == 60)
+        #expect(PaperTemplates.decode(all.encoded()) == all)
+        #expect(PaperTemplates.decode(Data("kaputt".utf8)) == PaperTemplates())
+    }
+
+    @Test func aPageKeepsItsTemplateInThePayloadAndTheNextPageFollowsIt() throws {
+        let book = UUID()
+        let paper = CustomPaper(assetID: UUID(), isPDF: true, pageIndex: 2)
+        let page = Page(notebookID: book, sort: "a", customPaper: paper)
+        let record = SyncRecord(kind: .page, id: page.id, parentID: book, payload: try page.change().payload, deleted: false, seq: 1)
+        #expect(try Page.decode(record).customPaper == paper)
+        #expect(Page.following(page, in: book, sort: "b", autoCreated: false).customPaper == paper)
+        let broken = SyncRecord(kind: .page, id: page.id, parentID: book, payload: .object(["sort": .string("a"), "paper": .string("kaputt")]), deleted: false, seq: 2)
+        #expect(try Page.decode(broken).customPaper == nil)
+    }
+}
