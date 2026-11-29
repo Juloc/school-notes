@@ -66,6 +66,8 @@ unsignierte `.ipa`, Docker-Image und `compose.yaml`.
 - Heft auf einen früheren Stand der letzten 30 Tage setzen, in Web und App; der Server hebt dafür frühere Fassungen auf (A6)
 - Sicherungsziele (NAS-Ordner, Passphrase, Google Drive über „Mit Google verbinden“) auf einer Seite der Verwaltung statt in der Umgebung (A7)
 
+**Phase B des [Plans bis 1.0](PLAN-1.0.md), Schreiben (28.11.2026, Branch `build/b-schreiben`):** Leiste mit bis zu fünf Lieblingsstiften, gerader Textmarker hinter der Schrift, Formen werden sauber (Stift am Ende halten), eigenes Lasso (Größe, Farbe, Kopieren, Löschen), Zoom-Fenster zum Schreiben, Tabs für offene Hefte, App öffnet auf der zuletzt beschriebenen Seite. **Nur übersetzt und im Kern getestet, nie am iPad.**
+
 ## Nicht geprüft
 
 - **Die App auf einem echten iPad.** Offen sind: wie sich das Schreiben anfühlt, ob PencilKit-Striche sauber wiedererkannt und synchronisiert
@@ -97,7 +99,7 @@ unsignierte `.ipa`, Docker-Image und `compose.yaml`.
 | Schreiben im Web | die Web-Ansicht ist nur zum Lesen |
 | Prototyp PaperKit gegen PencilKit | Es wird PencilKit benutzt. PaperKit wurde nicht ausprobiert. |
 | Whiteboard mit Minikarte und Zoom | Das Whiteboard ist eine große Fläche zum Scrollen. |
-| Vergrößerungsfenster, Handschrift in Text per Auswahl | Die Auswahl des Lassos ist für Apps nicht zugänglich. Stattdessen gibt es „erkannte Schrift als Textfeld“. Formen glätten kann PencilKit selbst (Linie halten), das ist nicht geprüft. |
+| Handschrift in Text per Auswahl | Die Auswahl von Apple ist für Apps nicht zugänglich; seit Phase B gibt es ein eigenes Lasso, aber „Auswahl als Text“ ist nicht gebaut. Es gibt „erkannte Schrift als Textfeld“. |
 | Sprachaufnahmen abspielen und Cover-Symbole in der Web-Ansicht | Aufnahmen erscheinen dort nur als Beschriftung, Symbole des iPads als Stern. |
 | Echte Push-Nachrichten | brauchen das kostenpflichtige Developer-Konto; es gibt nur lokale Benachrichtigungen |
 | Barrel Roll als eigene Funktion, eigene Hover-Vorschau | Es gilt, was der System-Werkzeugkasten kann. |
