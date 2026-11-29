@@ -444,6 +444,17 @@ extension Stroke {
 }
 
 extension Page {
+    /// The files this page needs on a device: its scan or PDF and the file of a template of her own used as the paper (PLAN-1.0 C3).
+    public var assetIDs: [UUID] {
+        var ids: [UUID] = []
+        switch content {
+        case .scan(let id), .pdf(let id, _): ids.append(id)
+        case .drawing: break
+        }
+        if let paper = customPaper?.assetID { ids.append(paper) }
+        return ids
+    }
+
     /// A new page after another: it takes over the paper and the sheet of the one before (PLAN-1.0 C2), so a notebook that changes paper half way goes on with it.
     /// A scanned or imported page leaves its content behind; only the printed paper and the size follow.
     public static func following(_ previous: Page?, in notebookID: UUID, sort: String, autoCreated: Bool) -> Page {
