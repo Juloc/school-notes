@@ -29,6 +29,7 @@ Keine neue Entscheidung nötig. **App-Teile nur übersetzt (CI) und im Kern gete
 - **Nach der Prüfung (29.11.2026):**
   - **Bilder der Karten auf jedem Gerät:** `referencedAssetIDs` kennt die Bilder der Seiten einer Karte (`Flashcard.assetIDs`), ein anderes iPad und eine Neuinstallation holen sie also.
   - **Ältere App und Handschrift-Karten:** Eine App vor dieser Version kennt `frontImageID/backImageID` nicht und löscht sie, wenn sie eine solche Karte bewertet (der Server ersetzt die ganze Nutzlast); übrig bleibt eine Karte ohne Text. Ab dieser Version bleiben unbekannte Felder erhalten (siehe Phase C, „Unbekannte Felder bleiben“). **Alle Geräte zusammen aktualisieren.**
+  - **Web zeichnet Streifen und Verweise:** `LibraryReader.ObjectsAsync` ließ `cover` und `link` bisher fallen, das Web zeigte also weder den gestrichelten Platz eines Streifens noch die Marke eines Verweises (C4). Jetzt kommen beide durch (Test `WebApiTests.A_page_is_drawn…`, nur für die Eigentümerin, die andere Person bekommt 404; `SvgAllowListTests` mit beiden Arten).
 
 ## Phase C des Plans bis 1.0: Seiten, Papier und Ordnung (29.11.2026, Branch `build/c-seiten`, abgezweigt von `build/b-schreiben`)
 
