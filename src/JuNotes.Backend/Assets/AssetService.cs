@@ -95,10 +95,27 @@ namespace JuNotes.Backend.Assets
                         await claim.ExecuteNonQueryAsync(ct);
                     }
 
-                    if (await OwnerOfAsync(id, ct) != person)
+                    // The file is put in place under the lock of the sync (shared: uploads do not wait for each other), so deleting a person's notes for good
+                    // (PersonNotes, which holds it alone) never runs between the check and the move and leaves a file behind whose row it has just deleted.
+                    await using var connection = await dataSource.OpenConnectionAsync(ct);
+                    await using var transaction = await connection.BeginTransactionAsync(ct);
+                    await using (var gate = new NpgsqlCommand("select pg_advisory_xact_lock_shared($1)", connection, transaction) { Parameters = { new() { Value = JuNotes.Backend.Service.SyncService.PushLock } } })
                     {
-                        return false;
+                        await gate.ExecuteNonQueryAsync(ct);
                     }
+
+                    await using (var check = new NpgsqlCommand("select owner_id from assets where id = $1", connection, transaction))
+                    {
+                        check.Parameters.Add(new NpgsqlParameter { Value = id });
+                        if (await check.ExecuteScalarAsync(ct) as Guid? != person)
+                        {
+                            return false;
+                        }
+                    }
+
+                    File.Move(partial, path, overwrite: true);
+                    await transaction.CommitAsync(ct);
+                    return true;
                 }
 
                 // The same id always holds the same file, so a repeated upload simply replaces it.
@@ -146,6 +163,9 @@ namespace JuNotes.Backend.Assets
                 await claim.ExecuteNonQueryAsync(ct);
             }
         }
+
+        // Removes the file itself (the row in assets is the caller's); a file that is not there is fine.
+        public void DeleteFile(Guid id) => File.Delete(PathFor(id));
 
         public (Stream Stream, string ContentType)? Open(Guid id)
         {

@@ -41,7 +41,7 @@ unsignierte `.ipa`, Docker-Image und `compose.yaml`.
 **Phase 4, Feinschliff:**
 - Web-Leseansicht (Hefte, Seiten als SVG, Scans), installierbar; Admin-Bereich im Web
 - Backups zusätzlich in einen NAS-Ordner und zu Google Drive, verschlüsselt vor dem Verlassen des Servers
-- PDF-Import (so zieht ein Heft aus GoodNotes um), PDF-Export mit Teilen, Senden an Paperless
+- PDF-Import (so zieht ein Heft aus GoodNotes um), PDF-Export mit Teilen (Senden an Paperless ist seit Phase A aus der App entfernt)
 - Kurzbefehle („Neue Seite für jetzt“, „Blatt scannen“), Notizbücher in Spotlight
 
 **Phase 5, Aufbau wie in GoodNotes** (Entscheidungen in [PHASE5.md](PHASE5.md)):
@@ -51,12 +51,20 @@ unsignierte `.ipa`, Docker-Image und `compose.yaml`.
 - Seiten-Raster (umsortieren, duplizieren, Lesezeichen, in anderes Heft), Favoriten, Stichwörter, Sperre pro Heft mit Face ID, Suche nach Namen und Stichwort
 - Papier in weiteren Linienabständen, Checkliste, Wochenplan
 - Objekte auf Seiten: Fotos, Textfelder, Sticker, Washi-Tape, Sprachaufnahmen; Laserpointer; erkannte Schrift als Textfeld
-- „Enthält Daten von Kindern“: nichts davon geht ohne Ja an die KI, an Paperless oder in die Systemsuche
+- „Enthält Daten von Kindern“: nichts davon geht ohne Ja an die KI oder in die Systemsuche
 - Lokale Benachrichtigungen: Unterricht entfällt, neue Schul-News, Arbeit morgen, Lernplan, fällige Karten
 - Schuljahre: Schuljahr-Ordner, abgeschlossene Jahre zählen nicht mehr, Noten nach Schuljahr und Halbjahr, nächstes Schuljahr aus dem letzten
 - Noten mit Rad in Schritten von 0,1, 0,05 oder 0,01 und einem Feld für eine genaue Zahl
 - Web-Ansicht zeigt Fotos, Textfelder, Sticker, Tape und Aufnahmen als Chip, Cover der Hefte und die neuen Papiere
 - Cover von der KI entwerfen: Farben, Emoji oder Symbol und Muster nach einer Beschreibung (mit Codex, wie die anderen Lernhilfen)
+
+**Phase A des [Plans bis 1.0](PLAN-1.0.md), Verlässlichkeit (28.11.2026, auf dem Branch `build/a-verlaesslichkeit`):**
+- Abmelden gleicht vorher ab und sagt, wie viele Änderungen nur auf dem iPad liegen („Erst abgleichen“); nichts wird gelöscht (A1)
+- Papierkorb für Seiten: nach Heft gruppiert, zurückholen, 30 Tage (A2); der Paperless-Knopf ist weg, der Server-Weg bleibt ohne Einstellung aus (A3)
+- „Was ist neu“: ein Satz je Version aus `whats-new.json`, einmal nach dem Update und unter Einstellungen (A4)
+- Eine Person mit Heften, Dateien oder Geräten lässt sich nicht löschen (409); die Verwaltung kann ihre Hefte nach einer Sicherung endgültig löschen (A5)
+- Heft auf einen früheren Stand der letzten 30 Tage setzen, in Web und App; der Server hebt dafür frühere Fassungen auf (A6)
+- Sicherungsziele (NAS-Ordner, Passphrase, Google Drive über „Mit Google verbinden“) auf einer Seite der Verwaltung statt in der Umgebung (A7)
 
 ## Nicht geprüft
 
@@ -66,7 +74,8 @@ unsignierte `.ipa`, Docker-Image und `compose.yaml`.
 - **Die Budgets** aus dem Plan (Heft in 0,2 s, 60 Bilder pro Sekunde, Suche in 0,1 s) sind nirgends gemessen.
 - **Codex mit einem echten Konto.** Der Aufruf ist so gebaut wie in Jularr und FullWorth, getestet mit einem Fake-Programm. Ob das echte Modell die
   Schemas einhält, zeigt erst der erste echte Lauf. Die Antworten werden zur Sicherheit noch einmal geprüft.
-- **Google Drive und Paperless** gegen die echten Dienste.
+- **Google Drive** (auch „Mit Google verbinden“) und **Paperless** gegen die echten Dienste; Phase A hat Google nur als Attrappe getestet.
+- **Phase A am iPad:** Abmelden mit Rückfrage, Papierkorb für Seiten, „Was ist neu“ und „Früherer Stand“ sind nur übersetzt (CI) und im Simulator fotografiert, nie in der Hand gehabt.
 - Die **Anmeldung über die Geräteanmeldung** von Codex im Admin-Bereich mit dem echten Programm.
 
 - **Alles aus Phase 5 auf einem echten iPad.** Es wurde in der CI übersetzt und teils im Simulator gesehen (Ordner, Cover, Heute). Nie ausprobiert sind:

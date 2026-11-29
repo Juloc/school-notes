@@ -261,6 +261,14 @@ namespace JuNotes.Frontend.Admin
             return (await revoke.ExecuteNonQueryAsync(ct), name);
         }
 
+        // The name of a person who exists here, or null.
+        public async Task<string?> NameOfAsync(Guid person, CancellationToken ct)
+        {
+            await using var who = data.CreateCommand("select name from users where id = $1");
+            who.Parameters.Add(new NpgsqlParameter { Value = person });
+            return await who.ExecuteScalarAsync(ct) as string;
+        }
+
         // ----- Helpers -----
 
         public const int MaxNameCharacters = 240;

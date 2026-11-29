@@ -420,3 +420,13 @@ Stand 25.11.2026. Ziel: Das iPad koppelt sich mit einem Einmalcode (10.1) und sc
 - die Meldungen, wenn die **Uhr des Geräts** oder des Servers abweicht (der Code gilt zehn Minuten nach der Uhr des Servers, die App muss nichts davon wissen).
 
 **Reihenfolge beim Bau:** (1) Server: Kopplung, Token, Tür (3a); (2) `PairingClient` und `accepted` in `JuNotesCore` mit Tests; (3) die Bildschirme und der Schlüsselbund; (4) CI und Bildschirmfoto; (5) der Eigentümer installiert die neue `.ipa` und koppelt; erst danach schaltet der Administrator den gemeinsamen Token ab (3d).
+
+## 12. Frühere Fassungen und Zurücksetzen (Phase A6, gebaut 28.11.2026)
+
+- Migration `0013_history.sql`: `entities.changed_at` (leer bei Zeilen von vorher, gilt als „schon immer“), `entity_history(kind, entity_id, parent_id, payload, deleted, owner_id, valid_from, valid_to)` und `notebook_resets`. Ein Auslöser `entities_history` kopiert vor jeder **inhaltlichen** Änderung (`parent_id`, `payload`, `deleted`) die alte Fassung; Besitzer zuweisen oder eine neue `seq` allein zählt nicht. Der Abgleich (`push`, `pull`) antwortet unverändert.
+- Der Stand eines Hefts zu einem Zeitpunkt T: je Zeile die Fassung mit `valid_from <= T < valid_to` (die aktuelle hat `valid_to = ∞`). Das Zurücksetzen schreibt nur **neue Änderungen** unter der Sperre des Abgleichs (`SyncService.PushLock`), nur für den Besitzer, Eltern vor Kindern; es erzeugt also ganz normale `seq` und erreicht jedes Gerät beim nächsten Pull. Striche kommen als neue Striche zurück.
+- 30 Tage: `HistoryWorker` löscht Fassungen und Marken, deren Ende älter ist. Die Hefte einer gelöschten Person nehmen ihre Fassungen mit (`PersonNotes.PurgeAsync`).
+
+## 13. Sicherungsziele auf einer Seite (Phase A7, gebaut 28.11.2026)
+
+`BackupSettings` (Frontend) liefert dem `BackupService` über `IBackupMirrorSource` bei jeder Sicherung das aktuelle `BackupMirror`; Werte der Seite gehen vor der Umgebung. Ohne lesbare Passphrase geht keine Kopie an NAS oder Drive (`BackupMirror.Held`); die Sicherung auf dem Server bleibt. Geheimnisse (Passphrase, Client-Geheimnis, Refresh-Token) liegen mit `SecretBox` in den Instanz-Einstellungen der Basis; kein Weg gibt sie zurück. Wer die Passphrase verliert, kann keine Kopie lesen: Die Seite sagt, sie außerhalb aufzubewahren (die Basis-Ausnahme „Passphrase nicht nur in der Datenbank“ löst sich so: Der Eigentümer tippt sie selbst und hat sie). Google: `GoogleDriveAuth` (Code-Fluss mit PKCE, Bereich `drive.file`, eigener Ordner).

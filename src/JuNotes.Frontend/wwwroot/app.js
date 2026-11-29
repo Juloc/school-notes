@@ -63,7 +63,7 @@ function run(me) {
     '/cards': () => cardsPage({}),
     '/cards/:folder': cardsPage,
     '/settings': settingsPage,
-    ...(admin ? { '/admin': overviewPage, '/admin/codex': codexPage, '/admin/profiles': profilesPage, '/admin/devices': devicesPage, '/admin/backups': backupsPage } : {}),
+    ...(admin ? { '/admin': overviewPage, '/admin/codex': codexPage, '/admin/profiles': profilesPage, '/admin/devices': devicesPage, '/admin/backups': backupsPage, '/admin/backups/drive/:outcome': backupsPage } : {}),
   }, frame);
 
   function settingsPage() {

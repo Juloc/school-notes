@@ -47,9 +47,15 @@ namespace JuNotes.Backend.Service
                     destinations.Add(new GoogleDriveDestination(new HttpClient { Timeout = TimeSpan.FromMinutes(30) }, backup.Drive));
                 }
 
-                return new BackupMirror(destinations, backup.Passphrase, backup.Keep, provider.GetRequiredService<ILogger<BackupMirror>>());
+                return new BackupMirror(destinations, backup.Passphrase, backup.Keep, provider.GetRequiredService<ILogger<BackupMirror>>())
+                {
+                    Held = string.IsNullOrEmpty(backup.Passphrase) ? BackupMirror.NoPassphrase : null,
+                };
             });
-            services.AddSingleton(provider => new BackupService(connectionString, backup, provider.GetRequiredService<TimeProvider>(), provider.GetRequiredService<ILogger<BackupService>>(), provider.GetRequiredService<BackupMirror>()));
+            // With a settings page (IBackupMirrorSource, PLAN-1.0 A7) the copies follow it; without one, the environment as before.
+            services.AddSingleton(provider => new BackupService(connectionString, backup, provider.GetRequiredService<TimeProvider>(), provider.GetRequiredService<ILogger<BackupService>>(), provider.GetRequiredService<BackupMirror>(), provider.GetService<IBackupMirrorSource>()));
+            services.AddSingleton(GoogleEndpoints.Real);
+            services.AddSingleton(provider => new GoogleDriveAuth(new HttpClient { Timeout = TimeSpan.FromSeconds(30) }, provider.GetRequiredService<GoogleEndpoints>()));
             var codex = new CodexOptions();
             configuration.GetSection("Codex").Bind(codex);
             services.AddSingleton(codex);
@@ -79,6 +85,7 @@ namespace JuNotes.Backend.Service
             services.AddSingleton<SchoolImportService>();
             services.AddSingleton<Libraries>();
             services.AddSingleton<ShareStore>();
+            services.AddSingleton<NotebookHistory>();
             services.AddSingleton<HealthService>();
             services.AddSingleton<SyncService>();
             services.AddSingleton(new SyncAccess(configuration["Sync:Token"]));

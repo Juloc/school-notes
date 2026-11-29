@@ -36,14 +36,21 @@ namespace JuNotes.Backend.Backup
 
     public sealed class BackupFailedException(string message) : Exception(message);
 
-    public sealed partial class BackupService(string connectionString, BackupOptions options, TimeProvider time, ILogger<BackupService> logger, BackupMirror? mirror = null) : IDisposable
+    // Where the copies go, read anew for every backup: the settings page of the administration can change it at any time (PLAN-1.0 A7).
+    public interface IBackupMirrorSource
+    {
+        Task<BackupMirror?> CurrentAsync(CancellationToken ct);
+    }
+
+    public sealed partial class BackupService(string connectionString, BackupOptions options, TimeProvider time, ILogger<BackupService> logger, BackupMirror? mirror = null, IBackupMirrorSource? source = null) : IDisposable
     {
         // One backup at a time: the nightly run and a click on "Jetzt sichern" never overlap.
         private readonly SemaphoreSlim _gate = new(1, 1);
 
         public BackupOptions Options => options;
 
-        public BackupMirror? Mirror => mirror;
+        // The copies of the settings when there is a source of them, else the fixed ones (tests, and a server without the settings page).
+        public async Task<BackupMirror?> MirrorAsync(CancellationToken ct) => source is null ? mirror : await source.CurrentAsync(ct);
 
         public BackupFile? Latest() => BackupFiles.List(options.Directory) is { Count: > 0 } files ? files[0] : null;
 
@@ -73,7 +80,7 @@ namespace JuNotes.Backend.Backup
 
                 var removed = BackupFiles.Rotate(options.Directory, options.Keep);
                 var bytes = new FileInfo(final).Length;
-                if (mirror is { IsActive: true })
+                if (await MirrorAsync(ct) is { IsActive: true } mirror)
                 {
                     // A copy that fails is reported and logged, never allowed to fail the backup that is already safe here.
                     var files = new List<BackupMirror.MirrorFile> { new(final, Path.GetFileName(final)) };
