@@ -1,0 +1,73 @@
+import Foundation
+import Testing
+@testable import JuNotesCore
+
+struct TabsAndZoomTests {
+    private func id(_ n: Int) -> UUID { UUID(uuidString: String(format: "00000000-0000-0000-0000-%012d", n))! }
+
+    @Test func openingAnOpenNotebookGoesToItsTabWithoutMovingIt() {
+        var tabs = OpenTabs()
+        tabs.open(id(1)); tabs.open(id(2)); tabs.open(id(3))
+        tabs.open(id(1))
+        #expect(tabs.ids == [id(1), id(2), id(3)] && tabs.active == id(1))
+    }
+
+    @Test func atMostEightAndTheOneInUseNeverGoes() {
+        var tabs = OpenTabs()
+        for n in 1...8 { tabs.open(id(n)) }
+        tabs.open(id(1))                                  // the first tab is in use
+        tabs.open(id(9))
+        #expect(tabs.ids.count == 8 && tabs.ids.contains(id(1)) && tabs.ids.contains(id(9)) && !tabs.ids.contains(id(2)))
+        #expect(tabs.active == id(9))
+    }
+
+    @Test func closingPassesTheActiveTabToItsNeighbour() {
+        var tabs = OpenTabs(ids: [id(1), id(2), id(3)], active: id(2))
+        tabs.close(id(2))
+        #expect(tabs.active == id(3))
+        tabs.close(id(3))
+        #expect(tabs.active == id(1))
+        tabs.close(id(1))
+        #expect(tabs.active == nil && tabs.ids.isEmpty)
+    }
+
+    @Test func tabsSurviveARestartAndDropWhatIsGone() {
+        let tabs = OpenTabs(ids: [id(1), id(2), id(3)], active: id(2))
+        let back = OpenTabs.decode(tabs.encoded())
+        #expect(back == tabs)
+        let kept = back.restoring(existing: [id(1), id(3)])
+        #expect(kept.ids == [id(1), id(3)] && kept.active == id(3))
+        #expect(OpenTabs.decode(Data("kaputt".utf8)) == OpenTabs())
+    }
+
+    // MARK: Zoom window
+
+    private let frame = ZoomWindow(x: 0, y: 100, width: 200, height: 60)
+
+    @Test func theFrameStaysWhilethePenIsInTheMiddle() {
+        #expect(frame.following(penX: 100, penY: 130, pageWidth: 595, pageHeight: 842) == frame)
+    }
+
+    @Test func theFrameMovesOnJustFarEnoughWhenThePenLeavesTheMiddle() {
+        let moved = frame.following(penX: 190, penY: 130, pageWidth: 595, pageHeight: 842)
+        #expect(moved.x == 190 - 200 * 0.8 && moved.y == 100)
+        #expect(moved.following(penX: 190, penY: 130, pageWidth: 595, pageHeight: 842) == moved)
+    }
+
+    @Test func theFrameJumpsToTheNextLineWhenThePenGoesBackAndDown() {
+        let far = ZoomWindow(x: 380, y: 100, width: 200, height: 60)
+        let next = far.following(penX: 30, penY: 150, pageWidth: 595, pageHeight: 842)
+        #expect(next.x == 0 && next.y > 100 && next.y <= 150)
+    }
+
+    @Test func theFrameNeverLeavesThePage() {
+        let corner = frame.following(penX: 590, penY: 840, pageWidth: 595, pageHeight: 842)
+        #expect(corner.x == 595 - 200 && corner.y == 842 - 60)
+        #expect(frame.following(penX: 2, penY: 2, pageWidth: 595, pageHeight: 842).x == 0)
+    }
+
+    @Test func theStripShowsAnEnlargedPartOfThePage() {
+        let size = ZoomWindow.frame(forStripWidth: 700, stripHeight: 140, magnification: 3.5)
+        #expect(size.width == 200 && size.height == 40)
+    }
+}
