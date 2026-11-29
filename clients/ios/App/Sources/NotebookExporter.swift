@@ -1,9 +1,12 @@
 import JuNotesCore
+import CoreText
 import PDFKit
 import PencilKit
 import UIKit
 
-/// A notebook as a PDF: every page with its printed lines, scans, her writing and the text the app printed. Where she can open it in any other app.
+/// A notebook as a PDF (PLAN-1.0 F1): every page with its printed lines, scans and the text the app printed; her strokes as vector paths (sharp at any zoom, nothing rasterised),
+/// an invisible text layer from the recognition of her handwriting so the file can be searched, and the outline of the notebook (named bookmarks, chapters of imported PDFs)
+/// as the bookmarks of the PDF. All in one file, whole or a few pages; where she can open it in any other app.
 enum NotebookExporter {
     @MainActor
     static func pdf(for notebook: Notebook, store: SQLiteStore, only pageIDs: Set<UUID>? = nil) async throws -> Data {
@@ -14,21 +17,65 @@ enum NotebookExporter {
             return CGRect(x: 0, y: 0, width: size.width, height: size.height)
         }
 
-        var rendered: [(Page, [Stroke])] = []
-        for page in pages { rendered.append((page, try await store.strokes(pageID: page.id))) }
+        var rendered: [(Page, [Stroke], String)] = []
+        for page in pages { rendered.append((page, try await store.strokes(pageID: page.id), (try await store.indexedText(pageID: page.id)) ?? "")) }
 
         let info: [String: Any] = [kCGPDFContextTitle as String: notebook.title, kCGPDFContextCreator as String: "School Notes"]
         let format = UIGraphicsPDFRendererFormat()
         format.documentInfo = info
-        return UIGraphicsPDFRenderer(bounds: bounds(of: pages.first), format: format).pdfData { context in
-            for (page, strokes) in rendered {
+        let data = UIGraphicsPDFRenderer(bounds: bounds(of: pages.first), format: format).pdfData { context in
+            for (page, strokes, text) in rendered {
                 // every page in its own size (A5, Letter, landscape ...)
                 let pageBounds = bounds(of: page)
                 context.beginPage(withBounds: pageBounds, pageInfo: [:])
                 draw(page, strokes: strokes, notebook: notebook, in: pageBounds, context: context.cgContext)
+                drawInvisibleText(text, in: pageBounds, context: context.cgContext)
             }
             if rendered.isEmpty { context.beginPage() }
         }
+        var outlines: [UUID: [PDFOutlineItem]] = [:]
+        for page in pages {
+            if case .pdf(let asset, _) = page.content, outlines[asset] == nil { outlines[asset] = PDFPages.shared.outline(asset) }
+        }
+        return addBookmarks(NotebookOutline.entries(pages: pages, pdfOutlines: outlines), to: data)
+    }
+
+    /// The outline of the notebook as the bookmarks of the PDF, nested by level.
+    private static func addBookmarks(_ entries: [OutlineEntry], to data: Data) -> Data {
+        guard !entries.isEmpty, let document = PDFDocument(data: data) else { return data }
+        let root = PDFOutline()
+        var parents: [PDFOutline] = [root]
+        for entry in entries {
+            guard let page = document.page(at: entry.pageNumber - 1) else { continue }
+            let item = PDFOutline()
+            item.label = entry.title
+            item.destination = PDFDestination(page: page, at: CGPoint(x: 0, y: page.bounds(for: .mediaBox).height))
+            let level = min(entry.level, parents.count - 1)
+            let parent = parents[level]
+            parent.insertChild(item, at: parent.numberOfChildren)
+            parents = Array(parents.prefix(level + 1)) + [item]
+        }
+        document.outlineRoot = root
+        return document.dataRepresentation() ?? data
+    }
+
+    /// The text the recognition read from her handwriting, laid on the page where nobody sees it, so a search in any PDF viewer finds the page.
+    private static func drawInvisibleText(_ text: String, in bounds: CGRect, context: CGContext) {
+        let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty else { return }
+        context.saveGState()
+        context.setTextDrawingMode(.invisible)
+        let font = CTFontCreateWithName("Helvetica" as CFString, 10, nil)
+        var y: CGFloat = 24
+        for line in clean.split(separator: "\n", omittingEmptySubsequences: true) {
+            let attributed = NSAttributedString(string: String(line), attributes: [kCTFontAttributeName as NSAttributedString.Key: font])
+            // the PDF context is turned upside down for UIKit, so the text is turned back
+            context.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
+            context.textPosition = CGPoint(x: 24, y: min(y, bounds.height - 4))
+            CTLineDraw(CTLineCreateWithAttributedString(attributed), context)
+            y += 12
+        }
+        context.restoreGState()
     }
 
     @MainActor
@@ -56,16 +103,7 @@ enum NotebookExporter {
             (printed as NSString).draw(in: CGRect(x: margin, y: bounds.width * 0.08, width: bounds.width - margin - bounds.width * 0.06, height: bounds.height * 0.5), withAttributes: [.font: UIFont.systemFont(ofSize: 12), .foregroundColor: UIColor.black])
         }
 
-        if !strokes.isEmpty {
-            var counter = 0
-            let drawing = PKDrawing(strokes: strokes.map { stroke in
-                counter += 1
-                return StrokeConversion.pkStroke(from: stroke, creationDate: Date(timeIntervalSince1970: 1_000_000_000 + Double(counter)))
-            })
-            var image = UIImage()
-            UITraitCollection(userInterfaceStyle: .light).performAsCurrent { image = drawing.image(from: bounds, scale: 2) }
-            image.draw(in: bounds)
-        }
+        drawStrokes(strokes, context: context)
 
         if !page.additions.isEmpty {
             let text = "Ergänzungen\n" + page.additions.joined(separator: "\n")
@@ -74,6 +112,37 @@ enum NotebookExporter {
             UIBezierPath(roundedRect: box, cornerRadius: 6).fill()
             (text as NSString).draw(in: box.insetBy(dx: 8, dy: 6), withAttributes: [.font: UIFont.systemFont(ofSize: 10), .foregroundColor: UIColor.black])
         }
+    }
+
+    /// Her strokes as paths of the PDF, so they stay sharp however far the page is enlarged. A marker is see-through (it lies over the writing like the highlighter does);
+    /// the thickness is the average of the stroke, since a PDF path has one.
+    private static func drawStrokes(_ strokes: [Stroke], context: CGContext) {
+        context.saveGState()
+        context.setLineCap(.round)
+        context.setLineJoin(.round)
+        for stroke in strokes where !stroke.points.isEmpty {
+            let color = StrokeConversion.color(hex: stroke.color)
+            let alpha: CGFloat = stroke.tool == .marker ? 0.45 : 1
+            context.setStrokeColor(color.withAlphaComponent(alpha).cgColor)
+            context.setLineWidth(CGFloat(min(max(stroke.width, 0.5), 60)))
+            let points = stroke.points.map { CGPoint(x: $0.x, y: $0.y) }
+            context.beginPath()
+            context.move(to: points[0])
+            if points.count == 1 {
+                context.addLine(to: CGPoint(x: points[0].x + 0.01, y: points[0].y))
+            } else if points.count == 2 {
+                context.addLine(to: points[1])
+            } else {
+                // smooth through the points: curves between the middles of the segments
+                for index in 1..<(points.count - 1) {
+                    let middle = CGPoint(x: (points[index].x + points[index + 1].x) / 2, y: (points[index].y + points[index + 1].y) / 2)
+                    context.addQuadCurve(to: middle, control: points[index])
+                }
+                context.addLine(to: points[points.count - 1])
+            }
+            context.strokePath()
+        }
+        context.restoreGState()
     }
 
     /// The same printed paper as on screen: ruled with a margin, grid, dots or the Cornell layout.
