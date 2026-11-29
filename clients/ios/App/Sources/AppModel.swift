@@ -46,6 +46,9 @@ final class AppModel {
     var sidebar: SidebarItem?
     /// True while a notebook is open: the sidebar steps aside so the page gets the whole width.
     var writing = false
+    /// The notebook that is open. When one notebook replaces another, SwiftUI may show the new one before the old one is gone; only the one that is open here may
+    /// end `writing` when it goes.
+    var openNotebookID: UUID?
     /// Locked notebooks she opened since the app was last in the background.
     var unlocked: Set<UUID> = []
     /// Notebooks with data about children that she allowed to go to the AI since the app was last in the background.

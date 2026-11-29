@@ -80,13 +80,15 @@ extension AppModel {
         await open(notebookID: notebook.id, pageID: firstPage)
     }
 
-    /// Shows a notebook, and a page in it if given: from a search result or after a scan.
-    func open(notebookID: UUID, pageID: UUID?) async {
-        guard let notebook = try? await store.notebook(id: notebookID), await unlock(notebook) else { return }
+    /// Shows a notebook, and a page in it if given: from a search result or after a scan. False when it is gone or stayed locked.
+    @discardableResult
+    func open(notebookID: UUID, pageID: UUID?) async -> Bool {
+        guard let notebook = try? await store.notebook(id: notebookID), await unlock(notebook) else { return false }
         sidebar = notebook.subjectID.map { .folder($0) } ?? .root
         await reloadNotebooks()
         pendingPageID = pageID
         pendingNotebookID = notebook.id
+        return true
     }
 
     // MARK: Assets
