@@ -9,6 +9,8 @@ struct RootView: View {
     @State private var showSettings = false
     @State private var showSearch = false
     @State private var columns = NavigationSplitViewVisibility.doubleColumn
+    /// The sidebar steps aside while a notebook is open, unless she keeps it (PLAN-1.0 C6).
+    @AppStorage("hideSidebarWhileWriting") private var hideSidebarWhileWriting = true
     @State private var whatsNew: WhatsNewItem?
 
     var body: some View {
@@ -24,13 +26,7 @@ struct RootView: View {
                 }
                 Section("Bibliothek") {
                     Label("Alle Hefte", systemImage: "books.vertical").tag(SidebarItem.root)
-                    OutlineGroup(model.tree.nodes(), children: \.children) { node in
-                        Label { Text(node.folder.name) } icon: {
-                            Image(systemName: node.folder.closed ? "archivebox" : node.folder.symbol).foregroundStyle(Color(hex: node.folder.color))
-                        }
-                        .opacity(node.folder.closed ? 0.55 : 1)
-                        .tag(SidebarItem.folder(node.id))
-                    }
+                    SidebarTree()
                 }
                 Section {
                     Label("Noten", systemImage: "list.number").tag(SidebarItem.grades)
@@ -78,7 +74,7 @@ struct RootView: View {
             await model.syncNow()
         }
         .onChange(of: model.writing) { _, writing in
-            withAnimation { columns = writing ? .detailOnly : .doubleColumn }
+            withAnimation { columns = writing && hideSidebarWhileWriting ? .detailOnly : .doubleColumn }
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { Task { await model.consumePendingAction(); await model.syncNow() } }
