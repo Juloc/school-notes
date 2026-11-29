@@ -52,6 +52,11 @@ struct NotebookView: View {
             ToolbarItem(placement: .primaryAction) {
                 Button("Scannen", systemImage: "doc.viewfinder") { model.scannerOrigin = ScanOrigin(notebook: notebook, afterPageID: currentPageID) }
             }
+            // new tools go to the end of the bar and nothing wanders (rule 4 of PLAN-1.0)
+            ToolbarItem(placement: .primaryAction) {
+                Button(model.lassoActive ? "Auswahl beenden" : "Auswahl", systemImage: "lasso") { model.lassoActive.toggle() }
+                    .tint(model.lassoActive ? Brand.accent : nil)
+            }
         }
         .task { await load() }
         .sheet(isPresented: $showText) { PageTextSheet(notebook: notebook, pageID: currentPageID) }
@@ -76,6 +81,7 @@ struct NotebookView: View {
         .onDisappear {
             model.editingObjects = false
             model.selectedObject = nil
+            model.lassoActive = false
         }
         .onAppear {
             model.writing = true

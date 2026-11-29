@@ -16,6 +16,7 @@ struct PageView: View {
     @State private var pdfImage: UIImage?
     @State private var showSolution = false
     @State private var objects: [PageObject] = []
+    @State private var handle = CanvasHandle()
 
     var body: some View {
         let logical = PageGeometry.size(for: notebook.type)
@@ -71,12 +72,17 @@ struct PageView: View {
                     onStrokeCount: onStrokeCount,
                     onNearBottom: onNearBottom,
                     onStoreFailure: { model.storeFailed() },
-                    onChanged: { model.scheduleSync() }
+                    onChanged: { model.scheduleSync() },
+                    handle: handle
                 )
             } else {
                 ProgressView()
             }
             ObjectLayer(objects: model.editingObjects ? objects : objects.filter { $0.type == .audio }, displayWidth: displayWidth, logicalSize: CGSize(width: logical.width, height: logical.height), editable: model.editingObjects)
+            // the selection tool of our own (PLAN-1.0 B4) lies over everything while it is on
+            if model.lassoActive, strokes != nil {
+                LassoLayer(handle: handle, objects: objects, displayWidth: displayWidth, logicalSize: CGSize(width: logical.width, height: logical.height))
+            }
         }
         .overlay(alignment: .bottom) { additionsBox }
         .overlay(alignment: .topTrailing) { solutionButton }
