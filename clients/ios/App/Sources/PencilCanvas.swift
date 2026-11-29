@@ -276,11 +276,15 @@ struct PencilCanvas: UIViewRepresentable {
         }
 
         /// Sets the drawing from the app (not from the Pencil); this change itself is not saved, whoever calls it saves what it means.
+        /// PencilKit's undo knows nothing of such a change, so an undo afterwards could take away the wrong stroke, and whatever it does is synced at once. So the
+        /// steps to undo end here: after a straightened marker, a clean shape, a lasso edit or writing in the zoom window there is nothing to undo (the eraser and the
+        /// lasso's own "Rückgängig" after deleting still help).
         private func replaceDrawing(_ strokes: [PKStroke]) {
             guard let canvas else { return }
             replacing = true
             canvas.drawing = PKDrawing(strokes: strokes)
             replacing = false
+            canvas.undoManager?.removeAllActions()
         }
 
         /// Highlighter strokes lie behind everything else (PLAN-1.0 B2); the order inside each group stays.
