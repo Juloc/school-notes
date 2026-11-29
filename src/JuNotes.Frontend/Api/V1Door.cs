@@ -295,8 +295,28 @@ namespace JuNotes.Frontend.Api
                     return Results.Problem(error.Message, statusCode: error.StatusCode);
                 }
             });
-            assetApi.MapMethods("/{id:guid}", ["HEAD"], async (Guid id, HttpContext context, AssetService assets, CancellationToken ct) => await assets.ExistsAsync(id, PersonId(context), ct) ? Results.Ok() : Results.NotFound());
-            assetApi.MapGet("/{id:guid}", async (Guid id, HttpContext context, AssetService assets, CancellationToken ct) => await assets.OpenAsync(id, PersonId(context), ct) is { } file ? Results.Stream(file.Stream, file.ContentType, enableRangeProcessing: true) : Results.NotFound());
+            // Her own files, and the files that occur in a notebook shared with her (PLAN-1.0 H1): the share is asked at every request, the file has to be the sharer's.
+            assetApi.MapMethods("/{id:guid}", ["HEAD"], async (Guid id, HttpContext context, AssetService assets, ShareStore shares, CancellationToken ct) =>
+            {
+                var person = PersonId(context);
+                if (await assets.ExistsAsync(id, person, ct))
+                {
+                    return Results.Ok();
+                }
+
+                return person is { } who && await shares.OwnerOfSharedAssetAsync(who, id, ct) is { } sharer && await assets.ExistsAsync(id, sharer, ct) ? Results.Ok() : Results.NotFound();
+            });
+            assetApi.MapGet("/{id:guid}", async (Guid id, HttpContext context, AssetService assets, ShareStore shares, CancellationToken ct) =>
+            {
+                var person = PersonId(context);
+                var file = await assets.OpenAsync(id, person, ct);
+                if (file is null && person is { } who && await shares.OwnerOfSharedAssetAsync(who, id, ct) is { } sharer)
+                {
+                    file = await assets.OpenAsync(id, sharer, ct);
+                }
+
+                return file is { } found ? Results.Stream(found.Stream, found.ContentType, enableRangeProcessing: true) : Results.NotFound();
+            });
 
             // The switch for all AI functions of the person (PLAN-1.0 D3), additive: the app reads and sets its own person's.
             secured.MapGet("/me/ai", async (HttpContext context, AiSwitch ai, CancellationToken ct) =>

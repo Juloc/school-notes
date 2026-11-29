@@ -84,7 +84,9 @@ namespace JuNotes.Frontend.Admin
                     "delete from notebook_resets where owner_id = $1",
                     "delete from ai_usage_person where person_id = $1",
                     "delete from assets where owner_id = $1",
-                    "delete from shares where owner_id = $1 or recipient_id = $1",
+                    // What this person shared is taken back, not deleted: the recipients' devices are told the notebooks are gone (PLAN-1.0 H1)
+                    "update shares set revoked_at = now(), revoked_seq = nextval('change_seq') where owner_id = $1 and revoked_at is null",
+                    "delete from shares where recipient_id = $1",
                     "delete from device_tokens where person_id = $1",
                     "delete from pairing_codes where person_id = $1",
                 })
