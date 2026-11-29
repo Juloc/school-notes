@@ -220,6 +220,71 @@ namespace JuNotes.Backend.Tests
         }
 
         [RequiresDatabaseFact]
+        public async Task Without_a_readable_passphrase_no_copy_leaves_the_server_and_the_page_and_the_security_log_say_so()
+        {
+            await using var scene = await StartAsync();
+            var nas = Directory.CreateDirectory(Path.Combine(_folder, "nas")).FullName;
+
+            // No passphrase at all: the backup here is made, nothing goes to the NAS.
+            Assert.Equal(HttpStatusCode.NoContent, (await scene.SaveAsync($$"""{"code":"{{scene.Factor.Next(scene.Ada)}}","nasPath":"{{nas}}"}""")).StatusCode);
+            Assert.Equal(BackupMirror.NoPassphrase, (await ReadAsync(await scene.AdaClient.SendAsync(Admin(HttpMethod.Get, "/backups/settings")))).GetProperty("held").GetString());
+            Assert.Equal(HttpStatusCode.OK, (await scene.AdaClient.SendAsync(Admin(HttpMethod.Post, "/backups/run"))).StatusCode);
+            Assert.Empty(Directory.GetFiles(nas));
+            Assert.Contains(Directory.GetFiles(scene.Host.BackupDirectory), file => file.EndsWith(".dump", StringComparison.Ordinal));
+            var result = Assert.Single((await ReadAsync(await scene.AdaClient.SendAsync(Admin(HttpMethod.Get, "/backups/settings")))).GetProperty("results").EnumerateArray());
+            Assert.False(result.GetProperty("ok").GetBoolean());
+            Assert.Equal(BackupMirror.NoPassphrase, result.GetProperty("error").GetString());
+            Assert.Equal(1, await CountAsync(scene, "select count(*) from account_audit where event = 'backup.copies_held'"));
+
+            // A passphrase that is stored but cannot be read any more (as after the key of the server was replaced): still nothing leaves, never unencrypted.
+            Assert.Equal(HttpStatusCode.NoContent, (await scene.SaveAsync($$"""{"code":"{{scene.Factor.Next(scene.Ada)}}","passphrase":"{{Passphrase}}"}""")).StatusCode);
+            await using (var broken = scene.Database.Data.CreateCommand("update instance_settings set value = to_jsonb($1::text) where key = 'notes.backup.passphrase'"))
+            {
+                broken.Parameters.AddWithValue(Convert.ToBase64String(RandomNumberGenerator.GetBytes(48)));
+                Assert.Equal(1, await broken.ExecuteNonQueryAsync());
+            }
+
+            var view = await ReadAsync(await scene.AdaClient.SendAsync(Admin(HttpMethod.Get, "/backups/settings")));
+            Assert.Equal(BackupMirror.PassphraseUnreadable, view.GetProperty("held").GetString());
+            Assert.False(view.GetProperty("passphrase").GetProperty("set").GetBoolean());
+            Assert.Equal(HttpStatusCode.OK, (await scene.AdaClient.SendAsync(Admin(HttpMethod.Post, "/backups/run"))).StatusCode);
+            Assert.Empty(Directory.GetFiles(nas));
+            Assert.Equal(2, await CountAsync(scene, "select count(*) from account_audit where event = 'backup.copies_held'"));
+        }
+
+        [RequiresDatabaseFact]
+        public async Task Saving_one_field_leaves_the_NAS_and_Drive_of_the_environment_where_they_are()
+        {
+            var notMounted = Path.Combine(_folder, "nicht-eingehaengt");
+            await using var scene = await StartAsync(new()
+            {
+                ["Backup:CopyTo"] = notMounted,
+                ["Backup:Drive:ClientId"] = "env-client",
+                ["Backup:Drive:ClientSecret"] = "env-secret",
+                ["Backup:Drive:RefreshToken"] = "env-refresh",
+                ["Backup:Drive:FolderId"] = "env-folder",
+            });
+            var before = await ReadAsync(await scene.AdaClient.SendAsync(Admin(HttpMethod.Get, "/backups/settings")));
+            Assert.Equal("environment", before.GetProperty("nas").GetProperty("source").GetString());
+            Assert.Equal("environment", before.GetProperty("drive").GetProperty("source").GetString());
+
+            // What the page shows from the environment comes back with the passphrase (as an older page sent it): only the passphrase changes.
+            var saved = await scene.SaveAsync($$"""{"code":"{{scene.Factor.Next(scene.Ada)}}","nasPath":"{{notMounted}}","passphrase":"{{Passphrase}}","driveClientId":"env-client"}""");
+            Assert.Equal(HttpStatusCode.NoContent, saved.StatusCode);
+
+            var after = await ReadAsync(await scene.AdaClient.SendAsync(Admin(HttpMethod.Get, "/backups/settings")));
+            Assert.Equal("environment", after.GetProperty("nas").GetProperty("source").GetString());
+            Assert.Equal(notMounted, after.GetProperty("nas").GetProperty("path").GetString());
+            Assert.Equal("environment", after.GetProperty("drive").GetProperty("source").GetString());
+            Assert.True(after.GetProperty("drive").GetProperty("connected").GetBoolean());
+            Assert.Equal("settings", after.GetProperty("passphrase").GetProperty("source").GetString());
+            var text = await scene.SettingsTextAsync();
+            Assert.DoesNotContain(JuNotes.Frontend.Admin.BackupSettings.NasKey, text, StringComparison.Ordinal);
+            Assert.DoesNotContain(JuNotes.Frontend.Admin.BackupSettings.ClientIdKey, text, StringComparison.Ordinal);
+            Assert.Equal(1, await CountAsync(scene, "select count(*) from account_audit where event = 'backup.settings_changed' and detail = 'passphrase'"));
+        }
+
+        [RequiresDatabaseFact]
         public async Task Connecting_Google_Drive_takes_the_way_back_only_once_in_the_same_browser_and_keeps_only_an_encrypted_token()
         {
             await using var scene = await StartAsync();

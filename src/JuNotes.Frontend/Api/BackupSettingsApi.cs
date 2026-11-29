@@ -7,7 +7,7 @@ using JuNotes.Frontend.Admin;
 
 namespace JuNotes.Frontend.Api
 {
-    public sealed record BackupSettingsRequest(string? Code, string? NasPath, string? Passphrase, bool? ClearPassphrase, string? DriveClientId, string? DriveClientSecret);
+    public sealed record BackupSettingsRequest(string? Code, string? NasPath, string? Passphrase, string? DriveClientId, string? DriveClientSecret);
 
     public sealed record SecondFactorRequest(string? Code);
 
@@ -30,6 +30,8 @@ namespace JuNotes.Frontend.Api
                     nas = new { path = view.NasPath, source = view.NasSource },
                     passphrase = new { set = view.PassphraseSet, source = view.PassphraseSource, minLength = BackupSettings.MinPassphrase },
                     drive = new { clientId = view.DriveClientId, secretSet = view.DriveSecretSet, connected = view.DriveConnected, source = view.DriveSource, redirectUri = RedirectUri(ctx) },
+                    // Why no copy goes to the NAS or Drive (no passphrase, or one that cannot be read), or null.
+                    held = view.CopiesHeld,
                     results = view.Results.Select(result => new { destination = result.Destination, ok = result.Ok, error = result.Error, at = result.At }),
                 });
             });
@@ -41,7 +43,9 @@ namespace JuNotes.Frontend.Api
                     return refused.ToHttp();
                 }
 
-                if (await settings.SaveAsync(body.NasPath, body.Passphrase, body.ClearPassphrase == true, body.DriveClientId, body.DriveClientSecret, ctx.RequestAborted) is { } code)
+                // There is no way to take the passphrase away: copies never leave without one (owner's rule of 29.11.2026); a new one replaces it.
+                var (code, changed) = await settings.SaveAsync(body.NasPath, body.Passphrase, body.DriveClientId, body.DriveClientSecret, ctx.RequestAborted);
+                if (code is not null)
                 {
                     return Error.Invalid(code, code switch
                     {
@@ -52,8 +56,11 @@ namespace JuNotes.Frontend.Api
                 }
 
                 // Which parts changed, never the values.
-                var changed = new[] { body.NasPath is not null ? "NAS folder" : null, body.Passphrase is not null || body.ClearPassphrase == true ? "passphrase" : null, body.DriveClientId is not null || body.DriveClientSecret is { Length: > 0 } ? "Drive client" : null }.OfType<string>();
-                await audit.AddAsync(ctx.Person().UserName, "backup.settings_changed", ctx.ClientIp(), string.Join(", ", changed), ctx.RequestAborted);
+                if (changed.Count > 0)
+                {
+                    await audit.AddAsync(ctx.Person().UserName, "backup.settings_changed", ctx.ClientIp(), string.Join(", ", changed), ctx.RequestAborted);
+                }
+
                 return Results.NoContent();
             });
 
