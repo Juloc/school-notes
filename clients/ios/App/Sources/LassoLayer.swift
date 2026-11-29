@@ -24,6 +24,11 @@ struct LassoLayer: View {
     @State private var lifted: (image: UIImage, rect: CGRect)?
     @State private var offset: CGSize = .zero
     @State private var factor: CGFloat = 1
+    /// True while a finger or the Pencil is on the loop, the box or the handle. A gesture the system cancels (the app goes to the background, a system gesture, the
+    /// scroll view takes over) never ends, it only resets these; then the lifted strokes are put back (see `gestureReset`).
+    @GestureState private var looping = false
+    @GestureState private var moving = false
+    @GestureState private var scaling = false
 
     private static let colors = ["#1d1d1f", "#1d2a8f", "#c0262d", "#2e7d32", "#ef6c00", "#6a1b9a"]
 
@@ -45,17 +50,40 @@ struct LassoLayer: View {
             if let selection { selectionView(selection) }
         }
         .overlay(alignment: .top) { if let selection { actions(selection) } }
+        .onChange(of: looping || moving || scaling) { _, active in if !active { gestureReset() } }
+        // turning the selection off, leaving the notebook: lifted strokes go back onto the page
+        .onDisappear { putBack() }
+    }
+
+    /// Runs after a gesture is over, whether it ended or was cancelled. After an end, `onEnded` has already written the edit; after a cancel the strokes are still
+    /// lifted and go back as they were. Deferred, so it comes after `onEnded` whichever of the two SwiftUI calls first.
+    private func gestureReset() {
+        Task { @MainActor in
+            guard !looping, !moving, !scaling else { return }
+            path = []
+            putBack()
+        }
+    }
+
+    /// Puts lifted strokes back unchanged and forgets the drag.
+    private func putBack() {
+        if lifted != nil { handle.finish(removing: [], adding: []) }
+        lifted = nil
+        offset = .zero
+        factor = 1
     }
 
     // MARK: The loop
 
     private var loopGesture: some Gesture {
         DragGesture(minimumDistance: 0)
+            .updating($looping) { _, state, _ in state = true }
             .onChanged { value in path.append(value.location) }
             .onEnded { _ in
                 defer { path = [] }
                 if selection != nil {
                     // a touch outside the box ends the selection
+                    putBack()
                     selection = nil
                     return
                 }
@@ -111,6 +139,7 @@ struct LassoLayer: View {
 
     private var moveGesture: some Gesture {
         DragGesture(minimumDistance: 4)
+            .updating($moving) { _, state, _ in state = true }
             .onChanged { value in
                 liftIfNeeded()
                 offset = CGSize(width: value.translation.width / scale, height: value.translation.height / scale)
@@ -123,12 +152,13 @@ struct LassoLayer: View {
 
     private func scaleGesture(width: CGFloat) -> some Gesture {
         DragGesture(minimumDistance: 4)
+            .updating($scaling) { _, state, _ in state = true }
             .onChanged { value in
                 liftIfNeeded()
                 factor = Self.factor(forDrag: value.translation.width, startWidth: width)
             }
             .onEnded { value in
-                guard let box = selection?.box else { return }
+                guard let box = selection?.box else { putBack(); return }
                 commit(.scale(factor: Double(Self.factor(forDrag: value.translation.width, startWidth: width)), aroundX: box.minX, aroundY: box.minY))
             }
     }
@@ -148,16 +178,16 @@ struct LassoLayer: View {
 
     /// Writes one edit: the selected strokes become new strokes (the old ones are deleted), the objects change in place; the box follows.
     private func commit(_ edit: SelectionEdit) {
-        guard let current = selection else { return }
+        guard let current = selection else { putBack(); return }
+        if case .move(let dx, let dy) = edit, abs(dx) < 1, abs(dy) < 1 {
+            // hardly moved: the strokes simply go back
+            putBack()
+            return
+        }
         defer {
             lifted = nil
             offset = .zero
             factor = 1
-        }
-        if case .move(let dx, let dy) = edit, abs(dx) < 1, abs(dy) < 1 {
-            // hardly moved: the strokes simply go back
-            handle.finish(removing: [], adding: [])
-            return
         }
         let old = handle.strokes(ids: Set(current.strokeIDs))
         let edited = old.map { stroke -> Stroke in
@@ -172,6 +202,7 @@ struct LassoLayer: View {
     }
 
     private func delete(_ current: LassoSelection) {
+        putBack()
         handle.finish(removing: Set(current.strokeIDs), adding: [])
         let held = selectedObjects(current)
         Task { for object in held { await model.delete(object) } }
@@ -180,6 +211,7 @@ struct LassoLayer: View {
 
     /// A copy a little to the side, which is then the selection.
     private func copy(_ current: LassoSelection) {
+        putBack()
         let shift = SelectionEdit.move(dx: 24, dy: 24)
         let copies = handle.strokes(ids: Set(current.strokeIDs)).map { stroke -> Stroke in
             var duplicate = stroke.applying(shift)
@@ -202,6 +234,7 @@ struct LassoLayer: View {
 
     /// One stroke that was meant to be a shape becomes the clean shape, for the case that holding the Pencil at the end did not do it.
     private func straighten(_ current: LassoSelection) {
+        putBack()
         guard current.strokeIDs.count == 1, current.objectIDs.isEmpty, let stroke = handle.strokes(ids: Set(current.strokeIDs)).first,
               let shape = ShapeRecognizer.recognize(stroke.points.map { Vec($0.x, $0.y) }) else {
             model.notice = "Daraus ließ sich keine Form erkennen."
@@ -231,7 +264,7 @@ struct LassoLayer: View {
             }
             Button { copy(current) } label: { Image(systemName: "plus.square.on.square") }.accessibilityLabel("Kopieren")
             Button(role: .destructive) { delete(current) } label: { Image(systemName: "trash") }.accessibilityLabel("Löschen")
-            Button { selection = nil } label: { Image(systemName: "checkmark.circle.fill") }.accessibilityLabel("Fertig")
+            Button { putBack(); selection = nil } label: { Image(systemName: "checkmark.circle.fill") }.accessibilityLabel("Fertig")
         }
         .font(.title3)
         .padding(.horizontal, 16)
