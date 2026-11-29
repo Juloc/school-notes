@@ -62,6 +62,10 @@ final class AppModel {
     var tabs = AppModel.loadTabs()
     /// A tap on a link asks the open notebook to go to a page (PLAN-1.0 C4).
     var linkRequest: LinkRequest?
+    /// The front of a flashcard she is making from her handwriting, waiting for the back (PLAN-1.0 D1): the file of its picture.
+    var cardFrontImageID: UUID?
+    /// The strips that hide an answer and are open at the moment (PLAN-1.0 D2); not saved, so a notebook always opens with every strip shut.
+    var revealedCovers: Set<UUID> = []
     var tabTitles: [UUID: String] = [:]
     var leaveRevision = 0
     /// The zoom window at the foot of the notebook is open (PLAN-1.0 B5), for which page, and which part of it the frame shows.

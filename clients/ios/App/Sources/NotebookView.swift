@@ -130,6 +130,7 @@ struct NotebookView: View {
             model.writing = true
             model.applyCurrentPen()
             model.noteOpened(notebook)
+            model.revealedCovers.removeAll()
         }
         .onChange(of: currentPageID) { _, id in
             if let id { model.rememberPage(id, in: notebook.id) }
@@ -151,6 +152,11 @@ struct NotebookView: View {
             Button("Sticker und Washi-Tape", systemImage: "face.smiling") { showStickers = true }
             Button("Sprachaufnahme", systemImage: "mic") { showRecorder = true }
             Button("Verweis auf eine Seite", systemImage: "arrow.turn.up.right") { showLinkPicker = true }
+            Button("Abdeckstreifen", systemImage: "eye.slash") {
+                guard let pageID = currentPageID else { return }
+                Task { await model.addObject(.cover, on: pageID, color: "#6c5ce7") }
+            }
+            Button("Alle Streifen zudecken", systemImage: "eye.slash.circle") { model.revealedCovers.removeAll() }
             Divider()
             Button("Erkannte Schrift als Text", systemImage: "text.viewfinder") {
                 guard let pageID = currentPageID else { return }

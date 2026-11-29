@@ -68,7 +68,7 @@ struct PageView: View {
                 .allowsHitTesting(false)
             }
             // Photos, text boxes and stickers lie under her handwriting; while they are being edited they come to the front.
-            ObjectLayer(objects: model.editingObjects ? [] : objects.filter { $0.type != .audio && $0.type != .link }, displayWidth: displayWidth, logicalSize: CGSize(width: logical.width, height: logical.height), editable: false)
+            ObjectLayer(objects: model.editingObjects ? [] : objects.filter { $0.type != .audio && $0.type != .link && $0.type != .cover }, displayWidth: displayWidth, logicalSize: CGSize(width: logical.width, height: logical.height), editable: false)
                 .allowsHitTesting(false)
             if let strokes {
                 PencilCanvas(
@@ -88,14 +88,14 @@ struct PageView: View {
             } else {
                 ProgressView()
             }
-            ObjectLayer(objects: model.editingObjects ? objects : objects.filter { $0.type == .audio || $0.type == .link }, displayWidth: displayWidth, logicalSize: CGSize(width: logical.width, height: logical.height), editable: model.editingObjects)
+            ObjectLayer(objects: model.editingObjects ? objects : objects.filter { $0.type == .audio || $0.type == .link || $0.type == .cover }, displayWidth: displayWidth, logicalSize: CGSize(width: logical.width, height: logical.height), editable: model.editingObjects)
             // the links of an imported PDF lie over the writing, so a tap on one is for the link (a stroke is made with the Pencil, a tap with a finger)
             if case .pdf(let assetID, let index) = page.content, !model.editingObjects {
                 pdfLinks(assetID: assetID, index: index)
             }
             // the selection tool of our own (PLAN-1.0 B4) lies over everything while it is on
             if model.lassoActive, strokes != nil {
-                LassoLayer(handle: handle, objects: objects, displayWidth: displayWidth, logicalSize: CGSize(width: logical.width, height: logical.height))
+                LassoLayer(pageID: page.id, subjectID: model.subject(of: notebook)?.id, handle: handle, objects: objects, displayWidth: displayWidth, logicalSize: CGSize(width: logical.width, height: logical.height))
             }
         }
         .overlay(alignment: .bottom) { additionsBox }
