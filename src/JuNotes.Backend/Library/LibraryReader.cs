@@ -37,7 +37,7 @@ namespace JuNotes.Backend.Library
     // A mark and a card as the iPad syncs them, for lists in the web: no average is computed here (the rules of the school year live on the iPad).
     public sealed record GradeInfo(Guid Id, Guid SubjectId, double Value, string Category, double? Weight, DateTimeOffset? Date, string Title);
 
-    public sealed record CardInfo(Guid Id, Guid SubjectId, string Front, string Back);
+    public sealed record CardInfo(Guid Id, Guid SubjectId, string Front, string Back, Guid? FrontAssetId = null, Guid? BackAssetId = null);
 
     public sealed record StrokeInfo(Guid Id, string Tool, string Color, double Width, IReadOnlyList<(double X, double Y)> Points);
 
@@ -154,7 +154,7 @@ namespace JuNotes.Backend.Library
             {
                 if (parent is { } subject && Text(payload, "front") is { } front)
                 {
-                    result.Add(new CardInfo(id, subject, front, Text(payload, "back") ?? string.Empty));
+                    result.Add(new CardInfo(id, subject, front, Text(payload, "back") ?? string.Empty, Guid.TryParse(Text(payload, "frontImageID"), out var frontImage) ? frontImage : null, Guid.TryParse(Text(payload, "backImageID"), out var backImage) ? backImage : null));
                 }
             }
 

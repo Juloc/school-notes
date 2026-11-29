@@ -77,26 +77,33 @@ public struct Flashcard: SyncEntity {
     /// The page it came from, so a wrong answer can lead back to the notes.
     public var sourcePageID: UUID?
     public var schedule: CardSchedule
+    /// A side made of her own handwriting (PLAN-1.0 D1): a picture of what she selected, kept like a scan. The text of that side is empty then.
+    public var frontImageID: UUID?
+    public var backImageID: UUID?
 
     public var parentID: UUID? { subjectID }
 
-    public init(id: UUID = UUID(), subjectID: UUID, front: String, back: String, sourcePageID: UUID? = nil, schedule: CardSchedule = CardSchedule()) {
+    public init(id: UUID = UUID(), subjectID: UUID, front: String, back: String, sourcePageID: UUID? = nil, schedule: CardSchedule = CardSchedule(), frontImageID: UUID? = nil, backImageID: UUID? = nil) {
         self.id = id
         self.subjectID = subjectID
         self.front = front
         self.back = back
         self.sourcePageID = sourcePageID
         self.schedule = schedule
+        self.frontImageID = frontImageID
+        self.backImageID = backImageID
     }
 
-    enum CodingKeys: String, CodingKey { case front, back, sourcePageID, schedule }
+    enum CodingKeys: String, CodingKey { case front, back, sourcePageID, schedule, frontImageID, backImageID }
 
     public init(from decoder: any Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         id = UUID()
         subjectID = UUID()
-        front = try values.decode(String.self, forKey: .front)
-        back = try values.decode(String.self, forKey: .back)
+        front = try values.decodeIfPresent(String.self, forKey: .front) ?? ""
+        back = try values.decodeIfPresent(String.self, forKey: .back) ?? ""
+        frontImageID = try values.decodeIfPresent(UUID.self, forKey: .frontImageID)
+        backImageID = try values.decodeIfPresent(UUID.self, forKey: .backImageID)
         sourcePageID = try values.decodeIfPresent(UUID.self, forKey: .sourcePageID)
         schedule = try values.decodeIfPresent(CardSchedule.self, forKey: .schedule) ?? CardSchedule()
     }

@@ -91,6 +91,19 @@ namespace JuNotes.Backend.Tests
                 Assert.Equal(842, plain.GetProperty("height").GetDouble());
                 Assert.Equal(HttpStatusCode.NotFound, (await scene.BClient.GetAsync(Url($"/api/web/v1/pages/{own}"))).StatusCode);
 
+                // a card whose sides are her handwriting (D1): the pictures are files of the owner, read through her own path
+                var front = Guid.Parse("50000000-0000-0000-0000-0000000000e1");
+                var back = Guid.Parse("50000000-0000-0000-0000-0000000000e2");
+                await scene.Host.Services.GetRequiredService<SyncService>().PushAsync(new PushRequest(
+                [
+                    Row("card", Guid.Parse("50000000-0000-0000-0000-0000000000e3"), Folder, $$$"""{"front":"","back":"","frontImageID":"{{{front}}}","backImageID":"{{{back}}}"}"""),
+                ]), new SyncOwner(scene.A, "ada", "test"), null, default);
+                var cards = await JsonAsync(await scene.AClient.GetAsync(Url("/api/web/v1/cards")));
+                var handwritten = cards.GetProperty("items").EnumerateArray().Single(card => card.TryGetProperty("frontAssetId", out _));
+                Assert.Equal(front.ToString(), handwritten.GetProperty("frontAssetId").GetString());
+                Assert.Equal(back.ToString(), handwritten.GetProperty("backAssetId").GetString());
+                Assert.Empty((await JsonAsync(await scene.BClient.GetAsync(Url("/api/web/v1/cards")))).GetProperty("items").EnumerateArray());
+
                 // a picture as paper (C3): the page names it, has no printed ruling of its own, and the file is read through the owner's path only
                 var paper = Guid.Parse("50000000-0000-0000-0000-0000000000d2");
                 var onPaper = Guid.Parse("50000000-0000-0000-0000-0000000000a4");
