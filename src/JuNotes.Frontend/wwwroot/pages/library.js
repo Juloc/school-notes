@@ -4,6 +4,7 @@ import { h, icon, api, field, emptyState, badge, notice } from '/base/base.js';
 import { API, listAll, coverEl, dotEl, pictureEl } from './util.js';
 import { shareDialog } from './shares.js';
 import { resetDialog } from './history.js';
+import { writeButton } from './draw.js';
 
 const folderIcon = (folder) => (folder.isSubject ? 'file' : 'folder');
 
@@ -121,6 +122,8 @@ async function showPage(id, shared) {
     if (page.printedText) sheet.append(h('div', { class: 'printed', text: page.printedText }));
   }
   const body = h('div', { class: 'page stack' }, sheet);
+  // writing on the page (PLAN-1.0 G2): only on her own pages, not on a shared one and not on a whiteboard
+  if (!shared && !board) body.prepend(h('div', { class: 'cluster' }, writeButton({ sheet, layer, view, page })));
   if (!board && page.solution) body.append(h('details', { class: 'card' }, h('summary', { text: t('lib.solution') }), h('p', { class: 'pre', text: page.solution })));
   if (!board && page.additions.length) body.append(h('section', { class: 'card stack s' }, h('h2', { class: 'card-title', text: t('lib.additions') }), page.additions.map((a) => h('p', { class: 'pre', text: a }))));
   const link = (target, label, ic) => (target

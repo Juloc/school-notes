@@ -40,3 +40,10 @@ details.card > summary { cursor: pointer; font-weight: 600; }
 
 /* the words that were found in the handwriting */
 mark { background: Mark; color: MarkText; border-radius: 2px; padding: 0 2px; }
+
+/* writing in the browser (PLAN-1.0 G2) */
+.write-canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: crosshair; }
+.write-bar { flex-wrap: wrap; align-items: center; }
+.write-color { inline-size: 2rem; block-size: 2rem; border-radius: 50%; border: 2px solid transparent; padding: 0; cursor: pointer; }
+.write-color[aria-pressed='true'] { border-color: Highlight; }
+.write-bar .btn[aria-pressed='true'] { outline: 2px solid Highlight; }
