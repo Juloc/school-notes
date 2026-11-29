@@ -70,6 +70,8 @@ unsignierte `.ipa`, Docker-Image und `compose.yaml`.
 
 **Phase C des [Plans bis 1.0](PLAN-1.0.md), Seiten und Ordnung (29.11.2026, Branch `build/c-seiten`):** Seitengrößen und Querformat, Papier je Seite, eigene Vorlagen aus PDF oder Bild, Inhalt mit benannten Lesezeichen, Verweise auf Seiten und Links in PDFs, mehrere Seiten auf einmal, Baum mit Heften in der Seitenleiste, Doppelseite. **Nur übersetzt und im Kern getestet, nie am iPad.**
 
+**Phase D des [Plans bis 1.0](PLAN-1.0.md), Lernen mit der Handschrift (29.11.2026, Branch `build/d-lernen`):** Karteikarte aus dem Lasso (Vorder- und Rückseite als Handschrift, ohne KI), Abdeckstreifen auf der Seite, ein Schalter, der alle KI-Funktionen ausschaltet (App und Web, die Verwaltung sieht ihn). **App-Teile nur übersetzt und im Kern getestet, nie am iPad.**
+
 ## Nicht geprüft
 
 - **Die App auf einem echten iPad.** Offen sind: wie sich das Schreiben anfühlt, ob PencilKit-Striche sauber wiedererkannt und synchronisiert
