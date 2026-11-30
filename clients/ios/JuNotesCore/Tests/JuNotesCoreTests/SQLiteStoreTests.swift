@@ -281,5 +281,92 @@ struct SQLiteStoreTests {
 
         #expect(Set(try await store.allNotebooks().map(\.title)) == ["A", "B", "C"])
     }
+
+    // ---------- shared notebooks (PLAN-1.0 H1, H2) ----------
+
+    private func sharedRoot(_ mode: String, seq: Int64 = 1) -> SyncRecord {
+        SyncRecord(kind: .notebook, id: uuid(40), payload: .object(["title": .string("Brüche"), "createdAt": .string("2026-11-01T08:00:00Z"), "sharedBy": .string("Ada"), "shareMode": .string(mode)]), seq: seq)
+    }
+
+    private func sharedRows(_ mode: String) -> [SyncRecord] {
+        [
+            sharedRoot(mode),
+            SyncRecord(kind: .page, id: uuid(41), parentID: uuid(40), payload: .object(["sort": .string("a")]), seq: 2),
+            SyncRecord(kind: .stroke, id: uuid(42), parentID: uuid(41), payload: .object(["tool": .string("pen"), "color": .string("#000000"), "width": .number(2), "points": .array([])]), seq: 3),
+        ]
+    }
+
+    @Test func aNotebookSharedForReadingShowsButNothingOfHersGoesIntoIt() async throws {
+        let store = try store()
+        try await store.apply(sharedRows("read"), cursor: 3)
+        #expect(try await store.notebook(id: uuid(40))?.sharedBy == "Ada")
+
+        try await store.put(Stroke(id: uuid(43), points: []), on: uuid(41))
+        try await store.put(Page(id: uuid(44), notebookID: uuid(40), sort: "b"))
+        var renamed = try #require(try await store.notebook(id: uuid(40)))
+        renamed.title = "Umgetauft"
+        try await store.put(renamed)
+
+        #expect(try await store.pendingCount() == 0)
+        #expect(try await store.strokes(pageID: uuid(41)).map(\.id) == [uuid(42)])
+        #expect(try await store.notebook(id: uuid(40))?.title == "Brüche")
+    }
+
+    @Test func aNotebookSharedForWritingTakesHerStrokesAndPagesButNotAChangeOfItself() async throws {
+        let store = try store()
+        try await store.apply(sharedRows("write"), cursor: 3)
+
+        try await store.put(Stroke(id: uuid(43), points: []), on: uuid(41))
+        try await store.put(Page(id: uuid(44), notebookID: uuid(40), sort: "b"))
+        var renamed = try #require(try await store.notebook(id: uuid(40)))
+        renamed.title = "Umgetauft"
+        try await store.put(renamed)
+
+        #expect(try await store.pendingCount() == 2)
+        #expect(try await store.notebook(id: uuid(40))?.title == "Brüche")
+    }
+
+    @Test func takingAShareBackRemovesTheNotebookItsPagesItsStrokesItsSearchAndWhatWaits() async throws {
+        let store = try store()
+        try await store.apply(sharedRows("write"), cursor: 3)
+        try await store.put(Stroke(id: uuid(43), points: []), on: uuid(41))
+        try await store.index(pageID: uuid(41), notebookID: uuid(40), text: "geteilt")
+        try await store.put(Notebook(id: uuid(50), title: "Meins", createdAt: created))
+
+        try await store.apply([SyncRecord(kind: .notebook, id: uuid(40), payload: .object(["sharedRevoked": .bool(true)]), deleted: true, seq: 9)], cursor: 9)
+
+        #expect(try await store.notebook(id: uuid(40)) == nil)
+        #expect(try await store.page(id: uuid(41)) == nil)
+        #expect(try await store.strokes(pageID: uuid(41)).isEmpty)
+        #expect(try await store.search("geteilt").isEmpty)
+        #expect(try await store.pendingChanges(limit: 10).map(\.change.id) == [uuid(50)])
+        #expect(try await store.cursor() == 9)
+
+        // shared again: everything comes back
+        try await store.apply(sharedRows("read").map { var record = $0; record.seq += 10; return record }, cursor: 13)
+        #expect(try await store.strokes(pageID: uuid(41)).map(\.id) == [uuid(42)])
+    }
+
+    @Test func aSharedNotebookInTheOwnersTrashIsNotInHers() async throws {
+        let store = try store()
+        var root = sharedRoot("read")
+        if case .object(var fields)? = root.payload { fields["trashedAt"] = .string("2026-11-20T08:00:00Z"); root.payload = .object(fields) }
+        try await store.apply([root], cursor: 1)
+
+        #expect(try await store.trashedNotebooks().isEmpty)
+        #expect(try await store.notebooks(subjectID: nil).isEmpty)
+    }
+
+    @Test func reloadingFromTheServerEmptiesTheDeviceAndStartsTheCursorAgain() async throws {
+        let store = try store()
+        try await store.apply(sharedRows("read"), cursor: 3)
+        try await store.put(Notebook(id: uuid(50), title: "Meins", createdAt: created))
+
+        try await store.reloadFromServer()
+
+        #expect(try await store.allNotebooks().isEmpty)
+        #expect(try await store.pendingCount() == 0)
+        #expect(try await store.cursor() == 0)
+    }
 }
 #endif

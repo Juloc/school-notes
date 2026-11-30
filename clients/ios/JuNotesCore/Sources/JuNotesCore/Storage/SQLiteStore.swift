@@ -118,7 +118,10 @@ public actor SQLiteStore: SyncStore {
     // MARK: Local writes
 
     /// What she does: it shows at once and waits in the outbox until the next sync.
+    /// A change to a notebook somebody else shared with her is kept only where the share allows it (PLAN-1.0 H2): never the notebook itself, and in one shared for reading
+    /// nothing. Such a change is dropped here, before it shows or waits, so the outbox never holds what the server would refuse.
     public func write(_ change: SyncChange) throws {
+        guard try mayWrite(change) else { return }
         try database.transaction {
             try upsert(change, fromServer: false)
             try database.run("insert into outbox (kind, id, parent_id, payload, deleted) values (?, ?, ?, ?, ?)", values(of: change))
@@ -153,8 +156,9 @@ public actor SQLiteStore: SyncStore {
         try decoded(kind: .notebook, parent: nil, filterParent: false).compactMap { try? Notebook.decode($0) }.filter { $0.trashedAt == nil }
     }
 
+    /// Her own notebooks in the trash; a shared one that its owner put in the trash is not hers to restore or delete, it is just not shown.
     public func trashedNotebooks() throws -> [Notebook] {
-        try decoded(kind: .notebook, parent: nil, filterParent: false).compactMap { try? Notebook.decode($0) }.filter { $0.trashedAt != nil }
+        try decoded(kind: .notebook, parent: nil, filterParent: false).compactMap { try? Notebook.decode($0) }.filter { $0.trashedAt != nil && !$0.isShared }
     }
 
     /// Every page in the trash, of any notebook (PLAN-1.0 A2).
@@ -303,13 +307,60 @@ public actor SQLiteStore: SyncStore {
     public func apply(_ records: [SyncRecord], cursor: Int64) async throws {
         try database.transaction {
             for record in records {
+                // A share taken back: everything of that notebook leaves the device (PLAN-1.0 H1). Only a notebook that came as shared; her own is never removed so.
+                if SharedNotebooks.isRevocation(record) {
+                    if try notebook(id: record.id)?.isShared ?? true { try removeShared(record.id) }
+                    continue
+                }
                 try upsert(SyncChange(kind: record.kind, id: record.id, parentID: record.parentID, payload: record.payload, deleted: record.deleted), fromServer: true)
             }
             try database.run("insert into meta (key, value) values ('cursor', ?) on conflict (key) do update set value = excluded.value", [.text(String(cursor))])
         }
     }
 
+    /// "Neu vom Server laden": everything on the device goes, also what still waits to be sent, and the next sync fetches the state of the server from the start.
+    /// Only on her explicit yes (the app asks first and says how many changes are lost); the files stay.
+    public func reloadFromServer() throws {
+        try database.transaction {
+            try database.execute("delete from entities; delete from outbox; delete from page_text; delete from meta where key = 'cursor';")
+        }
+    }
+
     // MARK: Internals
+
+    /// The notebook a change belongs to, as the device knows it: the notebook itself, the notebook of a page, the notebook of the page under a stroke or object.
+    private func root(of kind: EntityKind, id: UUID?, parent: UUID?) throws -> Notebook? {
+        switch kind {
+        case .notebook: return try id.flatMap { try notebook(id: $0) }
+        case .page: return try parent.flatMap { try notebook(id: $0) }
+        case .stroke, .object:
+            guard let parent else { return nil }
+            let notebookID = try database.query("select parent_id from entities where kind = 'page' and id = ?", [.text(parent.uuidString)]) { $0.text(0).flatMap(UUID.init(uuidString:)) }.first.flatMap { $0 }
+            return try notebookID.flatMap { try notebook(id: $0) }
+        case .subject, .grade, .card: return nil
+        }
+    }
+
+    /// Both where the row is now and where the change puts it have to allow it (a page is not taken out of a shared notebook, nor put into one shared for reading).
+    private func mayWrite(_ change: SyncChange) throws -> Bool {
+        guard SharedNotebooks.mayWrite(change, root: try root(of: change.kind, id: change.id, parent: change.parentID)) else { return false }
+        let current = try database.query("select parent_id from entities where kind = ? and id = ?", [.text(change.kind.rawValue), .text(change.id.uuidString)]) { $0.text(0).flatMap(UUID.init(uuidString:)) }.first.flatMap { $0 }
+        guard let current, current != change.parentID else { return true }
+        return SharedNotebooks.mayWrite(change, root: try root(of: change.kind, id: change.id, parent: current))
+    }
+
+    /// Removes a shared notebook with its pages, what lies on them, their search text and any change of hers to them that still waits.
+    private func removeShared(_ notebookID: UUID) throws {
+        let id = SQLiteValue.text(notebookID.uuidString)
+        let pages = "select id from entities where kind = 'page' and parent_id = ?"
+        try database.run("delete from outbox where kind in ('stroke', 'object') and parent_id in (\(pages))", [id])
+        try database.run("delete from outbox where kind = 'page' and parent_id = ?", [id])
+        try database.run("delete from outbox where kind = 'notebook' and id = ?", [id])
+        try database.run("delete from page_text where notebook_id = ?", [id])
+        try database.run("delete from entities where kind in ('stroke', 'object') and parent_id in (\(pages))", [id])
+        try database.run("delete from entities where kind = 'page' and parent_id = ?", [id])
+        try database.run("delete from entities where kind = 'notebook' and id = ?", [id])
+    }
 
     /// Strokes are only added or deleted. Anything else the server sends gives way to a change of hers that is still waiting to go out,
     /// which will win on the server anyway; this keeps the screen from jumping back and forth.
