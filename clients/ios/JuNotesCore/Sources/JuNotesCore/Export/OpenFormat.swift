@@ -50,6 +50,16 @@ public enum OpenFormat {
         return String(result.prefix(40)).trimmingCharacters(in: CharacterSet(charactersIn: "-"))
     }
 
+    /// The name of a file in `files/`: the id without hyphens, lower case, and the extension from the first bytes. The same as the web export writes.
+    public static func fileName(for asset: UUID, data: Data) -> String {
+        asset.uuidString.lowercased().replacingOccurrences(of: "-", with: "") + "." + fileExtension(for: data)
+    }
+
+    /// The export could not be made (a value that cannot be written as JSON); the app says so and makes no ZIP.
+    public struct Failure: Error, Sendable, Equatable {
+        public var reason: String
+    }
+
     public static func folderName(for notebook: Notebook) -> String { slug(notebook.title) + "-" + String(notebook.id.uuidString.lowercased().replacingOccurrences(of: "-", with: "").prefix(8)) }
 
     /// The extension of a file by its first bytes (the files are JPEG, PNG or PDF).
@@ -62,7 +72,7 @@ public enum OpenFormat {
     }
 
     /// `notebook.json` and the pages of one notebook as SVG; `fileNames` says which asset ended up under which name in `files/`.
-    public static func files(notebook: Notebook, folder: [String], pages: [ExportPage], fileNames: [UUID: String], now: Date = Date()) -> [ExportFile] {
+    public static func files(notebook: Notebook, folder: [String], pages: [ExportPage], fileNames: [UUID: String], now: Date = Date()) throws -> [ExportFile] {
         var result: [ExportFile] = []
         var listed: [[String: Any]] = []
         for (index, entry) in pages.enumerated() {
@@ -72,7 +82,7 @@ public enum OpenFormat {
             let page = entry.page
             let ruled = page.content == .drawing && page.customPaper == nil
             let template = ruled ? (page.template ?? notebook.template) : .blank
-            result.append(ExportFile(path: name, data: Data(svg(size: size, template: template, strokes: entry.strokes, objects: entry.objects, fileNames: fileNames).utf8)))
+            result.append(ExportFile(path: name, data: Data(svg(size: size, template: template, strokes: entry.strokes, objects: entry.objects, fileNames: fileNames, backdrop: backdrop(of: page, fileNames: fileNames)).utf8)))
             var item: [String: Any] = ["id": page.id.uuidString.lowercased(), "number": number, "width": size.width, "height": size.height, "svg": name]
             if let template = page.template { item["template"] = template.rawValue }
             if let heading = page.heading { item["heading"] = heading }
@@ -91,14 +101,32 @@ public enum OpenFormat {
         if let size = notebook.pageSize { book["pageSize"] = size.rawValue }
         if notebook.landscape { book["landscape"] = true }
         book["createdAt"] = ISO8601DateFormatter().string(from: notebook.createdAt)
-        result.append(ExportFile(path: "notebook.json", data: json(book)))
+        if let cover = notebook.cover {
+            var entry: [String: Any] = ["style": cover.style.rawValue, "colorA": cover.colorA, "colorB": cover.colorB]
+            if let emoji = cover.emoji { entry["emoji"] = emoji }
+            if let asset = cover.assetID, let name = fileNames[asset] { entry["file"] = "files/" + name }
+            book["cover"] = entry
+        }
+        result.append(ExportFile(path: "notebook.json", data: try json(book)))
         return result
     }
 
-    public static func manifest(notebooks: [(id: UUID, title: String, path: String)], now: Date) -> ExportFile {
+    /// The picture under the strokes: a scan, or a picture the page was given as paper; a PDF cannot be an image in a browser, so a PDF page has none (OPEN-FORMAT.md).
+    static func backdrop(of page: Page, fileNames: [UUID: String]) -> String? {
+        let asset: UUID?
+        switch page.content {
+        case .scan(let id): asset = id
+        case .drawing: asset = page.customPaper.flatMap { $0.isPDF ? nil : $0.assetID }
+        case .pdf: asset = nil
+        }
+        guard let asset, let name = fileNames[asset], name.hasSuffix(".jpg") || name.hasSuffix(".png") else { return nil }
+        return name
+    }
+
+    public static func manifest(notebooks: [(id: UUID, title: String, path: String)], now: Date) throws -> ExportFile {
         let list = notebooks.map { ["id": $0.id.uuidString.lowercased(), "title": $0.title, "path": $0.path] }
         let object: [String: Any] = ["format": format, "version": version, "app": "School Notes", "exportedAt": ISO8601DateFormatter().string(from: now), "notebooks": list]
-        return ExportFile(path: "manifest.json", data: json(object))
+        return ExportFile(path: "manifest.json", data: try json(object))
     }
 
     public static let readme = """
@@ -116,16 +144,18 @@ public enum OpenFormat {
     SVG as paths. Details: the file OPEN-FORMAT.md of the project.
     """
 
-    private static func json(_ object: [String: Any]) -> Data {
-        (try? JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])) ?? Data()
+    static func json(_ object: [String: Any]) throws -> Data {
+        guard JSONSerialization.isValidJSONObject(object) else { throw Failure(reason: "not valid JSON") }
+        do { return try JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]) } catch { throw Failure(reason: "\(error)") }
     }
 
     // MARK: A page as SVG
 
-    public static func svg(size: (width: Double, height: Double), template: PageTemplate, strokes: [Stroke], objects: [PageObject], fileNames: [UUID: String]) -> String {
+    public static func svg(size: (width: Double, height: Double), template: PageTemplate, strokes: [Stroke], objects: [PageObject], fileNames: [UUID: String], backdrop: String? = nil) -> String {
         var out = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 \(num(size.width)) \(num(size.height))\" width=\"\(num(size.width))\" height=\"\(num(size.height))\">"
         out += "<rect width=\"\(num(size.width))\" height=\"\(num(size.height))\" fill=\"#ffffff\"/>"
         out += paper(template: template, width: size.width, height: size.height)
+        if let backdrop { out += "<image href=\"../files/\(escape(backdrop))\" x=\"0\" y=\"0\" width=\"\(num(size.width))\" height=\"\(num(size.height))\" preserveAspectRatio=\"xMidYMid meet\"/>" }
         for object in objects.sorted(by: { $0.z < $1.z }) where object.type != .audio { out += item(object, fileNames: fileNames) }
         out += "<g fill=\"none\" stroke-linecap=\"round\" stroke-linejoin=\"round\">"
         for stroke in strokes where !stroke.points.isEmpty { out += path(stroke) }
@@ -175,7 +205,7 @@ public enum OpenFormat {
 
     private static func path(_ stroke: Stroke) -> String {
         let marker = stroke.tool == .marker
-        let width = min(max(stroke.width, 0.5), 60)
+        let width = clamp(stroke.width, 0.5, 60)
         var d = "M\(num(stroke.points[0].x)) \(num(stroke.points[0].y))"
         if stroke.points.count == 1 { d += " l0.01 0" }
         for point in stroke.points.dropFirst() { d += " L\(num(point.x)) \(num(point.y))" }
@@ -183,12 +213,13 @@ public enum OpenFormat {
     }
 
     private static func item(_ object: PageObject, fileNames: [UUID: String]) -> String {
-        let x = object.x, y = object.y, w = max(1, object.width), h = max(1, object.height)
-        var out = "<g transform=\"rotate(\(num(object.rotation)) \(num(x + w / 2)) \(num(y + h / 2)))\">"
+        // the same bounds as the server's renderer: nothing from the data is trusted to be finite or small
+        let x = clamp(object.x, -5000, 5000), y = clamp(object.y, -5000, 5000), w = clamp(object.width, 1, 5000), h = clamp(object.height, 1, 5000)
+        var out = "<g transform=\"rotate(\(num(clamp(object.rotation, -3600, 3600))) \(num(x + w / 2)) \(num(y + h / 2)))\">"
         switch object.type {
         case .text:
             let lines = (object.text ?? "").split(separator: "\n", omittingEmptySubsequences: false)
-            let size = min(max(object.fontSize, 6), 200)
+            let size = clamp(object.fontSize, 6, 200)
             out += "<text font-family=\"sans-serif\" font-size=\"\(num(size))\" fill=\"\(safeColor(object.color, "#1d1d1f"))\">"
             for (index, line) in lines.enumerated() { out += "<tspan x=\"\(num(x))\" y=\"\(num(y + size * Double(index + 1)))\">\(escape(String(line)))</tspan>" }
             out += "</text>"
@@ -219,13 +250,17 @@ public enum OpenFormat {
         return color
     }
 
+    static func clamp(_ value: Double, _ low: Double, _ high: Double) -> Double { value.isFinite ? min(high, max(low, value)) : low }
+
+    /// Text from the data goes into XML: control characters below U+0020 (but newline and tab) are not allowed there at all, so they are dropped; the rest is encoded.
     static func escape(_ text: String) -> String {
-        text.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;").replacingOccurrences(of: ">", with: "&gt;").replacingOccurrences(of: "\"", with: "&quot;")
+        String(String.UnicodeScalarView(text.unicodeScalars.filter { $0.value >= 0x20 || $0 == "\n" || $0 == "\t" })).replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;").replacingOccurrences(of: ">", with: "&gt;").replacingOccurrences(of: "\"", with: "&quot;")
     }
 
     static func num(_ value: Double) -> String {
         guard value.isFinite else { return "0" }
-        let rounded = (value * 100).rounded() / 100
+        // never convert a huge value to Int (that traps): anything beyond a trillion is drawn as the limit
+        let rounded = (min(max(value, -1e12), 1e12) * 100).rounded() / 100
         return rounded == rounded.rounded() ? String(Int(rounded)) : String(rounded)
     }
 }
