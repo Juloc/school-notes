@@ -10,7 +10,14 @@ struct NotebookView: View {
     @Environment(AppModel.self) private var model
     @State private var pages: [Page] = []
     @State private var strokeCounts: [UUID: Int] = [:]
+    /// The page she is on: where she wrote or tapped last, else the first page of the row the list stands on.
     @State private var currentPageID: UUID?
+    /// The row the list is scrolled to, named by its first page (with two pages side by side the right one is never a row of its own).
+    @State private var scrolledRowID: UUID?
+    /// Whether two pages stand side by side now: the setting and enough width.
+    @State private var showsDouble = false
+    /// The page she just wrote on or tapped: it becomes the current one without the list moving under the Pencil.
+    @State private var touchedPageID: UUID?
     @State private var showText = false
     @State private var showGrid = false
     @State private var showPhotos = false
@@ -134,9 +141,12 @@ struct NotebookView: View {
             model.applyCurrentPen()
             model.noteOpened(notebook)
             model.revealedCovers.removeAll()
+            // a front of a card waits for its back on one page only (review D5)
+            Task { await model.cancelCardFront() }
         }
-        .onChange(of: currentPageID) { _, id in
+        .onChange(of: currentPageID) { old, id in
             if let id { model.rememberPage(id, in: notebook.id) }
+            if old != nil { Task { await model.cancelCardFront() } }
         }
         .onChange(of: model.pageRevision) { Task { await reloadPages() } }
         .onDisappear {
@@ -202,14 +212,41 @@ struct NotebookView: View {
                     .padding(.top, 24)
                     .frame(maxWidth: .infinity)
                 }
-                .scrollPosition(id: $currentPageID)
+                .scrollPosition(id: $scrolledRowID)
             }
+            .onChange(of: double, initial: true) { _, value in
+                showsDouble = value
+                if let currentPageID { scrolledRowID = rowAnchor(currentPageID) }
+            }
+        }
+        // Scrolling makes the row's first page the current one, unless she is on the other page of that row (review C5).
+        .onChange(of: scrolledRowID) { _, row in
+            guard let row, let currentPageID, rowAnchor(currentPageID) != row else { return }
+            self.currentPageID = row
+        }
+        // A page chosen elsewhere (the rail, the grid, a link, a new page) is scrolled to by its row.
+        .onChange(of: currentPageID) { _, id in
+            guard let id else { return }
+            if id == touchedPageID {
+                touchedPageID = nil
+                return
+            }
+            let row = rowAnchor(id)
+            if scrolledRowID != row { scrolledRowID = row }
+        }
+    }
+
+    /// Goes to a page: it becomes the current one and the list scrolls to its row.
+    private func go(to id: UUID) {
+        withAnimation {
+            currentPageID = id
+            scrolledRowID = rowAnchor(id)
         }
     }
 
     /// With two pages side by side the list scrolls to rows: the page to go to is found by the first page of its row.
     private func rowAnchor(_ id: UUID) -> UUID {
-        guard doublePages, let index = pages.firstIndex(where: { $0.id == id }) else { return id }
+        guard showsDouble, let index = pages.firstIndex(where: { $0.id == id }) else { return id }
         return pages[index - index % 2].id
     }
 
@@ -226,7 +263,12 @@ struct NotebookView: View {
     private func pageCell(_ page: Page, width: CGFloat) -> some View {
         PageView(page: page, notebook: notebook, displayWidth: width,
                  onStrokeCount: { strokeCounts[page.id] = $0 },
-                 onNearBottom: { Task { await nearBottom(of: page) } })
+                 onNearBottom: { Task { await nearBottom(of: page) } },
+                 onActive: {
+                     guard currentPageID != page.id else { return }
+                     touchedPageID = page.id
+                     currentPageID = page.id
+                 })
             .contextMenu {
                 Button("Papier und Größe", systemImage: "doc.badge.gearshape") { setup = page }
                 Button("Seite als PDF teilen", systemImage: "square.and.arrow.up") { Task { if let url = await model.exportPDF(notebook, only: [page.id]) { model.shareItem = ShareItem(url: url) } } }
@@ -246,7 +288,7 @@ struct NotebookView: View {
                         Text("\(index + 1)").font(.caption2.weight(current ? .bold : .regular)).foregroundStyle(current ? Brand.accent : Color.secondary)
                     }
                     .contentShape(Rectangle())
-                    .onTapGesture { withAnimation { currentPageID = page.id } }
+                    .onTapGesture { go(to: page.id) }
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel("Seite \(index + 1)")
                     .accessibilityAddTraits(.isButton)
@@ -317,13 +359,13 @@ struct NotebookView: View {
     /// A tap on a link: go to the page it names, in this notebook, or open the address.
     private func open(_ request: LinkRequest) {
         if let id = request.pageID, pages.contains(where: { $0.id == id }) {
-            withAnimation { currentPageID = rowAnchor(id) }
+            go(to: id)
         } else if let asset = request.pdfAsset {
             let target = pages.first { page in
                 if case .pdf(let file, let index) = page.content { return file == asset && index == request.pdfIndex }
                 return false
             }
-            if let target { withAnimation { currentPageID = rowAnchor(target.id) } }
+            if let target { go(to: target.id) }
         } else if let url = request.url {
             UIApplication.shared.open(url)
         }

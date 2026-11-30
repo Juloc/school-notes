@@ -63,7 +63,7 @@ struct LearnMenu: View {
         .confirmationDialog("Daten von Kindern", isPresented: Binding(get: { asking != nil }, set: { if !$0 { asking = nil } }), titleVisibility: .visible, presenting: asking) { kind in
             Button("Ja, nur dieses Mal") {
                 model.aiAllowed.insert(notebook.id)
-                model.learnRequest = LearnRequest(kind: kind, notebook: notebook, pageID: pageID)
+                model.startLearning(LearnRequest(kind: kind, notebook: notebook, pageID: pageID))
             }
             Button("Abbrechen", role: .cancel) {}
         } message: { _ in
@@ -75,7 +75,7 @@ struct LearnMenu: View {
         if model.isSensitive(notebook) && !model.aiAllowed.contains(notebook.id) {
             asking = kind
         } else {
-            model.learnRequest = LearnRequest(kind: kind, notebook: notebook, pageID: pageID)
+            model.startLearning(LearnRequest(kind: kind, notebook: notebook, pageID: pageID))
         }
     }
 }
