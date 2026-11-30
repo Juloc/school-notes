@@ -15,7 +15,8 @@
 .cover.small { width: 96px; }
 .cover-emoji { font-size: 2.2rem; line-height: 1; }
 .tile.notebook { padding: var(--s3); gap: var(--s2); }
-.notebook-head { display: flex; align-items: flex-end; gap: var(--s4); }
+.notebook-head { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--s4); }
+.notebook-head > p { white-space: nowrap; }
 
 /* a page: a light sheet in both modes (what is drawn on it is dark); the layers lie on each other and share the width of the sheet */
 .sheet, .board { color-scheme: light; background: Canvas; color: CanvasText; border-radius: var(--r-s); box-shadow: var(--shadow-1); overflow: hidden; }

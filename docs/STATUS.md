@@ -78,6 +78,8 @@ unsignierte `.ipa`, Docker-Image und `compose.yaml`.
 
 **Phase G des [Plans bis 1.0](PLAN-1.0.md), das Web (29.11.2026, Branch `build/g-web`):** Die erkannte Handschrift geht in den Abgleich, die Web-Suche findet sie (eigene und geteilte Seiten, mit den Worten drumherum); im Browser lässt sich auf einer eigenen Seite schreiben (Maus, Finger, Stift; Farben, Radierer, Rückgängig), der Strich kommt aufs iPad. **G3 (neues Aussehen) wartet auf die Basis 0.4.0 und die Wahl des Eigentümers.** iPad-Teil nur übersetzt und im Kern getestet.
 
+**Phase H des [Plans bis 1.0](PLAN-1.0.md), Teilen und gemeinsam schreiben (30.11.2026, Branch `build/h-teilen`):** Geteilte Hefte kommen auch aufs iPad der Empfängerin; ein Heft lässt sich zum Lesen oder zum Mitschreiben teilen (Web und iPad), jede Änderung trägt ihre Person; Entziehen entfernt das Heft vom Gerät; was der Server nicht annimmt, sagt die App mit „Neu vom Server laden“. **H3 (fast live) wartet auf die Entscheidung des Eigentümers.** App-Teile nur übersetzt und im Kern getestet.
+
 ## Deutsche Schrift
 
 **Offen.** Die Prüfung am iPad hat noch niemand gemacht; die Liste steht in [PRUEFLISTE-DEUTSCHE-SCHRIFT.md](PRUEFLISTE-DEUTSCHE-SCHRIFT.md). Das Ergebnis kommt hierher.
