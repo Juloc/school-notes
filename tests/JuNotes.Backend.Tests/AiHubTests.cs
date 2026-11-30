@@ -404,6 +404,36 @@ namespace JuNotes.Backend.Tests
         }
 
         [RequiresDatabaseFact]
+        public async Task A_stored_key_that_cannot_be_read_is_still_the_hub_not_available_and_never_the_own_bridge()
+        {
+            await using var scene = await StartAsync();
+            await scene.SetUpHubAsync();
+
+            // as after a restore onto a server with another secret.key: the stored value is no longer decryptable
+            await using (var broken = scene.Database.Data.CreateCommand("update instance_settings set value = to_jsonb($1::text) where key = 'notes.ai.hub_key'"))
+            {
+                broken.Parameters.AddWithValue(Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(48)));
+                Assert.Equal(1, await broken.ExecuteNonQueryAsync());
+            }
+
+            var first = await scene.QuizAsync(scene.AdaDevice);
+            Assert.Equal(HttpStatusCode.ServiceUnavailable, first.StatusCode);
+            var second = await scene.QuizAsync(scene.AdaDevice, "anderer Text");
+            Assert.Equal(HttpStatusCode.ServiceUnavailable, second.StatusCode);
+            Assert.Empty(scene.Hub.Calls);                      // no key to send
+            Assert.False(scene.CodexWasStarted);                // no quiet falling back
+
+            var view = (await ReadAsync(await scene.AdaWeb.SendAsync(Admin(HttpMethod.Get, "/ai-hub")))).GetProperty("hub");
+            Assert.Equal("hub", view.GetProperty("mode").GetString());
+            Assert.True(view.GetProperty("keyUnreadable").GetBoolean());
+            Assert.False(view.GetProperty("keySet").GetBoolean());
+
+            // the security log hears of it once, not on every call
+            await using var count = scene.Database.Data.CreateCommand("select count(*) from account_audit where event = 'ai.hub_key_unreadable'");
+            Assert.Equal(1L, await count.ExecuteScalarAsync());
+        }
+
+        [RequiresDatabaseFact]
         public async Task Each_person_has_a_limit_of_her_own_and_sees_her_use_and_another_person_is_not_touched()
         {
             await using var scene = await StartAsync();

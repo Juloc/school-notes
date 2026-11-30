@@ -11,7 +11,7 @@ using JuNotes.Integrations.Codex;
 namespace JuNotes.Backend.Ai
 {
     // Where the AI gateway of the hub is and the key of this app. Null while the hub is not the way (no address, no key, or the switch is off): then the own bridge answers.
-    public sealed record HubAccess(string Url, string Key);
+    public sealed record HubAccess(string Url, string Key, bool KeyUnreadable = false);
 
     // Read for every call, so a change on the settings page counts for the next request (PLAN-1.0 E).
     public interface IHubSettings
@@ -269,6 +269,14 @@ namespace JuNotes.Backend.Ai
     public sealed class ModeRunner(ICodexRunner codex, HubRunner hub, IHubSettings? settings = null) : ICodexRunner
     {
         public async Task<CodexResult> RunAsync(CodexRequest request, CancellationToken ct)
-            => settings is not null && await settings.ActiveAsync(ct) is { } access ? await hub.RunAsync(access, request, ct) : await codex.RunAsync(request, ct);
+        {
+            if (settings is null || await settings.ActiveAsync(ct) is not { } access)
+            {
+                return await codex.RunAsync(request, ct);
+            }
+
+            // the key is stored but cannot be read: still the hub's way, and "not available" as any key error of the hub (HubRunner.Refused); the bridge is never started
+            return access.KeyUnreadable ? throw new CodexUnavailableException("The hub AI is off or not available.") : await hub.RunAsync(access, request, ct);
+        }
     }
 }

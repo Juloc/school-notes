@@ -33,7 +33,7 @@ function askCode(title, run) {
 function hubCard(data) {
   const v = data.hub;
   const url = field({ label: t('adm.hub.url'), name: 'hubUrl', value: v.url || '', placeholder: v.suggested || 'https://', spellcheck: 'false', autocomplete: 'off', hint: t('adm.hub.urlHint') });
-  const key = field({ label: t('adm.hub.key'), name: 'hubKey', type: 'password', autocomplete: 'off', hint: v.keySet ? t('adm.hub.keySet') : t('adm.hub.keyHint') });
+  const key = field({ label: t('adm.hub.key'), name: 'hubKey', type: 'password', autocomplete: 'off', hint: v.keyUnreadable ? t('adm.hub.keyUnreadable') : v.keySet ? t('adm.hub.keySet') : t('adm.hub.keyHint') });
   const on = switchField({ label: t('adm.hub.use'), name: 'hubOn', checked: v.switch, hint: t('adm.hub.useHint') });
   const limit = field({ label: t('adm.hub.limit'), name: 'personLimit', type: 'number', value: data.personLimit, min: 1, max: 200, hint: t('adm.hub.limitHint') });
   const input = (f) => f.querySelector('input');
@@ -68,6 +68,7 @@ function hubCard(data) {
   return h('section', { class: 'card stack s' }, h('h2', { class: 'card-title', text: t('adm.hub.title') }),
     h('div', { class: 'cluster' }, badge(t(v.mode === 'hub' ? 'adm.hub.modeHub' : 'adm.hub.modeCodex'), v.mode === 'hub' ? 'ok' : '')),
     h('p', { class: 'muted', text: t(v.mode === 'hub' ? 'adm.hub.explainHub' : 'adm.hub.explainCodex') }),
+    v.keyUnreadable ? h('p', { class: 'field-error', role: 'alert', text: t('adm.hub.keyUnreadable') }) : null,
     url, key, on, limit,
     h('div', { class: 'cluster' }, save, remove),
     h('h3', { class: 'section-title', text: t('adm.hub.usage') }),
