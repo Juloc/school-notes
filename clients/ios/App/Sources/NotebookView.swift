@@ -35,7 +35,12 @@ struct NotebookView: View {
             if notebook.type == .whiteboard { whiteboard } else { pageList }
         }
         .background(Color(.systemGroupedBackground))
-        .safeAreaInset(edge: .top, spacing: 0) { FavoritePensBar() }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            VStack(spacing: 0) {
+                if let owner = notebook.sharedBy { sharedBanner(owner) }
+                if notebook.canWrite { FavoritePensBar() }
+            }
+        }
         .navigationTitle(notebook.title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -48,13 +53,15 @@ struct NotebookView: View {
                     Label("Teilen", systemImage: "square.and.arrow.up")
                 }
             }
-            ToolbarItem(placement: .primaryAction) { insertMenu }
-            ToolbarItem(placement: .primaryAction) {
-                Button(model.editingObjects ? "Bearbeiten beenden" : "Objekte bearbeiten", systemImage: model.editingObjects ? "checkmark.circle.fill" : "hand.point.up.left") {
-                    model.editingObjects.toggle()
-                    if !model.editingObjects { model.selectedObject = nil }
+            if notebook.canWrite {
+                ToolbarItem(placement: .primaryAction) { insertMenu }
+                ToolbarItem(placement: .primaryAction) {
+                    Button(model.editingObjects ? "Bearbeiten beenden" : "Objekte bearbeiten", systemImage: model.editingObjects ? "checkmark.circle.fill" : "hand.point.up.left") {
+                        model.editingObjects.toggle()
+                        if !model.editingObjects { model.selectedObject = nil }
+                    }
+                    .tint(model.editingObjects ? Brand.accent : nil)
                 }
-                .tint(model.editingObjects ? Brand.accent : nil)
             }
             ToolbarItem(placement: .primaryAction) {
                 Button(laser ? "Laserpointer aus" : "Laserpointer", systemImage: "dot.radiowaves.left.and.right") { laser.toggle() }.tint(laser ? .red : nil)
@@ -62,21 +69,26 @@ struct NotebookView: View {
             ToolbarItem(placement: .primaryAction) { Button("Seiten", systemImage: "square.grid.2x2") { showGrid = true } }
             ToolbarItem(placement: .primaryAction) { Button("Erkannter Text", systemImage: "text.viewfinder") { showText = true } }
             ToolbarItem(placement: .primaryAction) { LearnMenu(notebook: notebook, pageID: currentPageID) }
-            ToolbarItem(placement: .primaryAction) {
-                Button("Scannen", systemImage: "doc.viewfinder") { model.scannerOrigin = ScanOrigin(notebook: notebook, afterPageID: currentPageID) }
+            // a scan is a file of hers, which the owner of a shared notebook could not read (PLAN-1.0 H2)
+            if !notebook.isShared {
+                ToolbarItem(placement: .primaryAction) {
+                    Button("Scannen", systemImage: "doc.viewfinder") { model.scannerOrigin = ScanOrigin(notebook: notebook, afterPageID: currentPageID) }
+                }
             }
             // new tools go to the end of the bar and nothing wanders (rule 4 of PLAN-1.0)
             ToolbarItem(placement: .primaryAction) {
                 Button(doublePages ? "Einzelseite" : "Doppelseite", systemImage: doublePages ? "rectangle.portrait" : "book") { doublePages.toggle() }
                     .tint(doublePages ? Brand.accent : nil)
             }
-            ToolbarItem(placement: .primaryAction) {
-                Button(model.zoomOn ? "Zoom-Fenster schließen" : "Zoom-Fenster", systemImage: "plus.magnifyingglass") { model.zoomOn.toggle() }
-                    .tint(model.zoomOn ? Brand.accent : nil)
-            }
-            ToolbarItem(placement: .primaryAction) {
-                Button(model.lassoActive ? "Auswahl beenden" : "Auswahl", systemImage: "lasso") { model.lassoActive.toggle() }
-                    .tint(model.lassoActive ? Brand.accent : nil)
+            if notebook.canWrite {
+                ToolbarItem(placement: .primaryAction) {
+                    Button(model.zoomOn ? "Zoom-Fenster schließen" : "Zoom-Fenster", systemImage: "plus.magnifyingglass") { model.zoomOn.toggle() }
+                        .tint(model.zoomOn ? Brand.accent : nil)
+                }
+                ToolbarItem(placement: .primaryAction) {
+                    Button(model.lassoActive ? "Auswahl beenden" : "Auswahl", systemImage: "lasso") { model.lassoActive.toggle() }
+                        .tint(model.lassoActive ? Brand.accent : nil)
+                }
             }
         }
         .task { await load() }
@@ -158,15 +170,26 @@ struct NotebookView: View {
         }
     }
 
+    /// Says whose notebook this is and what she may do in it (PLAN-1.0 H1, H2).
+    private func sharedBanner(_ owner: String) -> some View {
+        Label(notebook.canWrite ? "Geteilt von \(owner). Du schreibst mit; was du schreibst, sieht \(owner) auch." : "Geteilt von \(owner). Du kannst es nur lesen.", systemImage: notebook.canWrite ? "person.2.fill" : "eye.fill")
+            .font(.footnote)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 6)
+            .background(.bar)
+    }
+
     private var insertMenu: some View {
         Menu {
-            Button("Foto", systemImage: "photo") { showPhotos = true }
+            // a photo and a recording are files of hers, which the owner of a shared notebook could not read (PLAN-1.0 H2)
+            if !notebook.isShared { Button("Foto", systemImage: "photo") { showPhotos = true } }
             Button("Textfeld", systemImage: "textformat") {
                 guard let pageID = currentPageID else { return }
                 Task { await model.addObject(.text, on: pageID, text: "Text", color: "#1d1d1f") }
             }
             Button("Sticker und Washi-Tape", systemImage: "face.smiling") { showStickers = true }
-            Button("Sprachaufnahme", systemImage: "mic") { showRecorder = true }
+            if !notebook.isShared { Button("Sprachaufnahme", systemImage: "mic") { showRecorder = true } }
             Button("Verweis auf eine Seite", systemImage: "arrow.turn.up.right") { showLinkPicker = true }
             Button("Abdeckstreifen", systemImage: "eye.slash") {
                 guard let pageID = currentPageID else { return }
@@ -203,9 +226,11 @@ struct NotebookView: View {
                             }
                             .id(row.first.id)
                         }
-                        Button("Neue Seite", systemImage: "plus") { Task { await addPage(auto: false) } }
-                            .buttonStyle(.bordered)
-                            .padding(.bottom, 120)
+                        if notebook.canWrite {
+                            Button("Neue Seite", systemImage: "plus") { Task { await addPage(auto: false) } }
+                                .buttonStyle(.bordered)
+                                .padding(.bottom, 120)
+                        }
                     }
                     .scrollTargetLayout()
                     .padding(.top, 24)
@@ -269,9 +294,9 @@ struct NotebookView: View {
                      currentPageID = page.id
                  })
             .contextMenu {
-                Button("Papier und Größe", systemImage: "doc.badge.gearshape") { setup = page }
+                if notebook.canWrite { Button("Papier und Größe", systemImage: "doc.badge.gearshape") { setup = page } }
                 Button("Seite als PDF teilen", systemImage: "square.and.arrow.up") { Task { if let url = await model.exportPDF(notebook, only: [page.id]) { model.shareItem = ShareItem(url: url) } } }
-                Button("Seite löschen", systemImage: "trash", role: .destructive) { Task { await trash(page) } }
+                if notebook.canWrite { Button("Seite löschen", systemImage: "trash", role: .destructive) { Task { await trash(page) } } }
             }
     }
 
