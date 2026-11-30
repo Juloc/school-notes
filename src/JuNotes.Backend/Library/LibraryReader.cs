@@ -109,7 +109,7 @@ namespace JuNotes.Backend.Library
         // One page of this reader's person, or nothing (also when it belongs to somebody else, or is in the trash).
         public async Task<PageInfo?> PageAsync(Guid id, CancellationToken ct)
         {
-            foreach (var (found, parent, payload) in await ReadAsync("page", null, ct))
+            foreach (var (found, parent, payload) in await ReadAsync("page", null, ct, id))
             {
                 if (found == id && parent is { } notebook && !IsTrashed(payload))
                 {
@@ -203,20 +203,54 @@ namespace JuNotes.Backend.Library
             return result;
         }
 
-        private async Task<List<(Guid Id, Guid? Parent, JsonElement Payload)>> ReadAsync(string kind, Guid? parent, CancellationToken ct)
+        // The stored payloads of strokes of this page that were deleted (an erase), by id, for writing them back exactly as they were. Only this person's, only under this page.
+        public async Task<IReadOnlyList<(Guid Id, JsonElement Payload)>> DeletedStrokesAsync(Guid pageId, IReadOnlyCollection<Guid> ids, CancellationToken ct)
+        {
+            var result = new List<(Guid, JsonElement)>();
+            await using var command = dataSource.CreateCommand("select id, payload::text from entities where kind = 'stroke' and deleted and payload is not null and parent_id = $1 and owner_id = $2 and id = any($3)");
+            command.Parameters.Add(new NpgsqlParameter { Value = pageId });
+            command.Parameters.Add(new NpgsqlParameter { Value = owner ?? Guid.Empty });
+            command.Parameters.Add(new NpgsqlParameter { Value = ids.ToArray() });
+            await using var reader = await command.ExecuteReaderAsync(ct);
+            while (await reader.ReadAsync(ct))
+            {
+                var payload = JsonElement.Parse(reader.GetString(1));
+                if (payload.ValueKind == JsonValueKind.Object)
+                {
+                    result.Add((reader.GetGuid(0), payload));
+                }
+            }
+
+            return result;
+        }
+
+        private async Task<List<(Guid Id, Guid? Parent, JsonElement Payload)>> ReadAsync(string kind, Guid? parent, CancellationToken ct, Guid? id = null)
         {
             var rows = new List<(Guid, Guid?, JsonElement)>();
-            await using var command = dataSource.CreateCommand("select id, parent_id, payload::text from entities where kind = $1 and not deleted and payload is not null"
-                + (parent is null ? "" : " and parent_id = $2") + (owner is null ? "" : " and owner_id = $" + (parent is null ? "2" : "3")) + " order by seq");
-            command.Parameters.Add(new NpgsqlParameter { Value = kind });
-            if (parent is { } value)
+            var sql = "select id, parent_id, payload::text from entities where kind = $1 and not deleted and payload is not null";
+            var values = new List<object> { kind };
+            if (parent is { } parentId)
             {
-                command.Parameters.Add(new NpgsqlParameter { Value = value });
+                values.Add(parentId);
+                sql += " and parent_id = $" + values.Count;
             }
 
             if (owner is { } person)
             {
-                command.Parameters.Add(new NpgsqlParameter { Value = person });
+                values.Add(person);
+                sql += " and owner_id = $" + values.Count;
+            }
+
+            if (id is { } only)
+            {
+                values.Add(only);
+                sql += " and id = $" + values.Count;
+            }
+
+            await using var command = dataSource.CreateCommand(sql + " order by seq");
+            foreach (var value in values)
+            {
+                command.Parameters.Add(new NpgsqlParameter { Value = value });
             }
 
             await using var reader = await command.ExecuteReaderAsync(ct);

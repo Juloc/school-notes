@@ -58,4 +58,23 @@ struct StrokeTests {
         #expect(direct.points.count == 60)
         #expect(throws: (any Error).self) { try Stroke.decodePayload(Data("{}".utf8), id: id) }
     }
+
+    /// The shape `WriteApi.Payload` writes for a stroke from the browser (PLAN-1.0 G2): the app must be able to read it, or the stroke is silently dropped on the iPad.
+    @Test func aStrokeWrittenInTheBrowserDecodesInTheApp() throws {
+        let id = UUID()
+        let json = """
+        {"id":"\(id.uuidString)","tool":"pen","color":"#1d2a8f","width":2.5,"points":[
+          {"x":10,"y":20,"pressure":1,"altitude":1.5707963267948966,"azimuth":0,"roll":0,"time":0},
+          {"x":30.46,"y":40.1,"pressure":1,"altitude":1.5707963267948966,"azimuth":0,"roll":0,"time":0.02}]}
+        """
+        let stroke = try Stroke.decodePayload(Data(json.utf8), id: id)
+        #expect(stroke.id == id && stroke.tool == .pen && stroke.color == "#1d2a8f" && stroke.width == 2.5)
+        #expect(stroke.points.count == 2 && stroke.points[1].x == 30.46 && stroke.points[1].time == 0.02)
+        // through the sync record path as well, as a pulled change is read
+        let record = SyncRecord(kind: .stroke, id: id, parentID: page, payload: try JSONDecoder().decode(JSONValue.self, from: Data(json.utf8)), seq: 1)
+        #expect(try Stroke.decode(record).stroke == stroke)
+        // without the id the app drops the stroke (the mistake this test guards against)
+        let without = json.replacingOccurrences(of: "\"id\":\"\(id.uuidString)\",", with: "")
+        #expect(throws: (any Error).self) { try Stroke.decodePayload(Data(without.utf8), id: id) }
+    }
 }

@@ -152,9 +152,14 @@ namespace JuNotes.Frontend.Api
                 return Paged((Guid.TryParse(folder, out var id) ? all.Where(card => card.SubjectId == id).ToList() : all), limit, cursor, card => card.Id);
             });
 
-            // Names of folders and notebooks. The text the iPad recognises in handwriting stays there (it is not synced), so the web cannot search inside pages yet.
-            api.MapGet("/search", async (string? q, HttpContext ctx, Libraries libraries, HandwritingSearch handwriting) =>
+            // Names of folders and notebooks, and the handwriting the iPad recognised and synced with its pages (PLAN-1.0 G1). A person asks at most 120 times a minute.
+            api.MapGet("/search", async (string? q, HttpContext ctx, Libraries libraries, HandwritingSearch handwriting, RateLimit limit) =>
             {
+                if (!limit.Allow("web-search", ctx.Person().UserId.ToString(), 120, out var wait))
+                {
+                    return Error.TooMany(wait).ToHttp();
+                }
+
                 var term = (q ?? string.Empty).Trim();
                 if (term.Length is 0 or > 100)
                 {
