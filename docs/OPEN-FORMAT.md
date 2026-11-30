@@ -13,6 +13,8 @@ notebooks/<name>/pages/0001.svg        eine Seite als Bild (SVG), in Seitenpunkt
 notebooks/<name>/files/<id>.jpg|png|pdf   Scans, PDFs, Fotos, Vorlagen, Cover
 ```
 
+`<id>` ist die id der Datei ohne Bindestriche (32 Zeichen, Kleinbuchstaben); beide Exporte (Web und iPad) benennen die Dateien so.
+
 `<name>` besteht nur aus Kleinbuchstaben, Ziffern und Bindestrichen (Umlaute: ae, oe, ue, ss) und endet auf die ersten acht Zeichen der Heft-id.
 
 ## `manifest.json`
@@ -31,7 +33,13 @@ oder PDF), `svg` (Pfad der Seite).
 ## Die Seiten als SVG
 
 Maße in Seitenpunkten (`viewBox="0 0 <width> <height>"`). Das gedruckte Papier und die Striche stehen als Pfade, Fotos und Sticker als Bilder mit
-**relativen** Verweisen (`../files/<id>`), Aufnahmen und Verweise als Marken. Nichts verweist ins Netz.
+**relativen** Verweisen (`../files/<id>.<endung>`; jeder Verweis nennt eine Datei, die im ZIP liegt, ein Test prüft das), Aufnahmen und Verweise als Marken. Nichts verweist ins Netz.
+Ein Scan oder ein Bild als Papier der Seite liegt als Bild unter allem anderen, über dem Papier. **Eine PDF-Seite wird nicht gezeichnet:** Ein Browser kann ein PDF nicht als `<image>` zeigen, die Seite im SVG hat also nur ihre Striche und Objekte; das PDF liegt in `files/` und `content.file` und `content.pageIndex` in `notebook.json` nennen die Seite.
+Zeichen unter U+0020 (außer Zeilenumbruch und Tabulator) stehen in keinem Text, denn sie sind in XML nicht erlaubt.
+
+## Grenzen des Downloads im Web
+
+Eine Person lädt einen Export nach dem anderen (ein zweiter, solange einer läuft, antwortet 429); ein ZIP über 2 GB bricht mit einem Satz ab (413), dann Hefte einzeln laden.
 
 ## Was nicht dabei ist
 

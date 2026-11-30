@@ -189,14 +189,43 @@ namespace JuNotes.Frontend.Api
         internal static NotebookDto Notebook(NotebookInfo notebook) => new(notebook.Id, notebook.SubjectId, notebook.Title, notebook.Type, notebook.Template, notebook.CreatedAt, notebook.Cover);
 
         // Writes the ZIP straight into the answer, a file at a time, so a big library is not held in memory.
+        // One export per person at a time (a ZIP of a whole library costs a temporary file and a lot of reading); a second one while the first runs is refused. Another person is
+        // not held up by it.
+        internal static readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, bool> Exporting = new();
+
         private static async Task<IResult> Download(HttpContext ctx, OpenFormatExport export, Guid? only, string fileName)
+        {
+            var person = ctx.Person().UserId;
+            if (!Exporting.TryAdd(person, true))
+            {
+                return Results.Problem("Es läuft schon ein Export. Warte, bis er fertig ist.", statusCode: 429);
+            }
+
+            try
+            {
+                return await DownloadAsync(ctx, export, person, only, fileName);
+            }
+            finally
+            {
+                Exporting.TryRemove(person, out _);
+            }
+        }
+
+        private static async Task<IResult> DownloadAsync(HttpContext ctx, OpenFormatExport export, Guid person, Guid? only, string fileName)
         {
             // The ZIP is written to a temporary file first (the writer of ZIP files works synchronously, which the server does not allow on the answer), then sent; the file
             // is gone as soon as it is closed.
             await using var temporary = new FileStream(Path.GetTempFileName(), FileMode.Create, FileAccess.ReadWrite, FileShare.None, 81920, FileOptions.DeleteOnClose);
-            if (!await export.WriteAsync(temporary, ctx.Person().UserId, only, ctx.RequestAborted))
+            try
             {
-                return Error.NotFound().ToHttp();
+                if (!await export.WriteAsync(temporary, person, only, ctx.RequestAborted))
+                {
+                    return Error.NotFound().ToHttp();
+                }
+            }
+            catch (ExportTooLargeException)
+            {
+                return Results.Problem("Der Export ist zu groß für einen Download (über 2 GB). Lade einzelne Hefte herunter.", statusCode: 413);
             }
 
             temporary.Position = 0;

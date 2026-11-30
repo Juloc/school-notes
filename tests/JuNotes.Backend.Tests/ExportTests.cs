@@ -28,6 +28,8 @@ namespace JuNotes.Backend.Tests
         {
             public AdminHost Host { get; } = host;
 
+            public Guid AdaId { get; set; }
+
             public HttpClient Ada { get; set; } = null!;
 
             public HttpClient Bea { get; set; } = null!;
@@ -48,6 +50,7 @@ namespace JuNotes.Backend.Tests
             var scene = new Scene(host, database, fake);
             var (ada, adaClient) = await host.SignedInPersonAsync();
             var (bea, beaClient) = await host.SignedInPersonAsync("member");
+            scene.AdaId = ada;
             scene.Ada = adaClient;
             scene.Bea = beaClient;
             var sync = host.Services.GetRequiredService<SyncService>();
@@ -117,7 +120,25 @@ namespace JuNotes.Backend.Tests
 
             var svg = Text(zip, $"{path}/pages/0001.svg");
             Assert.Contains("viewBox=\"0 0 595 420\"", svg, StringComparison.Ordinal);
-            Assert.Contains($"href=\"../files/{AdaFile}\"", svg, StringComparison.Ordinal);
+            Assert.Contains($"href=\"../files/{AdaFile:N}.jpg\"", svg, StringComparison.Ordinal);
+            Assert.DoesNotContain(BeaFile.ToString("N"), svg, StringComparison.Ordinal);
+
+            // every picture an SVG names is a file of the ZIP (a link that leads nowhere is a broken export)
+            var hrefs = 0;
+            foreach (var entry in zip.Entries.Where(entry => entry.FullName.EndsWith(".svg", StringComparison.Ordinal)))
+            {
+                foreach (System.Text.RegularExpressions.Match match in System.Text.RegularExpressions.Regex.Matches(Text(zip, entry.FullName), "href=\"([^\"]*)\""))
+                {
+                    var href = match.Groups[1].Value;
+                    Assert.StartsWith("../files/", href, StringComparison.Ordinal);
+                    Assert.NotNull(zip.GetEntry($"{path}/{href[3..]}"));
+                    hrefs++;
+                }
+            }
+
+            // the scan page of Ada has the scan under its strokes (the object on page one and the scan page: at least two pictures)
+            Assert.True(hrefs >= 2, $"{hrefs} pictures");
+            Assert.Contains($"x=\"0\" y=\"0\" width=\"595\" height=\"420\" preserveAspectRatio=\"xMidYMid meet\"", Text(zip, $"{path}/pages/0002.svg"), StringComparison.Ordinal);
             Assert.Contains("<path", svg, StringComparison.Ordinal);
             Assert.DoesNotContain(BeaFile.ToString(), Text(zip, "manifest.json") + Text(zip, book), StringComparison.Ordinal);
 
@@ -143,6 +164,52 @@ namespace JuNotes.Backend.Tests
             // Bea's whole export holds only hers
             using var all = await ReadZipAsync(await scene.Bea.GetAsync(new Uri("/api/web/v1/export", UriKind.Relative)));
             Assert.DoesNotContain(all.Entries, entry => entry.FullName.Contains("brueche", StringComparison.Ordinal));
+        }
+
+        [RequiresDatabaseFact]
+        public async Task One_export_at_a_time_for_a_person_and_another_person_is_not_held_up()
+        {
+            await using var scene = await StartAsync();
+            var userId = scene.AdaId;
+
+            Assert.True(JuNotes.Frontend.Api.WebApi.Exporting.TryAdd(userId, true));
+            try
+            {
+                var second = await scene.Ada.GetAsync(new Uri("/api/web/v1/export", UriKind.Relative));
+                Assert.Equal(HttpStatusCode.TooManyRequests, second.StatusCode);
+                Assert.Contains("Export", await second.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+
+                using var other = await ReadZipAsync(await scene.Bea.GetAsync(new Uri("/api/web/v1/export", UriKind.Relative)));
+                Assert.NotNull(other.GetEntry("manifest.json"));
+            }
+            finally
+            {
+                JuNotes.Frontend.Api.WebApi.Exporting.TryRemove(userId, out _);
+            }
+
+            using var again = await ReadZipAsync(await scene.Ada.GetAsync(new Uri("/api/web/v1/export", UriKind.Relative)));
+            Assert.NotNull(again.GetEntry("manifest.json"));
+        }
+
+        [RequiresDatabaseFact]
+        public async Task An_export_over_the_size_limit_stops_and_writes_nothing_more()
+        {
+            await using var scene = await StartAsync();
+            var export = scene.Host.Services.GetRequiredService<OpenFormatExport>();
+            var userId = scene.AdaId;
+
+            using var output = new MemoryStream();
+            await Assert.ThrowsAsync<ExportTooLargeException>(() => export.WriteAsync(output, userId, null, 10, default));
+        }
+
+        [Fact]
+        public void Control_characters_never_reach_the_svg_text()
+        {
+            var item = new ObjectInfo(Guid.NewGuid(), "text", 10, 10, 100, 30, 0, "a\u0000b\u0008c\u001Fd\ne\tf", null, "#336699", 14, 1);
+            var svg = PageRenderer.Svg("pages", "blank", [], [item]);
+            Assert.Contains(">abcd\ne\tf<", svg, StringComparison.Ordinal);
+            Assert.DoesNotContain(svg, character => character < ' ' && character is not ('\n' or '\t'));
+            System.Xml.Linq.XDocument.Parse(svg);
         }
 
         [Fact]

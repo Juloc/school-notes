@@ -33,7 +33,7 @@ namespace JuNotes.Backend.Library
             return landscape ? (height, width) : (width, height);
         }
 
-        public static string Svg(string notebookType, string template, IReadOnlyList<StrokeInfo> strokes, IReadOnlyList<ObjectInfo>? objects = null, string assetPath = "/Notes/Asset/", string? pageSize = null, bool landscape = false)
+        public static string Svg(string notebookType, string template, IReadOnlyList<StrokeInfo> strokes, IReadOnlyList<ObjectInfo>? objects = null, string assetPath = "/Notes/Asset/", string? pageSize = null, bool landscape = false, Func<Guid, string?>? fileName = null, string? backdrop = null)
         {
             var (width, height) = SizeOf(notebookType, pageSize, landscape);
             var svg = new StringBuilder();
@@ -42,12 +42,18 @@ namespace JuNotes.Backend.Library
             Background(svg, template, width, height);
             svg.Append("</g>");
 
+            // The scan or the paper picture of the page (only the export gives one): drawn over the printed paper, under everything else.
+            if (backdrop is not null)
+            {
+                svg.Append(CultureInfo.InvariantCulture, $"<image href=\"{WebUtility.HtmlEncode(assetPath + backdrop)}\" x=\"0\" y=\"0\" width=\"{Num(width)}\" height=\"{Num(height)}\" preserveAspectRatio=\"xMidYMid meet\"/>");
+            }
+
             // Photos, text boxes, stickers and tape lie under the handwriting, as on the iPad; recordings lie on top.
             var items = objects ?? [];
             svg.Append("<g class=\"objects\">");
             foreach (var item in items.Where(item => item.Type != "audio"))
             {
-                Item(svg, item, assetPath);
+                Item(svg, item, assetPath, fileName);
             }
 
             svg.Append("</g><g class=\"ink\" fill=\"none\" stroke-linecap=\"round\" stroke-linejoin=\"round\">");
@@ -59,7 +65,7 @@ namespace JuNotes.Backend.Library
             svg.Append("</g><g class=\"recordings\">");
             foreach (var item in items.Where(item => item.Type == "audio"))
             {
-                Item(svg, item, assetPath);
+                Item(svg, item, assetPath, fileName);
             }
 
             svg.Append("</g></svg>");
@@ -67,7 +73,7 @@ namespace JuNotes.Backend.Library
         }
 
         // One object. Every value from the data is checked or encoded on its way into the SVG: colours must be plain hex, numbers finite and bounded, text encoded.
-        private static void Item(StringBuilder svg, ObjectInfo item, string assetPath)
+        private static void Item(StringBuilder svg, ObjectInfo item, string assetPath, Func<Guid, string?>? fileName)
         {
             var x = Clamp(item.X, -5000, 5000);
             var y = Clamp(item.Y, -5000, 5000);
@@ -79,12 +85,14 @@ namespace JuNotes.Backend.Library
             {
                 case "text":
                     var size = Clamp(item.FontSize, 6, 200);
-                    svg.Append(CultureInfo.InvariantCulture, $"<foreignObject x=\"{Num(x)}\" y=\"{Num(y)}\" width=\"{Num(width)}\" height=\"{Num(height)}\"><div xmlns=\"http://www.w3.org/1999/xhtml\" style=\"font:{Num(size)}px sans-serif;color:{SafeColor(item.Color, "#1d1d1f")};white-space:pre-wrap;overflow-wrap:anywhere\">{WebUtility.HtmlEncode(item.Text ?? string.Empty)}</div></foreignObject>");
+                    svg.Append(CultureInfo.InvariantCulture, $"<foreignObject x=\"{Num(x)}\" y=\"{Num(y)}\" width=\"{Num(width)}\" height=\"{Num(height)}\"><div xmlns=\"http://www.w3.org/1999/xhtml\" style=\"font:{Num(size)}px sans-serif;color:{SafeColor(item.Color, "#1d1d1f")};white-space:pre-wrap;overflow-wrap:anywhere\">{Escape(item.Text)}</div></foreignObject>");
                     break;
                 case "image":
-                    if (item.AssetId is { } picture)
+                    // With a resolver (the export) the href names the file as it is in the ZIP; a picture that is not there leaves a grey box.
+                    var target = item.AssetId is { } picture ? (fileName is null ? picture.ToString() : fileName(picture)) : null;
+                    if (target is not null)
                     {
-                        svg.Append(CultureInfo.InvariantCulture, $"<image href=\"{assetPath}{picture}\" x=\"{Num(x)}\" y=\"{Num(y)}\" width=\"{Num(width)}\" height=\"{Num(height)}\" preserveAspectRatio=\"xMidYMid slice\"/>");
+                        svg.Append(CultureInfo.InvariantCulture, $"<image href=\"{WebUtility.HtmlEncode(assetPath + target)}\" x=\"{Num(x)}\" y=\"{Num(y)}\" width=\"{Num(width)}\" height=\"{Num(height)}\" preserveAspectRatio=\"xMidYMid slice\"/>");
                     }
                     else
                     {
@@ -96,7 +104,7 @@ namespace JuNotes.Backend.Library
                     // An emoji is drawn as it is. A symbol of the iPad has no counterpart here and becomes a star in its colour.
                     var glyph = item.Text is { Length: > 0 } text && !text.Any(char.IsAsciiLetter) ? text : "★";
                     var fill = glyph == item.Text ? "#000000" : SafeColor(item.Color, "#ff9f0a");
-                    svg.Append(CultureInfo.InvariantCulture, $"<text x=\"{Num(x + (width / 2))}\" y=\"{Num(y + (height / 2))}\" font-size=\"{Num(Math.Min(width, height) * 0.8)}\" text-anchor=\"middle\" dominant-baseline=\"central\" fill=\"{fill}\" stroke=\"none\">{WebUtility.HtmlEncode(glyph)}</text>");
+                    svg.Append(CultureInfo.InvariantCulture, $"<text x=\"{Num(x + (width / 2))}\" y=\"{Num(y + (height / 2))}\" font-size=\"{Num(Math.Min(width, height) * 0.8)}\" text-anchor=\"middle\" dominant-baseline=\"central\" fill=\"{fill}\" stroke=\"none\">{Escape(glyph)}</text>");
                     break;
                 case "tape":
                     svg.Append(CultureInfo.InvariantCulture, $"<rect x=\"{Num(x)}\" y=\"{Num(y)}\" width=\"{Num(width)}\" height=\"{Num(height)}\" fill=\"{SafeColor(item.Color, "#ffd15c")}\" fill-opacity=\"0.62\" stroke=\"none\"/>");
@@ -107,7 +115,7 @@ namespace JuNotes.Backend.Library
                     break;
                 case "link":
                     // a reference to another page (C4): drawn as a chip with its words; following it is for the iPad
-                    svg.Append(CultureInfo.InvariantCulture, $"<rect x=\"{Num(x)}\" y=\"{Num(y)}\" width=\"{Num(width)}\" height=\"{Num(height)}\" rx=\"{Num(height / 2)}\" fill=\"#ece9fd\" stroke=\"#6c5ce7\" stroke-width=\"1\"/><text x=\"{Num(x + (width / 2))}\" y=\"{Num(y + (height / 2))}\" font-size=\"{Num(Math.Min(14, height * 0.45))}\" text-anchor=\"middle\" dominant-baseline=\"central\" fill=\"#3d2fb5\" stroke=\"none\">↪ {WebUtility.HtmlEncode(item.Text ?? string.Empty)}</text>");
+                    svg.Append(CultureInfo.InvariantCulture, $"<rect x=\"{Num(x)}\" y=\"{Num(y)}\" width=\"{Num(width)}\" height=\"{Num(height)}\" rx=\"{Num(height / 2)}\" fill=\"#ece9fd\" stroke=\"#6c5ce7\" stroke-width=\"1\"/><text x=\"{Num(x + (width / 2))}\" y=\"{Num(y + (height / 2))}\" font-size=\"{Num(Math.Min(14, height * 0.45))}\" text-anchor=\"middle\" dominant-baseline=\"central\" fill=\"#3d2fb5\" stroke=\"none\">↪ {Escape(item.Text)}</text>");
                     break;
                 case "audio":
                     svg.Append(CultureInfo.InvariantCulture, $"<rect x=\"{Num(x)}\" y=\"{Num(y)}\" width=\"{Num(width)}\" height=\"{Num(height)}\" rx=\"{Num(height / 2)}\" fill=\"#6c5ce7\" stroke=\"none\"/><text x=\"{Num(x + (width / 2))}\" y=\"{Num(y + (height / 2))}\" font-size=\"{Num(Math.Min(14, height * 0.45))}\" text-anchor=\"middle\" dominant-baseline=\"central\" fill=\"#ffffff\" stroke=\"none\">▶ Aufnahme</text>");
@@ -116,6 +124,10 @@ namespace JuNotes.Backend.Library
 
             svg.Append("</g>");
         }
+
+        // Text from the data goes into markup: control characters (but newline and tab) are not allowed in XML at all, so they are dropped; the rest is encoded.
+        internal static string Escape(string? text)
+            => WebUtility.HtmlEncode(text is null ? string.Empty : string.Concat(text.Where(c => c >= ' ' || c is '\n' or '\t')));
 
         private static double Clamp(double value, double low, double high) => double.IsFinite(value) ? Math.Min(high, Math.Max(low, value)) : low;
 
