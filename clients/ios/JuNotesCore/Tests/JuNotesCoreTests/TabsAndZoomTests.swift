@@ -127,6 +127,34 @@ struct PageSizeTests {
         #expect(PageGeometry.size(for: book, page: onlyTurned) == (420, 595))
     }
 
+    @Test func aSmallerOrTurnedSheetAsksOnlyWhenWritingWouldLieOutside() {
+        let a4 = PageSizeKind.a4.upright, a5 = PageSizeKind.a5.upright
+        let low = SelectionBox(minX: 40, minY: 600, maxX: 300, maxY: 700)
+        let top = SelectionBox(minX: 40, minY: 40, maxX: 300, maxY: 200)
+        let wide = SelectionBox(minX: 40, minY: 40, maxX: 560, maxY: 200)
+        #expect(PageGeometry.hidesContent(low, from: a4, to: a5))
+        #expect(!PageGeometry.hidesContent(top, from: a4, to: a5))
+        #expect(!PageGeometry.hidesContent(nil, from: a4, to: a5))
+        // Turned: A4 across is 842 wide and 595 high.
+        #expect(PageGeometry.hidesContent(low, from: a4, to: (a4.height, a4.width)))
+        #expect(!PageGeometry.hidesContent(top, from: a4, to: (a4.height, a4.width)))
+        // Growing never asks, and a stroke that only touches the new edge does not count.
+        #expect(!PageGeometry.hidesContent(wide, from: a5, to: a4))
+        #expect(!PageGeometry.hidesContent(SelectionBox(minX: 0, minY: 0, maxX: 420.5, maxY: 100), from: a4, to: a5))
+    }
+
+    @Test func aMovedPageKeepsTheSizeItHadInItsNotebook() {
+        let book = notebook(.a5, landscape: true)
+        let follows = Page(notebookID: book.id, sort: "a").pinningSize(of: book)
+        #expect(follows.pageSize == .a5 && follows.landscape == true)
+        let own = Page(notebookID: book.id, sort: "b", pageSize: .letter, landscape: false).pinningSize(of: book)
+        #expect(own.pageSize == .letter && own.landscape == false)
+        let plain = Page(notebookID: book.id, sort: "c").pinningSize(of: notebook())
+        #expect(plain.pageSize == .a4 && plain.landscape == false)
+        let board = Page(notebookID: book.id, sort: "d").pinningSize(of: notebook(type: .whiteboard))
+        #expect(board.pageSize == nil && board.landscape == nil)
+    }
+
     @Test func aWhiteboardKeepsItsOwnSize() {
         let size = PageGeometry.size(for: notebook(.a5, landscape: true, type: .whiteboard), page: nil)
         #expect(size.width == 3000 && size.height == 2000)
@@ -218,6 +246,15 @@ struct OutlineTests {
         #expect(entries[1].level == 1 && entries[1].source == .pdf && entries[2].source == .bookmark)
     }
 
+    @Test func twoChaptersOfTheSameNameOnOnePageAreTwoLines() {
+        let book = UUID(), file = UUID()
+        let pages = [Page(notebookID: book, sort: "a", content: .pdf(assetID: file, pageIndex: 0), bookmarked: true, bookmarkTitle: "Übung")]
+        let outline = [PDFOutlineItem(title: "Übung", pageIndex: 0, level: 0), PDFOutlineItem(title: "Übung", pageIndex: 0, level: 1)]
+        let entries = NotebookOutline.entries(pages: pages, pdfOutlines: [file: outline])
+        #expect(entries.count == 3)
+        #expect(Set(entries.map(\.id)).count == 3)
+    }
+
     @Test func aLinkObjectKeepsItsTargetAndAnOldAppIgnoresWhatItDoesNotKnow() throws {
         let target = UUID()
         let link = PageObject(pageID: UUID(), type: .link, x: 10, y: 20, text: "Seite 4", targetPageID: target)
@@ -242,6 +279,13 @@ struct HandwrittenCardTests {
         // a picture-only card from a newer app without any text is no failure either
         let bare = SyncRecord(kind: .card, id: card.id, parentID: subject, payload: .object(["frontImageID": .string(front.uuidString), "backImageID": .string(back.uuidString)]), deleted: false, seq: 3)
         #expect(try Flashcard.decode(bare).front.isEmpty)
+    }
+
+    @Test func aCardNeedsThePicturesOfItsSides() {
+        let front = UUID(), back = UUID()
+        #expect(Flashcard(subjectID: UUID(), front: "a", back: "b").assetIDs.isEmpty)
+        #expect(Flashcard(subjectID: UUID(), front: "", back: "", frontImageID: front, backImageID: back).assetIDs == [front, back])
+        #expect(Flashcard(subjectID: UUID(), front: "a", back: "", backImageID: back).assetIDs == [back])
     }
 
     @Test func aCoverStripIsAnObjectWithADefaultSize() {

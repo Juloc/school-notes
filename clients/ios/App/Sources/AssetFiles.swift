@@ -15,6 +15,8 @@ enum AssetFiles {
 
     static func save(_ data: Data, id: UUID) throws { try data.write(to: url(for: id), options: .atomic) }
 
+    static func delete(_ id: UUID) { try? FileManager.default.removeItem(at: url(for: id)) }
+
     static func data(for id: UUID) -> Data? { try? Data(contentsOf: url(for: id)) }
 
     static func image(for id: UUID) -> UIImage? { data(for: id).flatMap(UIImage.init(data:)) }
