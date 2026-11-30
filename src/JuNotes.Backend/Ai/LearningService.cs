@@ -9,7 +9,7 @@ namespace JuNotes.Backend.Ai
         public int StatusCode { get; } = statusCode;
     }
 
-    public sealed class LearningService(ICodexRunner codex, AiProfileStore profiles, AiUsageStore usage, AiOptions options, TimeProvider time, AiSettingsStore? settingsStore = null)
+    public sealed class LearningService(ICodexRunner codex, AiProfileStore profiles, AiUsageStore usage, AiOptions options, TimeProvider time, AiSettingsStore? settingsStore = null, JuNotes.Backend.School.SchoolOptions? school = null)
     {
         private readonly InFlight<object> _running = new();
 
@@ -66,7 +66,7 @@ namespace JuNotes.Backend.Ai
             {
                 // the hub's budget for the whole app is used up: told as it is, not tried on the own bridge
                 await CountFailureAsync(day, person);
-                var again = budget.ResetsAt is { } at ? $" Es geht wieder ab {at.ToLocalTime():dd.MM. HH:mm} Uhr." : " Es geht später wieder.";
+                var again = budget.ResetsAt is { } at ? $" Es geht wieder ab {TimeZoneInfo.ConvertTime(at, school?.Zone ?? TimeZoneInfo.Utc):dd.MM. HH:mm} Uhr." : " Es geht später wieder.";
                 throw new AiRefusedException("Das Kontingent der KI ist im Moment aufgebraucht." + again, 429);
             }
             catch (Exception error) when (error is CodexFailedException or CodexUnavailableException)
