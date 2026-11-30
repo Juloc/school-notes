@@ -359,6 +359,9 @@ struct LassoLayer: View {
                 Button { cardStep(current) } label: { Image(systemName: model.cardFrontImageID == nil ? "rectangle.on.rectangle.angled" : "rectangle.on.rectangle.angled.fill") }
                     .accessibilityLabel(model.cardFrontImageID == nil ? "Als Vorderseite einer Karteikarte" : "Als Rückseite, Karteikarte anlegen")
             }
+            if model.cardFrontImageID != nil {
+                Button { Task { await model.cancelCardFront() } } label: { Image(systemName: "rectangle.on.rectangle.slash") }.accessibilityLabel("Karteikarte abbrechen")
+            }
             Button { copy(current) } label: { Image(systemName: "plus.square.on.square") }.accessibilityLabel("Kopieren")
             Button(role: .destructive) { delete(current) } label: { Image(systemName: "trash") }.accessibilityLabel("Löschen")
             Button { putBack(); selection = nil } label: { Image(systemName: "checkmark.circle.fill") }.accessibilityLabel("Fertig")
