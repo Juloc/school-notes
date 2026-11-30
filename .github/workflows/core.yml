@@ -2,7 +2,7 @@ name: Core (Linux)
 
 on:
   push:
-    branches: [main]
+    branches: [main, dev]
     paths: ["clients/ios/JuNotesCore/**", ".github/workflows/core.yml"]
   pull_request:
     paths: ["clients/ios/JuNotesCore/**", ".github/workflows/core.yml"]

@@ -2,7 +2,7 @@ name: iPad app
 
 on:
   push:
-    branches: [main]
+    branches: [main, dev]
     paths: ["clients/ios/**", "scripts/build-ipa.sh", "scripts/screenshots.sh", ".github/workflows/ios.yml"]
   pull_request:
     paths: ["clients/ios/**", "scripts/build-ipa.sh", "scripts/screenshots.sh", ".github/workflows/ios.yml"]
