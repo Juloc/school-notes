@@ -4,6 +4,8 @@ import SwiftUI
 /// The printed part of a page: ruling, grid, dots, the Cornell layout, a checklist or a week planner. The drawing lies on top of it.
 struct PageBackground: View {
     let template: PageTemplate
+    /// The width of the sheet in page points (an A5 sheet is narrower than an A4 one); the ruling keeps its size in page points.
+    var logicalWidth: Double = PageGeometry.width
 
     private let line = Color(red: 0.78, green: 0.87, blue: 0.96)
     private let margin = Color(red: 0.96, green: 0.64, blue: 0.64)
@@ -13,7 +15,7 @@ struct PageBackground: View {
 
     var body: some View {
         Canvas { context, size in
-            let scale = size.width / PageGeometry.width
+            let scale = size.width / logicalWidth
             if let spacing = template.lineSpacing {
                 horizontalLines(&context, size: size, spacing: spacing * scale, top: template.lineTop * scale)
             }

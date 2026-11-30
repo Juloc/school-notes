@@ -14,6 +14,7 @@ struct SettingsView: View {
     /// What signing out found still waiting, for the question; nil when everything is on the server.
     @State private var signOutWarning: String?
     @State private var testResult: String?
+    @AppStorage("hideSidebarWhileWriting") private var hideSidebarWhileWriting = true
     @AppStorage(ToolPicker.snapShapesKey) private var snapShapes = true
 
     private var server: URL? { ServerSettings(urlString: address, token: "", personName: "").url }
@@ -37,10 +38,11 @@ struct SettingsView: View {
 
                 Section {
                     Toggle("Formen begradigen", isOn: $snapShapes)
+                    Toggle("Seitenleiste beim Schreiben ausblenden", isOn: $hideSidebarWhileWriting)
                 } header: {
                     Text("Schreiben")
                 } footer: {
-                    Text("Hältst du den Stift am Ende eines Strichs kurz still, wird daraus eine saubere Linie, ein Pfeil, ein Rechteck, ein Kreis oder ein Dreieck.")
+                    Text("Hältst du den Stift am Ende eines Strichs kurz still, wird daraus eine saubere Linie, ein Pfeil, ein Rechteck, ein Kreis oder ein Dreieck. Ist das Ausblenden aus, bleibt der Baum der Ordner und Hefte neben dem Heft stehen.")
                 }
 
                 Section {

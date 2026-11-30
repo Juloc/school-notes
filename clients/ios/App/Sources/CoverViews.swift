@@ -148,7 +148,7 @@ struct NotebookCover: View {
                         .overlay { Image(systemName: "lock.fill").font(.largeTitle).foregroundStyle(.secondary) }
                         .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
                 } else if let firstPage {
-                    PageThumbnail(page: firstPage, template: firstPage.template ?? notebook.template)
+                    PageThumbnail(page: firstPage, template: firstPage.template ?? notebook.template, size: PageGeometry.size(for: notebook, page: firstPage))
                 } else {
                     Color.white
                         .aspectRatio(PageGeometry.width / PageGeometry.height, contentMode: .fit)

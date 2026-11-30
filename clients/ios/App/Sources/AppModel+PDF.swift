@@ -89,8 +89,8 @@ extension AppModel {
     // MARK: Export
 
     /// The notebook as a PDF file in the temporary folder, for the share sheet.
-    func exportPDF(_ notebook: Notebook) async -> URL? {
-        guard let data = try? await NotebookExporter.pdf(for: notebook, store: store) else {
+    func exportPDF(_ notebook: Notebook, only pageIDs: Set<UUID>? = nil) async -> URL? {
+        guard let data = try? await NotebookExporter.pdf(for: notebook, store: store, only: pageIDs) else {
             notice = "Das PDF konnte nicht erstellt werden."
             return nil
         }

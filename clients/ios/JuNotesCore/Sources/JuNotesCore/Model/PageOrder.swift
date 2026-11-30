@@ -52,6 +52,31 @@ public enum PageOrder {
 }
 
 /// The size of a page in its own units, independent of the screen. Strokes are stored in these units, so a page looks the same on any iPad.
+/// The sheets of paper a page can be (PLAN-1.0 C1), in page points, upright. A4 is the one every page was before.
+public enum PageSizeKind: String, Sendable, Codable, Equatable, CaseIterable, Identifiable {
+    case a4, a5, letter, screen
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .a4: "A4"
+        case .a5: "A5"
+        case .letter: "Letter"
+        case .screen: "Bildschirm"
+        }
+    }
+
+    public var upright: (width: Double, height: Double) {
+        switch self {
+        case .a4: (595, 842)
+        case .a5: (420, 595)
+        case .letter: (612, 792)
+        case .screen: (600, 800)
+        }
+    }
+}
+
 public enum PageGeometry {
     public static let width = 595.0
     public static let height = 842.0
@@ -60,5 +85,34 @@ public enum PageGeometry {
 
     public static func size(for kind: NotebookKind) -> (width: Double, height: Double) {
         kind == .whiteboard ? (whiteboardWidth, whiteboardHeight) : (width, height)
+    }
+
+    /// The size of one page: the size of the page itself when it has one, else the notebook's, turned when the page (else the notebook) is landscape. A whiteboard has its own.
+    public static func size(for notebook: Notebook, page: Page?) -> (width: Double, height: Double) {
+        guard notebook.type != .whiteboard else { return (whiteboardWidth, whiteboardHeight) }
+        let upright = (page?.pageSize ?? notebook.pageSize ?? .a4).upright
+        let turned = page?.landscape ?? notebook.landscape
+        return turned ? (upright.height, upright.width) : upright
+    }
+
+    /// Whether a page that changes from one size to another would leave some of what is on it outside the sheet.
+    /// Only a side that gets shorter counts, so writing that already stood outside does not ask again; a point of slack keeps
+    /// a stroke that touches the edge from counting. Nothing is ever cut off: the content stays and shows again when the page grows.
+    public static func hidesContent(_ content: SelectionBox?, from old: (width: Double, height: Double), to new: (width: Double, height: Double)) -> Bool {
+        guard let content else { return false }
+        let slack = 1.0
+        return (new.width < old.width && content.maxX > new.width + slack) || (new.height < old.height && content.maxY > new.height + slack)
+    }
+}
+
+extension Page {
+    /// The page with the sheet and turning it has in this notebook written into it, so it keeps them when it moves to another
+    /// notebook with another size (a page that follows the notebook would otherwise change size and hide some of its writing).
+    public func pinningSize(of notebook: Notebook) -> Page {
+        guard notebook.type != .whiteboard else { return self }
+        var copy = self
+        copy.pageSize = pageSize ?? notebook.pageSize ?? .a4
+        copy.landscape = landscape ?? notebook.landscape
+        return copy
     }
 }

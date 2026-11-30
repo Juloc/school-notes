@@ -9,22 +9,34 @@ struct PageView: View {
     let displayWidth: CGFloat
     let onStrokeCount: (Int) -> Void
     let onNearBottom: () -> Void
+    /// She wrote on this page or tapped it: it is the page she is on (review C5).
+    var onActive: () -> Void = {}
 
     @Environment(AppModel.self) private var model
     @State private var strokes: [Stroke]?
     @State private var scanImage: UIImage?
     @State private var pdfImage: UIImage?
+    @State private var paperImage: UIImage?
     @State private var showSolution = false
     @State private var objects: [PageObject] = []
     @State private var handle = CanvasHandle()
 
     var body: some View {
-        let logical = PageGeometry.size(for: notebook.type)
+        let logical = PageGeometry.size(for: notebook, page: page)
         let height = displayWidth * logical.height / logical.width
 
         ZStack {
             Color.white
-            PageBackground(template: page.template ?? notebook.template)
+            if let paper = page.customPaper {
+                // a template of her own instead of the printed paper
+                if let paperImage {
+                    Image(uiImage: paperImage).resizable().scaledToFit().frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    VStack(spacing: 8) { ProgressView(); Text(AssetFiles.exists(paper.assetID) ? "Vorlage wird geöffnet" : "Vorlage wird vom Server geholt").font(.footnote).foregroundStyle(.secondary) }
+                }
+            } else {
+                PageBackground(template: page.template ?? notebook.template, logicalWidth: logical.width)
+            }
             if case .scan(let assetID) = page.content {
                 if let scanImage {
                     Image(uiImage: scanImage).resizable().scaledToFit().frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -35,7 +47,7 @@ struct PageView: View {
             if let printed = page.printedText {
                 // Printed by the app, such as the tasks of a mock test; she writes around it.
                 VStack {
-                    Text(printed).font(.system(size: 15 * displayWidth / PageGeometry.width)).foregroundStyle(.black)
+                    Text(printed).font(.system(size: 15 * displayWidth / logical.width)).foregroundStyle(.black)
                         .padding(.horizontal, displayWidth * 0.12).padding(.top, displayWidth * 0.08)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     Spacer()
@@ -58,7 +70,7 @@ struct PageView: View {
                 .allowsHitTesting(false)
             }
             // Photos, text boxes and stickers lie under her handwriting; while they are being edited they come to the front.
-            ObjectLayer(objects: model.editingObjects ? [] : objects.filter { $0.type != .audio }, displayWidth: displayWidth, logicalSize: CGSize(width: logical.width, height: logical.height), editable: false)
+            ObjectLayer(objects: model.editingObjects ? [] : objects.filter { $0.type != .audio && $0.type != .link }, displayWidth: displayWidth, logicalSize: CGSize(width: logical.width, height: logical.height), editable: false)
                 .allowsHitTesting(false)
             if let strokes {
                 PencilCanvas(
@@ -73,12 +85,22 @@ struct PageView: View {
                     onNearBottom: onNearBottom,
                     onStoreFailure: { model.storeFailed() },
                     onChanged: { model.scheduleSync() },
-                    handle: handle
+                    handle: handle,
+                    onBegan: onActive,
+                    onFingerTap: { point in
+                        onActive()
+                        openPDFLink(at: point)
+                    }
                 )
             } else {
                 ProgressView()
             }
-            ObjectLayer(objects: model.editingObjects ? objects : objects.filter { $0.type == .audio }, displayWidth: displayWidth, logicalSize: CGSize(width: logical.width, height: logical.height), editable: model.editingObjects)
+            ObjectLayer(objects: model.editingObjects ? objects : objects.filter { $0.type == .audio || $0.type == .link }, displayWidth: displayWidth, logicalSize: CGSize(width: logical.width, height: logical.height), editable: model.editingObjects)
+            // the links of an imported PDF: a finger tap on the drawing opens one (`openPDFLink`), the Pencil writes over it; here they are only
+            // there for VoiceOver and take no touch (review C6)
+            if case .pdf(let assetID, let index) = page.content, !model.editingObjects {
+                pdfLinks(assetID: assetID, index: index)
+            }
             // the selection tool of our own (PLAN-1.0 B4) lies over everything while it is on
             if model.lassoActive, strokes != nil {
                 LassoLayer(handle: handle, objects: objects, displayWidth: displayWidth, logicalSize: CGSize(width: logical.width, height: logical.height))
@@ -94,13 +116,54 @@ struct PageView: View {
         .shadow(color: .black.opacity(0.18), radius: 3, y: 1)
         .task(id: page.id) { strokes = (try? await model.store.strokes(pageID: page.id)) ?? [] }
         .task(id: ObjectsKey(pageID: page.id, revision: model.objectRevision)) { objects = (try? await model.store.objects(pageID: page.id)) ?? [] }
-        .task(id: model.assetRevision) {
+        // a new file arrived, or the page got another template (review C3)
+        .task(id: PaperKey(assetRevision: model.assetRevision, paper: page.customPaper)) {
             if case .scan(let assetID) = page.content {
                 scanImage = await Task.detached { AssetFiles.image(for: assetID) }.value
             }
             if case .pdf(let assetID, let index) = page.content {
                 pdfImage = PDFPages.shared.image(assetID: assetID, pageIndex: index, width: displayWidth)
             }
+            if let paper = page.customPaper {
+                if paper.isPDF {
+                    paperImage = PDFPages.shared.image(assetID: paper.assetID, pageIndex: paper.pageIndex, width: displayWidth)
+                } else {
+                    let id = paper.assetID
+                    paperImage = await Task.detached { AssetFiles.image(for: id) }.value
+                }
+            } else {
+                paperImage = nil
+            }
+        }
+    }
+
+    /// The links of a PDF page for VoiceOver (PLAN-1.0 C4); they take no touch, so the Pencil writes over them.
+    private func pdfLinks(assetID: UUID, index: Int) -> some View {
+        GeometryReader { geometry in
+            ForEach(Array(PDFPages.shared.links(assetID: assetID, pageIndex: index).enumerated()), id: \.offset) { _, link in
+                Color.clear
+                    .frame(width: link.rect.width * geometry.size.width, height: link.rect.height * geometry.size.height)
+                    .position(x: link.rect.midX * geometry.size.width, y: link.rect.midY * geometry.size.height)
+                    .allowsHitTesting(false)
+                    .accessibilityElement()
+                    .accessibilityLabel("Link")
+                    .accessibilityAddTraits(.isLink)
+                    .accessibilityAction { follow(link, assetID: assetID) }
+            }
+        }
+    }
+
+    /// A finger tap on the page: when it hits a link of the PDF, the link is followed; a page link goes to the page of the notebook, an address only when it is http or https.
+    private func openPDFLink(at point: CGPoint) {
+        guard !model.editingObjects, !model.lassoActive, case .pdf(let assetID, let index) = page.content else { return }
+        guard let link = PDFPages.shared.links(assetID: assetID, pageIndex: index).first(where: { $0.rect.contains(point) }) else { return }
+        follow(link, assetID: assetID)
+    }
+
+    private func follow(_ link: PDFPageLink, assetID: UUID) {
+        switch link.target {
+        case .page(let target): model.linkRequest = LinkRequest(pdfAsset: assetID, pdfIndex: target)
+        case .url(let url): if ["http", "https"].contains(url.scheme?.lowercased() ?? "") { model.linkRequest = LinkRequest(url: url) }
         }
     }
 
@@ -157,4 +220,10 @@ struct PageView: View {
 private struct ObjectsKey: Hashable {
     var pageID: UUID
     var revision: Int
+}
+
+/// What the pictures of a page are loaded again for: a file arrived from the server, or the page has another template now.
+private struct PaperKey: Equatable {
+    let assetRevision: Int
+    let paper: CustomPaper?
 }
