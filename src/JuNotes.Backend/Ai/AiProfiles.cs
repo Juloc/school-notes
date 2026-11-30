@@ -115,6 +115,8 @@ namespace JuNotes.Backend.Ai
 
     public sealed record AiUsage(DateOnly Day, int Requests, int Failures);
 
+    public sealed record PersonUsage(Guid Person, int Today, int Month);
+
     public sealed class AiUsageStore(NpgsqlDataSource dataSource)
     {
         // Counts a request before it runs and refuses it when the day's limit is reached, in one statement, so two at once cannot both slip through.
@@ -125,6 +127,57 @@ namespace JuNotes.Backend.Ai
             command.Parameters.Add(new NpgsqlParameter { Value = day });
             command.Parameters.Add(new NpgsqlParameter { Value = limit });
             return await command.ExecuteNonQueryAsync(ct) == 1;
+        }
+
+        // The same for one person (PLAN-1.0 E): counted before the call, refused when her limit of the day is used up.
+        public async Task<bool> TryCountPersonAsync(Guid person, DateOnly day, int limit, CancellationToken ct)
+        {
+            await using var command = dataSource.CreateCommand(
+                "insert into ai_usage_person (person_id, day, requests) values ($1, $2, 1) on conflict (person_id, day) do update set requests = ai_usage_person.requests + 1 where ai_usage_person.requests < $3");
+            command.Parameters.Add(new NpgsqlParameter { Value = person });
+            command.Parameters.Add(new NpgsqlParameter { Value = day });
+            command.Parameters.Add(new NpgsqlParameter { Value = limit });
+            return await command.ExecuteNonQueryAsync(ct) == 1;
+        }
+
+        // Takes a count back that was made but whose call never went out (the limit of the whole app was used up after hers was counted).
+        public async Task RefundPersonAsync(Guid person, DateOnly day, CancellationToken ct)
+        {
+            await using var command = dataSource.CreateCommand("update ai_usage_person set requests = greatest(0, requests - 1) where person_id = $1 and day = $2");
+            command.Parameters.Add(new NpgsqlParameter { Value = person });
+            command.Parameters.Add(new NpgsqlParameter { Value = day });
+            await command.ExecuteNonQueryAsync(ct);
+        }
+
+        public async Task CountPersonFailureAsync(Guid person, DateOnly day, CancellationToken ct)
+        {
+            await using var command = dataSource.CreateCommand("update ai_usage_person set failures = failures + 1 where person_id = $1 and day = $2");
+            command.Parameters.Add(new NpgsqlParameter { Value = person });
+            command.Parameters.Add(new NpgsqlParameter { Value = day });
+            await command.ExecuteNonQueryAsync(ct);
+        }
+
+        // Requests of today and of this month, per person; only numbers.
+        public async Task<IReadOnlyList<PersonUsage>> PeopleAsync(DateOnly day, Guid? only, CancellationToken ct)
+        {
+            var result = new List<PersonUsage>();
+            await using var command = dataSource.CreateCommand("""
+                select person_id,
+                       coalesce(sum(requests) filter (where day = $1), 0),
+                       coalesce(sum(requests) filter (where day >= date_trunc('month', $1::date)::date and day <= $1), 0)
+                  from ai_usage_person
+                 where ($2::uuid is null or person_id = $2)
+                 group by person_id
+                """);
+            command.Parameters.Add(new NpgsqlParameter { Value = day });
+            command.Parameters.Add(new NpgsqlParameter { Value = (object?)only ?? DBNull.Value, NpgsqlDbType = NpgsqlTypes.NpgsqlDbType.Uuid });
+            await using var reader = await command.ExecuteReaderAsync(ct);
+            while (await reader.ReadAsync(ct))
+            {
+                result.Add(new PersonUsage(reader.GetGuid(0), (int)reader.GetInt64(1), (int)reader.GetInt64(2)));
+            }
+
+            return result;
         }
 
         public async Task CountFailureAsync(DateOnly day, CancellationToken ct)
@@ -170,6 +223,18 @@ namespace JuNotes.Backend.Ai
 
     public sealed class AiSettingsStore(NpgsqlDataSource dataSource)
     {
+        public const int DefaultPersonLimit = 15;
+        public const int MaxPersonLimit = 200;
+
+        // How many requests one person may make a day (the administrator's choice; 15 when none). The limit of the whole app (daily_limit) stays the outer bound.
+        public async Task<int> PersonLimitAsync(CancellationToken ct)
+        {
+            await using var command = dataSource.CreateCommand("select value from ai_settings where key = 'person_limit'");
+            return await command.ExecuteScalarAsync(ct) is string text && int.TryParse(text, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var limit) && limit is > 0 and <= MaxPersonLimit ? limit : DefaultPersonLimit;
+        }
+
+        public Task SetPersonLimitAsync(int limit, CancellationToken ct) => SetAsync("person_limit", limit.ToString(System.Globalization.CultureInfo.InvariantCulture), ct);
+
         public async Task<AiSettings> GetAsync(CancellationToken ct)
         {
             var values = new Dictionary<string, string>();

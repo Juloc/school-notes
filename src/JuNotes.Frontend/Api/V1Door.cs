@@ -315,11 +315,11 @@ namespace JuNotes.Frontend.Api
 
             var aiApi = secured.MapGroup("/ai").AddEndpointFilter(OnlyWhatIsHeldForEverybody).AddEndpointFilter(AiMustBeOn);
             aiApi.MapGet("/profiles", async (AiProfileStore store, CancellationToken ct) => Json((await store.ListAsync(ct)).Select(profile => new { profile.Key, profile.Name, profile.Enabled })));
-            aiApi.MapPost("/{task}", async (string task, AiRequest request, LearningService learning, CancellationToken ct) =>
+            aiApi.MapPost("/{task}", async (string task, AiRequest request, HttpContext context, LearningService learning, CancellationToken ct) =>
             {
                 try
                 {
-                    return Json(await learning.RunAsync(task, request, ct));
+                    return Json(await learning.RunAsync(task, request, PersonId(context), ct));
                 }
                 catch (AiRequestException error)
                 {

@@ -72,6 +72,8 @@ unsignierte `.ipa`, Docker-Image und `compose.yaml`.
 
 **Phase D des [Plans bis 1.0](PLAN-1.0.md), Lernen mit der Handschrift (29.11.2026, Branch `build/d-lernen`):** Karteikarte aus dem Lasso (Vorder- und Rückseite als Handschrift, ohne KI), Abdeckstreifen auf der Seite, ein Schalter, der alle KI-Funktionen ausschaltet (App und Web, die Verwaltung sieht ihn). **App-Teile nur übersetzt und im Kern getestet, nie am iPad.**
 
+**Phase E des [Plans bis 1.0](PLAN-1.0.md), KI über den Hub (29.11.2026, Branch `build/e-hub`):** Die KI läuft über den Hub, wenn Adresse, Schlüssel und Schalter in der Verwaltung stimmen, sonst über die eigene Brücke; kein stiller Rückfall; Grenze je Person und Tag; gleiche Anfragen werden eine; sichtbare Nutzung. **Nur gegen eine Attrappe des Hubs getestet, nicht gegen den echten.**
+
 ## Nicht geprüft
 
 - **Die App auf einem echten iPad.** Offen sind: wie sich das Schreiben anfühlt, ob PencilKit-Striche sauber wiedererkannt und synchronisiert
