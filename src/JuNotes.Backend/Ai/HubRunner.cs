@@ -1,12 +1,17 @@
+using System.Net;
 using System.Net.Http.Headers;
+using System.Net.Sockets;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Text.Json;
 using JuNotes.Integrations.Codex;
 
+// STOPGAP (agent rules C-14): this client, AiHubSettings and the rules below are this app's own until it syncs to base v0.5.0; then switch to its HubAi (the call and the
+// model rule), HubKeyStore (address and key) and AiCodes (the hub's error codes) and remove this part.
 namespace JuNotes.Backend.Ai
 {
     // Where the AI gateway of the hub is and the key of this app. Null while the hub is not the way (no address, no key, or the switch is off): then the own bridge answers.
-    public sealed record HubAccess(string Url, string Key);
+    public sealed record HubAccess(string Url, string Key, bool KeyUnreadable = false);
 
     // Read for every call, so a change on the settings page counts for the next request (PLAN-1.0 E).
     public interface IHubSettings
@@ -15,7 +20,59 @@ namespace JuNotes.Backend.Ai
     }
 
     // The http client of the hub, wrapped so a test can put a stand-in in its place.
-    public sealed record HubHttp(HttpClient Client);
+    public sealed record HubHttp(HttpClient Client)
+    {
+        // The real client: no redirect, no proxy from the environment, and never to a link-local address (where cloud metadata lives); the rule of the base's HubDirectory.
+        public static HubHttp Create() => new(new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false, UseProxy = false, ConnectCallback = GuardedConnectAsync, ConnectTimeout = TimeSpan.FromSeconds(5) })
+        {
+            Timeout = Timeout.InfiniteTimeSpan,
+        });
+
+        internal static bool Allowed(IPAddress address)
+        {
+            if (address.IsIPv4MappedToIPv6)
+            {
+                address = address.MapToIPv4();
+            }
+
+            if (address.Equals(IPAddress.Any) || address.Equals(IPAddress.IPv6Any) || address.IsIPv6Multicast || address.IsIPv6LinkLocal)
+            {
+                return false;
+            }
+
+            if (address.AddressFamily == AddressFamily.InterNetwork)
+            {
+                var bytes = address.GetAddressBytes();
+                if ((bytes[0] == 169 && bytes[1] == 254) || bytes[0] >= 224)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        private static async ValueTask<Stream> GuardedConnectAsync(SocketsHttpConnectionContext context, CancellationToken ct)
+        {
+            var addresses = (await Dns.GetHostAddressesAsync(context.DnsEndPoint.Host, ct)).Where(Allowed).ToArray();
+            if (addresses.Length == 0)
+            {
+                throw new HttpRequestException("The address of the hub is not allowed.");
+            }
+
+            var socket = new Socket(SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
+            try
+            {
+                await socket.ConnectAsync(addresses, context.DnsEndPoint.Port, ct);
+                return new NetworkStream(socket, ownsSocket: true);
+            }
+            catch
+            {
+                socket.Dispose();
+                throw;
+            }
+        }
+    }
 
     // The hub did not answer a call because the budget of this app is used up for now (or it is rate limited); `ResetsAt` is when it comes back, when the hub said.
     public sealed class AiBudgetException(string message, DateTimeOffset? resetsAt) : Exception(message)
@@ -26,8 +83,14 @@ namespace JuNotes.Backend.Ai
     // The way through the hub (POST /api/ai/v1/chat with the key of this app, as the calendar app uses it): the instruction and the shape of the answer go in as the system
     // text, the material as the user text, and the answer must be one JSON object. Nothing here logs a text or repeats the key; the caller's cancellation cancels the call, so a
     // person who leaves the page stops it (PLAN-1.0 E).
-    public sealed class HubRunner(HubHttp http)
+    public sealed partial class HubRunner(HubHttp http)
     {
+        // The hub takes "default" or "provider/model" and nothing else (base HubAi.ModelPattern); a model of the own bridge such as a Codex model is not one of them.
+        [GeneratedRegex("^(default|[A-Za-z0-9._-]{1,40}/[A-Za-z0-9._:-]{1,80})$")]
+        private static partial Regex ModelPattern();
+
+        internal static string ModelFor(string? model) => model is { Length: > 0 } && ModelPattern().IsMatch(model) ? model : "default";
+
         public const int MaxTokens = 4000;
         public const int MaxAnswerBytes = 400_000;
 
@@ -41,7 +104,7 @@ namespace JuNotes.Backend.Ai
             {
                 Content = new StringContent(JsonSerializer.Serialize(new
                 {
-                    model = string.IsNullOrWhiteSpace(request.Model) ? "default" : request.Model,
+                    model = ModelFor(request.Model),
                     effort = string.IsNullOrWhiteSpace(request.Effort) ? "low" : request.Effort,
                     maxTokens = MaxTokens,
                     stream = false,
@@ -130,7 +193,13 @@ namespace JuNotes.Backend.Ai
                 return new AiBudgetException("The budget of the hub for this app is used up for now.", resetsAt);
             }
 
-            return status >= 500 || code is "ai_disabled" or "provider_off" or "provider_unverified" or "provider_not_ready" or "not_signed_in" or "provider_unavailable" or "provider_error" or "timeout"
+            if (code is "bad_request" or "bad_person" or "request_too_large" or "files_not_allowed")
+            {
+                return new CodexFailedException("The hub did not accept the request.");
+            }
+
+            // the app's key or the hub is not ready (the codes of the hub, as base AiCodes.FromHub): nothing the person can do, so "not available", not a failure
+            return status is >= 500 or 401 or 403 || code is "missing_key" or "invalid_key" or "app_disabled" or "scope_missing" or "model_not_allowed" or "no_default_model" or "unknown_model" or "ai_disabled" or "provider_off" or "provider_unverified" or "provider_not_ready" or "not_signed_in" or "provider_unavailable" or "provider_error" or "timeout"
                 ? new CodexUnavailableException("The hub AI is off or not available.")
                 : new CodexFailedException("The hub did not accept the request.");
         }
@@ -200,6 +269,14 @@ namespace JuNotes.Backend.Ai
     public sealed class ModeRunner(ICodexRunner codex, HubRunner hub, IHubSettings? settings = null) : ICodexRunner
     {
         public async Task<CodexResult> RunAsync(CodexRequest request, CancellationToken ct)
-            => settings is not null && await settings.ActiveAsync(ct) is { } access ? await hub.RunAsync(access, request, ct) : await codex.RunAsync(request, ct);
+        {
+            if (settings is null || await settings.ActiveAsync(ct) is not { } access)
+            {
+                return await codex.RunAsync(request, ct);
+            }
+
+            // the key is stored but cannot be read: still the hub's way, and "not available" as any key error of the hub (HubRunner.Refused); the bridge is never started
+            return access.KeyUnreadable ? throw new CodexUnavailableException("The hub AI is off or not available.") : await hub.RunAsync(access, request, ct);
+        }
     }
 }
