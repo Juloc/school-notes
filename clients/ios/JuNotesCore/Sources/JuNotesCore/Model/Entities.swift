@@ -464,6 +464,13 @@ extension Stroke {
         SyncChange(kind: .stroke, id: id, parentID: pageID, payload: nil, deleted: true)
     }
 
+    /// A stroke straight from its payload bytes, without the generic JSON tree in between (same decoder as `EntityCoding.decode`).
+    public static func decodePayload(_ data: Data, id: UUID) throws -> Stroke {
+        var stroke = try EntityCoding.decoder.decode(Stroke.self, from: data)
+        stroke.id = id
+        return stroke
+    }
+
     public static func decode(_ record: SyncRecord) throws -> (stroke: Stroke, pageID: UUID) {
         guard record.kind == .stroke, !record.deleted, let payload = record.payload, let page = record.parentID else { throw EntityCoding.Failure.notDecodable(record.kind) }
         var stroke: Stroke = try EntityCoding.decode(payload)
