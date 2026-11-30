@@ -460,7 +460,7 @@ struct PencilCanvas: UIViewRepresentable {
                 }
                 try? await store.index(pageID: pageID, notebookID: notebookID, text: text)
                 // the text also goes into the page, to the server, so the web can search what she wrote
-                if (try? await store.syncRecognizedText(pageID: pageID, text: text)) != nil { await MainActor.run { changed() } }
+                if (try? await store.syncRecognizedText(pageID: pageID, text: text)) == true { await MainActor.run { changed() } }
             }
         }
     }
