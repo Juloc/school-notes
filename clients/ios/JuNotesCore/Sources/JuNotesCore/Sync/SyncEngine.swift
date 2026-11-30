@@ -20,6 +20,9 @@ public actor SyncEngine {
     private let batchSize: Int
     private let now: @Sendable () -> Date
     private var running = false
+    /// How many changes the server did not take since the app started or she reloaded from the server (PLAN-1.0 H1): a change to a row that is not hers, or that the
+    /// share does not allow. They are not sent again; the app says so and offers "Neu vom Server laden".
+    public private(set) var refused = 0
 
     public init(transport: any SyncTransport, store: any SyncStore, batchSize: Int = SyncEngine.defaultBatchSize, now: @escaping @Sendable () -> Date = { Date() }) {
         self.transport = transport
@@ -39,7 +42,8 @@ public actor SyncEngine {
             while true {
                 let pending = try await store.pendingChanges(limit: batchSize)
                 if pending.isEmpty { break }
-                _ = try await push(pending)
+                let response = try await push(pending)
+                refused += max(0, pending.count - response.accepted)
                 try await store.markPushed(pending.map(\.outboxID))
                 pushed += pending.count
             }
@@ -65,6 +69,9 @@ public actor SyncEngine {
             return .storeFailed(String(describing: error))
         }
     }
+
+    /// After "Neu vom Server laden" nothing refused is left on the device.
+    public func clearRefused() { refused = 0 }
 
     // Transport failures stay transport errors; anything else from the transport means the server answered badly.
     private func push(_ pending: [PendingChange]) async throws -> PushResponse {
