@@ -90,7 +90,8 @@ struct PageView: View {
                     onFingerTap: { point in
                         onActive()
                         openPDFLink(at: point)
-                    }
+                    },
+                    readOnly: !notebook.canWrite
                 )
             } else {
                 ProgressView()
@@ -102,7 +103,7 @@ struct PageView: View {
                 pdfLinks(assetID: assetID, index: index)
             }
             // the selection tool of our own (PLAN-1.0 B4) lies over everything while it is on
-            if model.lassoActive, strokes != nil {
+            if model.lassoActive, strokes != nil, notebook.canWrite {
                 LassoLayer(pageID: page.id, subjectID: model.subject(of: notebook)?.id, handle: handle, objects: objects, displayWidth: displayWidth, logicalSize: CGSize(width: logical.width, height: logical.height))
             }
         }
