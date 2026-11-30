@@ -86,8 +86,8 @@ async function showNotebook(id, shared) {
   const reset = shared ? null : h('button', { class: 'btn ghost', type: 'button' }, icon('clock'), t('reset.button'));
   if (reset) reset.addEventListener('click', () => resetDialog(notebook));
   const body = h('div', { class: 'page stack l' },
-    shared ? notice(t('shared.readonly', { name: notebook.ownerName })) : null,
-    holders.length ? notice(t('share.sharedWith', { names: holders.map((x) => x.recipientName).join(', ') })) : null,
+    shared ? notice(t(notebook.mode === 'write' ? 'shared.canWrite' : 'shared.readonly', { name: notebook.ownerName })) : null,
+    holders.length ? notice(t('share.sharedWith', { names: holders.map((x) => `${x.recipientName} (${t(x.mode === 'write' ? 'share.modeWrite' : 'share.modeRead')})`).join(', ') })) : null,
     h('div', { class: 'notebook-head' }, coverEl(notebook, 'small', shared ? `${API}/shared/assets` : undefined), h('p', { class: 'muted', text: tp('lib.pages', pages.length) }), share, reset, download),
     pages.length ? h('div', { class: 'list' }, rows) : emptyState({ icon: 'file', title: t('lib.noPages.title'), text: t('lib.noPages.text') }));
   return { title: notebook.title, back: shared ? '#/' : (notebook.folderId ? `#/folder/${notebook.folderId}` : '#/'), body };
@@ -122,8 +122,8 @@ async function showPage(id, shared) {
     if (page.printedText) sheet.append(h('div', { class: 'printed', text: page.printedText }));
   }
   const body = h('div', { class: 'page stack' }, sheet);
-  // writing on the page (PLAN-1.0 G2): only on her own pages, not on a shared one and not on a whiteboard
-  if (!shared && !board) body.prepend(h('div', { class: 'cluster' }, writeButton({ sheet, layer, view, page })));
+  // writing on the page (PLAN-1.0 G2, H2): on her own pages and on those of a notebook shared with her for writing, not on a whiteboard
+  if ((!shared || detail.notebook.mode === 'write') && !board) body.prepend(h('div', { class: 'cluster' }, writeButton({ sheet, layer, view, page })));
   if (!board && page.solution) body.append(h('details', { class: 'card' }, h('summary', { text: t('lib.solution') }), h('p', { class: 'pre', text: page.solution })));
   if (!board && page.additions.length) body.append(h('section', { class: 'card stack s' }, h('h2', { class: 'card-title', text: t('lib.additions') }), page.additions.map((a) => h('p', { class: 'pre', text: a }))));
   const link = (target, label, ic) => (target
