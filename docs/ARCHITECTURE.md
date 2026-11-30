@@ -114,6 +114,8 @@ erfahren, dass die Zeilen verschwinden. Die iPad-App kennt als Merker nur eine Z
    mindestens: Server lässt solche Zeilen still aus (siehe oben), **und** die App erfährt, dass ein Heft nur lesbar ist (neues additives Feld an der
    Wurzelzeile), sonst schreibt die Empfängerin ins Leere. Das ist eine App-Änderung und gehört nicht zu Meilenstein 3.
 
+**Stand 30.11.2026: Stufe 2 ist gebaut (PLAN-1.0 H1, H2), mit „neu stempeln“, einer markierten Löschung der Wurzel beim Entziehen und der App-Änderung von oben; Beschreibung in STATE.md, „Phase H“.**
+
 **Folge (mit dem Orchestrator abgestimmt):** Stufe 1 (nur Web) bleibt richtig und ist alles, was Meilenstein 3 liefert. **Vorbedingung von Stufe 2** ist eine kleine
 App-Änderung mit eigenem Entwurf: Kinder beim Löschen mitnehmen, Lese-Marker an der Wurzelzeile, Aufräumen der lokalen Suche prüfen, und die App darf
 ausgelassene Zeilen nicht mehr still verlieren.
