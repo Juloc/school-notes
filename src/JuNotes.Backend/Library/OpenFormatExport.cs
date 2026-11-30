@@ -9,6 +9,14 @@ namespace JuNotes.Backend.Library
     // All notebooks of a person, or one, as a ZIP anybody can read without this app (PLAN-1.0 F2, docs/OPEN-FORMAT.md): one JSON per notebook, one SVG per page and the
     // files (scans, PDFs, photos, templates) next to them. Only what belongs to the person: the reader of a person is the only way to her notes. The files are the ones her
     // notebooks name, taken through her own path, so a notebook that names the file of somebody else exports nothing of it.
+    public sealed class ExportTooLargeException : Exception
+    {
+        public ExportTooLargeException()
+            : base("The export is larger than the limit.")
+        {
+        }
+    }
+
     public sealed partial class OpenFormatExport(Libraries libraries, AssetService assets)
     {
         public const string Format = "school-notes-export";
@@ -19,7 +27,14 @@ namespace JuNotes.Backend.Library
         // The name of the ZIP for a download: "school-notes-<date>.zip" or "<title>.zip".
         public static string FileName(string? title, DateTimeOffset now) => (title is null ? $"school-notes-{now:yyyy-MM-dd}" : Slug(title)) + ".zip";
 
-        public async Task<bool> WriteAsync(Stream output, Guid person, Guid? only, CancellationToken ct)
+        // The most one ZIP may hold: a family installation has a few gigabytes of files at most, and a download of more than this is a mistake or an abuse, not a backup
+        // (backups are the administration's). The check is made after every file, so the ZIP can pass the limit by one file at most.
+        public const long MaxBytes = 2L * 1024 * 1024 * 1024;
+
+        public Task<bool> WriteAsync(Stream output, Guid person, Guid? only, CancellationToken ct) => WriteAsync(output, person, only, MaxBytes, ct);
+
+        // Throws ExportTooLargeException when the ZIP grows over maxBytes; the caller throws the half-written file away.
+        public async Task<bool> WriteAsync(Stream output, Guid person, Guid? only, long maxBytes, CancellationToken ct)
         {
             var reader = libraries.Of(person);
             var folders = (await reader.SubjectsAsync(ct)).ToDictionary(folder => folder.Id);
@@ -46,7 +61,7 @@ namespace JuNotes.Backend.Library
 
                 var path = $"notebooks/{folder}";
                 listed.Add(new { id = notebook.Id, title = notebook.Title, path });
-                await WriteNotebookAsync(archive, reader, assets, folders, notebook, path, person, ct);
+                await WriteNotebookAsync(archive, reader, assets, folders, notebook, path, person, output, maxBytes, ct);
             }
 
             Add(archive, "manifest.json", JsonSerializer.Serialize(new { format = Format, version = Version, app = "School Notes", exportedAt = DateTimeOffset.UtcNow, notebooks = listed }, Pretty));
@@ -54,7 +69,7 @@ namespace JuNotes.Backend.Library
             return true;
         }
 
-        private static async Task WriteNotebookAsync(ZipArchive archive, LibraryReader reader, AssetService assets, Dictionary<Guid, SubjectInfo> folders, NotebookInfo notebook, string path, Guid person, CancellationToken ct)
+        private static async Task WriteNotebookAsync(ZipArchive archive, LibraryReader reader, AssetService assets, Dictionary<Guid, SubjectInfo> folders, NotebookInfo notebook, string path, Guid person, Stream output, long maxBytes, CancellationToken ct)
         {
             var files = new Dictionary<Guid, string>();
             var pages = new List<object>();
@@ -70,10 +85,13 @@ namespace JuNotes.Backend.Library
                 var svgName = $"pages/{number:0000}.svg";
                 foreach (var asset in new[] { page.AssetId, page.PaperAssetId }.Concat(objects.Select(item => item.AssetId)).OfType<Guid>())
                 {
-                    await EnsureFileAsync(archive, assets, files, asset, path, person, ct);
+                    await EnsureFileAsync(archive, assets, files, asset, path, person, output, maxBytes, ct);
                 }
 
-                Add(archive, $"{path}/{svgName}", PageRenderer.Svg(notebook.Type, template, strokes, objects, "../files/", page.PageSize ?? notebook.PageSize, page.Landscape ?? notebook.Landscape));
+                // The picture under the strokes: a scan, or the picture the page was given as paper. A PDF cannot be an <image> in a browser, so a PDF page has none here (OPEN-FORMAT.md).
+                var backdrop = page.PaperAssetId is { } paper ? (page.PaperIsPdf ? null : NameOf(files, paper)) : page.ContentType == "scan" && page.AssetId is { } scan ? NameOf(files, scan) : null;
+                backdrop = backdrop is not null && (backdrop.EndsWith(".jpg", StringComparison.Ordinal) || backdrop.EndsWith(".png", StringComparison.Ordinal)) ? backdrop : null;
+                Add(archive, $"{path}/{svgName}", PageRenderer.Svg(notebook.Type, template, strokes, objects, "../files/", page.PageSize ?? notebook.PageSize, page.Landscape ?? notebook.Landscape, id => NameOf(files, id), backdrop));
                 pages.Add(new
                 {
                     id = page.Id,
@@ -93,7 +111,7 @@ namespace JuNotes.Backend.Library
 
             if (notebook.Cover?.AssetId is { } cover)
             {
-                await EnsureFileAsync(archive, assets, files, cover, path, person, ct);
+                await EnsureFileAsync(archive, assets, files, cover, path, person, output, maxBytes, ct);
             }
 
             Add(archive, $"{path}/notebook.json", JsonSerializer.Serialize(new
@@ -113,10 +131,12 @@ namespace JuNotes.Backend.Library
             }, Pretty));
         }
 
+        private static string? NameOf(Dictionary<Guid, string> files, Guid asset) => files.TryGetValue(asset, out var name) ? name : null;
+
         private static string? FileOf(Dictionary<Guid, string> files, Guid? asset) => asset is { } id && files.TryGetValue(id, out var name) ? "files/" + name : null;
 
         // A file the notebook names: taken through the path of this person (a file of somebody else is a file that is not there) and written once.
-        private static async Task EnsureFileAsync(ZipArchive archive, AssetService assets, Dictionary<Guid, string> files, Guid asset, string path, Guid person, CancellationToken ct)
+        private static async Task EnsureFileAsync(ZipArchive archive, AssetService assets, Dictionary<Guid, string> files, Guid asset, string path, Guid person, Stream output, long maxBytes, CancellationToken ct)
         {
             if (files.ContainsKey(asset) || await assets.OpenAsync(asset, person, ct) is not { } file)
             {
@@ -129,7 +149,16 @@ namespace JuNotes.Backend.Library
                 files[asset] = name;
                 var entry = archive.CreateEntry($"{path}/files/{name}", CompressionLevel.NoCompression);
                 await using var target = entry.Open();
-                await file.Stream.CopyToAsync(target, ct);
+                var buffer = new byte[81920];
+                int read;
+                while ((read = await file.Stream.ReadAsync(buffer, ct)) > 0)
+                {
+                    await target.WriteAsync(buffer.AsMemory(0, read), ct);
+                    if (output.Length > maxBytes)
+                    {
+                        throw new ExportTooLargeException();
+                    }
+                }
             }
         }
 
