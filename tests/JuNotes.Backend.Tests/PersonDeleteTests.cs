@@ -204,7 +204,10 @@ namespace JuNotes.Backend.Tests
 
             Assert.Equal(0, await scene.CountAsync($"select count(*) from entities where owner_id = '{scene.Bea}'"));
             Assert.Equal(0, await scene.CountAsync($"select count(*) from assets where owner_id = '{scene.Bea}'"));
-            Assert.Equal(0, await scene.CountAsync($"select count(*) from shares where owner_id = '{scene.Bea}' or recipient_id = '{scene.Bea}'"));
+            // What she shared is taken back (the recipients' devices are told the notebook is gone, PLAN-1.0 H1); what was shared with her is deleted.
+            Assert.Equal(0, await scene.CountAsync($"select count(*) from shares where (owner_id = '{scene.Bea}' or recipient_id = '{scene.Bea}') and revoked_at is null"));
+            Assert.Equal(0, await scene.CountAsync($"select count(*) from shares where recipient_id = '{scene.Bea}'"));
+            Assert.Equal(0, await scene.CountAsync($"select count(*) from shares where owner_id = '{scene.Bea}' and revoked_seq is null"));
             Assert.Equal(0, await scene.CountAsync($"select count(*) from device_tokens where person_id = '{scene.Bea}'"));
             Assert.False(scene.FileOnDisk(beaFile));
             Assert.Equal(HttpStatusCode.Unauthorized, await PullAsync(scene, beaDevice));
