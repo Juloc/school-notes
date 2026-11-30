@@ -21,7 +21,7 @@ namespace JuNotes.Backend.Ai
             Entry entry;
             lock (_lock)
             {
-                if (!_running.TryGetValue(key, out var existing) || existing.Task.IsCompleted)
+                if (!_running.TryGetValue(key, out var existing) || existing.Task.IsCompleted || existing.Cancel.IsCancellationRequested)
                 {
                     var cancel = new CancellationTokenSource();
                     var created = new Entry { Cancel = cancel, Task = start(cancel.Token) };

@@ -33,29 +33,42 @@ function askCode(title, run) {
 function hubCard(data) {
   const v = data.hub;
   const url = field({ label: t('adm.hub.url'), name: 'hubUrl', value: v.url || '', placeholder: v.suggested || 'https://', spellcheck: 'false', autocomplete: 'off', hint: t('adm.hub.urlHint') });
-  const key = field({ label: t('adm.hub.key'), name: 'hubKey', type: 'password', autocomplete: 'off', hint: v.keySet ? t('adm.hub.keySet') : t('adm.hub.keyHint') });
+  const key = field({ label: t('adm.hub.key'), name: 'hubKey', type: 'password', autocomplete: 'off', hint: v.keyUnreadable ? t('adm.hub.keyUnreadable') : v.keySet ? t('adm.hub.keySet') : t('adm.hub.keyHint') });
   const on = switchField({ label: t('adm.hub.use'), name: 'hubOn', checked: v.switch, hint: t('adm.hub.useHint') });
   const limit = field({ label: t('adm.hub.limit'), name: 'personLimit', type: 'number', value: data.personLimit, min: 1, max: 200, hint: t('adm.hub.limitHint') });
   const input = (f) => f.querySelector('input');
   const save = h('button', { class: 'btn primary', type: 'button', text: t('common.save') });
-  save.addEventListener('click', () => askCode(t('adm.hub.saveTitle'), async (code) => {
-    const body = { code, url: input(url).value.trim() || null, switch: input(on).checked, personLimit: Number(input(limit).value) };
+  // Only what changed is sent. The second-factor code is asked for only when the address, the key or the switch changes (what opens a door to something that costs), not for the limit alone.
+  save.addEventListener('click', () => {
+    const body = {};
+    const urlNow = input(url).value.trim();
+    if (urlNow !== (v.url || '')) body.url = urlNow; // empty means "remove the address"
     if (input(key).value) body.key = input(key).value;
-    await api('PUT', `${A}/ai-hub`, body);
-    toast(t('adm.bs.saved'), { kind: 'ok' });
-    location.reload();
-  }));
+    if (input(on).checked !== v.switch) body.switch = input(on).checked;
+    const limitNow = Number(input(limit).value);
+    if (limitNow !== data.personLimit) body.personLimit = limitNow;
+    if (!Object.keys(body).length) { toast(t('adm.bs.saved'), { kind: 'ok' }); return; }
+    const send = async (code) => {
+      if (code !== undefined) body.code = code;
+      await api('PUT', `${A}/ai-hub`, body);
+      toast(t('adm.bs.saved'), { kind: 'ok' });
+      location.reload();
+    };
+    if ('url' in body || 'key' in body || 'switch' in body) askCode(t('adm.hub.saveTitle'), send);
+    else send().catch((e) => { if (!(e instanceof ApiError)) throw e; toast(errorText(e), { kind: 'danger' }); });
+  });
   const remove = v.keySet ? h('button', { class: 'btn ghost danger', type: 'button', text: t('adm.hub.removeKey') }) : null;
   if (remove) remove.addEventListener('click', () => askCode(t('adm.hub.removeKey'), async (code) => { await api('POST', `${A}/ai-hub/key/remove`, { code }); location.reload(); }));
 
   const people = data.people.filter((p) => p.today || p.month);
   const hubSays = h('p', { class: 'field-hint' });
   if (v.mode === 'hub') {
-    api('GET', `${A}/ai-hub/usage`).then((r) => { if (r.usage) hubSays.textContent = t('adm.hub.hubCounts', { text: JSON.stringify(r.usage).slice(0, 300) }); }).catch(() => {});
+    api('GET', `${A}/ai-hub/usage`).then((r) => { if (r.text) hubSays.textContent = t('adm.hub.hubCounts', { text: r.text.slice(0, 300) }); }).catch(() => {});
   }
   return h('section', { class: 'card stack s' }, h('h2', { class: 'card-title', text: t('adm.hub.title') }),
     h('div', { class: 'cluster' }, badge(t(v.mode === 'hub' ? 'adm.hub.modeHub' : 'adm.hub.modeCodex'), v.mode === 'hub' ? 'ok' : '')),
     h('p', { class: 'muted', text: t(v.mode === 'hub' ? 'adm.hub.explainHub' : 'adm.hub.explainCodex') }),
+    v.keyUnreadable ? h('p', { class: 'field-error', role: 'alert', text: t('adm.hub.keyUnreadable') }) : null,
     url, key, on, limit,
     h('div', { class: 'cluster' }, save, remove),
     h('h3', { class: 'section-title', text: t('adm.hub.usage') }),

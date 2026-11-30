@@ -323,6 +323,7 @@ export default {
   'adm.hub.key': 'KI-Schlüssel dieser App',
   'adm.hub.keyHint': 'Den Schlüssel gibt der Hub für diese App aus. Er wird verschlüsselt gespeichert und nie wieder angezeigt.',
   'adm.hub.keySet': 'Ein Schlüssel ist gespeichert. Leer lassen, um ihn zu behalten.',
+  'adm.hub.keyUnreadable': 'Ein Schlüssel ist gespeichert, aber nicht lesbar. Trag ihn neu ein.',
   'adm.hub.use': 'KI über den Hub verwenden',
   'adm.hub.useHint': 'Aus: die eigene Brücke (Codex) antwortet.',
   'adm.hub.limit': 'Anfragen je Person und Tag',
