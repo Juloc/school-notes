@@ -52,6 +52,8 @@ struct ObjectView: View {
                     AudioPlayer.shared.toggle(id)
                 } else if object.type == .link, let target = object.targetPageID {
                     model.linkRequest = LinkRequest(pageID: target)
+                } else if object.type == .cover {
+                    model.revealedCovers.insert(object.id)
                 }
             }
             .gesture(moveGesture, including: editable ? .all : .none)
@@ -139,6 +141,14 @@ struct ObjectView: View {
                 }
             }
             .clipShape(TapeShape())
+        case .cover:
+            // a strip that hides an answer until she taps it (PLAN-1.0 D2); open, only its outline is left and writing passes through
+            let open = model.revealedCovers.contains(object.id)
+            RoundedRectangle(cornerRadius: 5)
+                .fill(open ? Color.clear : Color(hex: object.color ?? "#6c5ce7"))
+                .overlay { if open { RoundedRectangle(cornerRadius: 5).stroke(Color(hex: object.color ?? "#6c5ce7").opacity(0.5), style: StrokeStyle(lineWidth: 1.5, dash: [6, 4])) } }
+                .overlay { if !open { Label("Antwort", systemImage: "eye.slash").font(.system(size: 14 * max(0.8, scale))).foregroundStyle(.white) } }
+                .allowsHitTesting(editable || !open)
         case .link:
             HStack(spacing: 6) {
                 Image(systemName: "arrow.turn.up.right")

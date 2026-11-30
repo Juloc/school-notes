@@ -225,6 +225,23 @@ struct SQLiteStoreTests {
         #expect(Set(try await store.referencedAssetIDs()) == [uuid(7), uuid(9)])
     }
 
+    @Test func aForgottenFileIsNotSent() async throws {
+        let store = try store()
+        try await store.registerAsset(uuid(50))
+        try await store.registerAsset(uuid(51))
+        try await store.forgetAsset(uuid(50))
+
+        #expect(try await store.pendingAssetUploads() == [uuid(51)])
+    }
+
+    @Test func thePicturesOfAHandwrittenCardAreReferencedAssets() async throws {
+        let store = try store()
+        try await store.put(Flashcard(id: uuid(40), subjectID: uuid(1), front: "", back: "", frontImageID: uuid(41), backImageID: uuid(42)))
+        try await store.put(Flashcard(id: uuid(43), subjectID: uuid(1), front: "Frage", back: "", backImageID: uuid(44)))
+
+        #expect(Set(try await store.referencedAssetIDs()) == [uuid(41), uuid(42), uuid(44)])
+    }
+
     @Test func theFileOfATemplateUsedAsPaperIsAReferencedAsset() async throws {
         let store = try store()
         try await store.put(Page(id: uuid(3), notebookID: uuid(2), sort: "i", customPaper: CustomPaper(assetID: uuid(31), isPDF: true, pageIndex: 1)))

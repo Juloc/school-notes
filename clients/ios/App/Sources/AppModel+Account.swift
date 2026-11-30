@@ -29,6 +29,8 @@ extension AppModel {
         }
         defaults.set(account, forKey: "libraryAccount")
         defaults.set(paired.personName, forKey: "libraryAccountName")
+        await cancelCardFront(announce: true)
+        aiEnabled = defaults.object(forKey: Self.aiEnabledKey()) as? Bool ?? true
         await apply(ServerSettings(urlString: server.absoluteString, token: paired.token, personName: paired.personName))
     }
 
@@ -45,6 +47,7 @@ extension AppModel {
         if let url = settings.url, !settings.token.isEmpty {
             try? await PairingClient(baseURL: url).signOut(token: settings.token)
         }
+        await cancelCardFront(announce: true)
         await apply(ServerSettings(urlString: settings.urlString, token: "", personName: ""))
     }
 }

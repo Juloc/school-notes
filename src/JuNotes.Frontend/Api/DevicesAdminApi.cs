@@ -10,7 +10,7 @@ namespace JuNotes.Frontend.Api
 {
     public sealed record SharedTokenRequest(string? Code);
 
-    public sealed record PersonDevicesDto(Guid Id, string Name, string State, int Devices);
+    public sealed record PersonDevicesDto(Guid Id, string Name, string State, int Devices, bool AiEnabled);
 
     public sealed record PurgeRequest(long? Rows, long? Files);
 
@@ -24,8 +24,11 @@ namespace JuNotes.Frontend.Api
         {
             var admin = app.MapGroup(WebApi.Prefix + "/admin").RequireRole("admin");
 
-            admin.MapGet("/devices", async (HttpContext ctx, DeviceStore devices) =>
-                Results.Ok(new { people = (await devices.CountsAsync(ctx.RequestAborted)).Select(person => new PersonDevicesDto(person.Id, person.Name, person.State, person.Devices)).ToList() }));
+            admin.MapGet("/devices", async (HttpContext ctx, DeviceStore devices, AiSwitch ai) =>
+            {
+                var off = await ai.OffAsync(ctx.RequestAborted);
+                return Results.Ok(new { people = (await devices.CountsAsync(ctx.RequestAborted)).Select(person => new PersonDevicesDto(person.Id, person.Name, person.State, person.Devices, !off.Contains(person.Id))).ToList() });
+            });
 
             // All devices of a person at once: they get 401 with the next request. Nothing is asked (it only takes keys away); the page asks before.
             admin.MapPost("/people/{id:guid}/devices/revoke", async (Guid id, HttpContext ctx, DeviceStore devices, AuditStore audit) =>

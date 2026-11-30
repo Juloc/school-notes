@@ -56,10 +56,10 @@ struct StudySessionView: View {
             if let card = queue.first {
                 VStack(spacing: 24) {
                     Text("Noch \(queue.count)").font(.footnote).foregroundStyle(.secondary)
-                    Text(card.front).font(.title).multilineTextAlignment(.center).padding()
+                    side(card.front, image: card.frontImageID, font: .title)
                     if revealed {
                         Divider()
-                        Text(card.back).font(.title3).multilineTextAlignment(.center).padding()
+                        side(card.back, image: card.backImageID, font: .title3)
                         HStack(spacing: 12) {
                             rating("Nochmal", .again, tint: .red)
                             rating("Schwer", .hard, tint: .orange)
@@ -85,6 +85,19 @@ struct StudySessionView: View {
             let cards = target.subjectID.map { id in model.cards.filter { $0.subjectID == id } } ?? model.activeCards
             queue = StudyQueue.today(cards, now: Date())
             started = true
+        }
+    }
+
+    /// One side of a card: her handwriting as a picture, or the text.
+    @ViewBuilder private func side(_ text: String, image: UUID?, font: Font) -> some View {
+        if let image {
+            if let picture = AssetFiles.image(for: image) {
+                Image(uiImage: picture).resizable().scaledToFit().frame(maxHeight: 280).background(Color.white).clipShape(RoundedRectangle(cornerRadius: 10)).padding()
+            } else {
+                VStack(spacing: 6) { ProgressView(); Text("Bild wird vom Server geholt").font(.footnote).foregroundStyle(.secondary) }.padding()
+            }
+        } else {
+            Text(text).font(font).multilineTextAlignment(.center).padding()
         }
     }
 

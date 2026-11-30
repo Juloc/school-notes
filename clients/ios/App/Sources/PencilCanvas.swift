@@ -83,6 +83,9 @@ final class CanvasHandle {
 
     func strokes(ids: Set<UUID>) -> [Stroke] { strokes().filter { ids.contains($0.id) } }
 
+    /// A picture of these strokes on white, tight around them, for a side of a flashcard (PLAN-1.0 D1); nil when there are none.
+    func snapshot(ids: Set<UUID>) -> UIImage? { coordinator?.snapshot(ids) }
+
     /// Lifts the strokes off the page and gives a picture of them and where it belongs, so they can be dragged without the page being rewritten at every step.
     func lift(ids: Set<UUID>) -> (image: UIImage, rect: CGRect)? { coordinator?.beginEditing(ids) }
 
@@ -223,6 +226,24 @@ struct PencilCanvas: UIViewRepresentable {
                 var stroke = StrokeConversion.stroke(from: pk)
                 stroke.id = id
                 return stroke
+            }
+        }
+
+        func snapshot(_ ids: Set<UUID>) -> UIImage? {
+            guard let canvas else { return nil }
+            let chosen = allStrokes.filter { known[StrokeConversion.fingerprint($0)].map(ids.contains) ?? false }
+            guard !chosen.isEmpty else { return nil }
+            let rect = chosen.map(\.renderBounds).reduce(CGRect.null) { $0.union($1) }.insetBy(dx: -10, dy: -10)
+            let scale: CGFloat = rect.width > 1200 ? 1 : 2
+            var ink = UIImage()
+            UITraitCollection(userInterfaceStyle: .light).performAsCurrent {
+                ink = PKDrawing(strokes: chosen).image(from: rect, scale: scale)
+            }
+            _ = canvas
+            return UIGraphicsImageRenderer(size: rect.size).image { context in
+                UIColor.white.setFill()
+                context.fill(CGRect(origin: .zero, size: rect.size))
+                ink.draw(at: .zero)
             }
         }
 

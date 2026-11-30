@@ -77,31 +77,41 @@ public struct Flashcard: SyncEntity {
     /// The page it came from, so a wrong answer can lead back to the notes.
     public var sourcePageID: UUID?
     public var schedule: CardSchedule
+    /// A side made of her own handwriting (PLAN-1.0 D1): a picture of what she selected, kept like a scan. The text of that side is empty then.
+    public var frontImageID: UUID?
+    public var backImageID: UUID?
 
     public var unknownFields: [String: JSONValue] = [:]
     public var parentID: UUID? { subjectID }
 
-    public init(id: UUID = UUID(), subjectID: UUID, front: String, back: String, sourcePageID: UUID? = nil, schedule: CardSchedule = CardSchedule()) {
+    public init(id: UUID = UUID(), subjectID: UUID, front: String, back: String, sourcePageID: UUID? = nil, schedule: CardSchedule = CardSchedule(), frontImageID: UUID? = nil, backImageID: UUID? = nil) {
         self.id = id
         self.subjectID = subjectID
         self.front = front
         self.back = back
         self.sourcePageID = sourcePageID
         self.schedule = schedule
+        self.frontImageID = frontImageID
+        self.backImageID = backImageID
     }
 
-    enum CodingKeys: String, CodingKey, CaseIterable { case front, back, sourcePageID, schedule }
+    enum CodingKeys: String, CodingKey, CaseIterable { case front, back, sourcePageID, schedule, frontImageID, backImageID }
     public static let knownKeys = Set(CodingKeys.allCases.map(\.stringValue))
 
     public init(from decoder: any Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         id = UUID()
         subjectID = UUID()
-        front = try values.decode(String.self, forKey: .front)
-        back = try values.decode(String.self, forKey: .back)
+        front = try values.decodeIfPresent(String.self, forKey: .front) ?? ""
+        back = try values.decodeIfPresent(String.self, forKey: .back) ?? ""
+        frontImageID = try values.decodeIfPresent(UUID.self, forKey: .frontImageID)
+        backImageID = try values.decodeIfPresent(UUID.self, forKey: .backImageID)
         sourcePageID = try values.decodeIfPresent(UUID.self, forKey: .sourcePageID)
         schedule = try values.decodeIfPresent(CardSchedule.self, forKey: .schedule) ?? CardSchedule()
     }
+
+    /// The pictures of its sides, which every device of hers needs (review D1).
+    public var assetIDs: [UUID] { [frontImageID, backImageID].compactMap(\.self) }
 
     public static func decode(_ record: SyncRecord) throws -> Flashcard {
         guard record.kind == kind, !record.deleted, let payload = record.payload, let parent = record.parentID else { throw EntityCoding.Failure.notDecodable(record.kind) }

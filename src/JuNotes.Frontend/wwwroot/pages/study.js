@@ -1,7 +1,7 @@
 /* Marks and cards: lists, no calculation. */
 import { t, tp, fmtDay, fmtNumber } from '/base/i18n.js';
 import { h, emptyState, badge, notice } from '/base/base.js';
-import { listAll, dotEl } from './util.js';
+import { API, listAll, dotEl } from './util.js';
 
 const foldersById = async () => new Map((await listAll('/folders')).map((f) => [f.id, f]));
 
@@ -34,7 +34,9 @@ export async function gradesPage({ folder }) {
 
 export async function cardsPage({ folder }) {
   const [items, folders] = await Promise.all([listAll(`/cards${folder ? '?folder=' + encodeURIComponent(folder) : ''}`), foldersById()]);
-  const row = (c) => h('div', { class: 'row' }, h('span', { class: 'row-main' }, h('span', { class: 'row-title', text: c.front }), h('span', { class: 'row-sub', text: c.back })));
+  // a side made of her own handwriting is a picture of it (PLAN-1.0 D1)
+  const side = (text, asset) => (asset ? h('img', { class: 'card-side', src: `${API}/assets/${asset}`, alt: t('study.handwriting'), loading: 'lazy' }) : h('span', { class: 'row-sub', text }));
+  const row = (c) => h('div', { class: 'row' }, h('span', { class: 'row-main' }, c.frontAssetId ? side('', c.frontAssetId) : h('span', { class: 'row-title', text: c.front }), side(c.back, c.backAssetId)));
   const body = h('div', { class: 'page stack l' });
   if (!items.length) body.append(emptyState({ icon: 'copy', title: t('study.noCards.title'), text: t('study.noCards.text') }));
   body.append(...grouped(items, folders, row, (list) => h('p', { class: 'muted', text: tp('study.entries', list.length) })));

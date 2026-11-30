@@ -21,6 +21,8 @@ struct DeletedSelection {
 /// selects strokes and objects; then they can be moved (drag inside), made larger or smaller (drag the corner), coloured, copied, straightened or deleted. A stroke is only
 /// ever added or deleted in the sync, so an edited stroke is a new stroke and the old one is deleted; the page is rewritten once per edit, not at every step of a drag.
 struct LassoLayer: View {
+    let pageID: UUID
+    let subjectID: UUID?
     let handle: CanvasHandle
     let objects: [PageObject]
     let displayWidth: CGFloat
@@ -310,6 +312,19 @@ struct LassoLayer: View {
         selection = LassoSelection(strokeIDs: newIDs, objectIDs: newObjects.map(\.id), box: current.box.moved(by: shift))
     }
 
+    /// The first press keeps the selection as the front of a flashcard, the second makes the card with the new selection as its back (PLAN-1.0 D1).
+    private func cardStep(_ current: LassoSelection) {
+        guard let picture = handle.snapshot(ids: Set(current.strokeIDs)) else { return }
+        let page = pageID, subject = subjectID
+        Task {
+            if model.cardFrontImageID == nil {
+                await model.setCardFront(picture)
+            } else {
+                await model.finishHandwrittenCard(back: picture, pageID: page, subjectID: subject)
+            }
+        }
+    }
+
     /// One stroke that was meant to be a shape becomes the clean shape, for the case that holding the Pencil at the end did not do it.
     private func straighten(_ current: LassoSelection) {
         putBack()
@@ -339,6 +354,13 @@ struct LassoLayer: View {
             Divider().frame(height: 24)
             if current.strokeIDs.count == 1, current.objectIDs.isEmpty {
                 Button { straighten(current) } label: { Image(systemName: "scribble.variable") }.accessibilityLabel("Form begradigen")
+            }
+            if !current.strokeIDs.isEmpty {
+                Button { cardStep(current) } label: { Image(systemName: model.cardFrontImageID == nil ? "rectangle.on.rectangle.angled" : "rectangle.on.rectangle.angled.fill") }
+                    .accessibilityLabel(model.cardFrontImageID == nil ? "Als Vorderseite einer Karteikarte" : "Als Rückseite, Karteikarte anlegen")
+            }
+            if model.cardFrontImageID != nil {
+                Button { Task { await model.cancelCardFront() } } label: { Image(systemName: "rectangle.on.rectangle.slash") }.accessibilityLabel("Karteikarte abbrechen")
             }
             Button { copy(current) } label: { Image(systemName: "plus.square.on.square") }.accessibilityLabel("Kopieren")
             Button(role: .destructive) { delete(current) } label: { Image(systemName: "trash") }.accessibilityLabel("Löschen")

@@ -76,6 +76,14 @@ namespace JuNotes.Backend.Tests
         }
 
         [Fact]
+        public void A_cover_strip_shows_only_its_place_and_its_colour_is_safe()
+        {
+            var svg = SvgAllowList.Clean(PageRenderer.Svg("pages", "blank", [], [Item("cover", color: "#12345\"/><script>")]));
+            Assert.Contains("stroke-dasharray", svg, StringComparison.Ordinal);
+            Assert.DoesNotContain("<script", svg, StringComparison.OrdinalIgnoreCase);
+        }
+
+        [Fact]
         public void A_link_to_another_page_is_a_chip_with_its_words_and_nothing_from_the_text_gets_through_as_markup()
         {
             var svg = SvgAllowList.Clean(PageRenderer.Svg("pages", "blank", [], [Item("link", "Seite 4 <script>x()</script>")]));

@@ -37,7 +37,7 @@ namespace JuNotes.Backend.Library
     // A mark and a card as the iPad syncs them, for lists in the web: no average is computed here (the rules of the school year live on the iPad).
     public sealed record GradeInfo(Guid Id, Guid SubjectId, double Value, string Category, double? Weight, DateTimeOffset? Date, string Title);
 
-    public sealed record CardInfo(Guid Id, Guid SubjectId, string Front, string Back);
+    public sealed record CardInfo(Guid Id, Guid SubjectId, string Front, string Back, Guid? FrontAssetId = null, Guid? BackAssetId = null);
 
     public sealed record StrokeInfo(Guid Id, string Tool, string Color, double Width, IReadOnlyList<(double X, double Y)> Points);
 
@@ -154,7 +154,7 @@ namespace JuNotes.Backend.Library
             {
                 if (parent is { } subject && Text(payload, "front") is { } front)
                 {
-                    result.Add(new CardInfo(id, subject, front, Text(payload, "back") ?? string.Empty));
+                    result.Add(new CardInfo(id, subject, front, Text(payload, "back") ?? string.Empty, Guid.TryParse(Text(payload, "frontImageID"), out var frontImage) ? frontImage : null, Guid.TryParse(Text(payload, "backImageID"), out var backImage) ? backImage : null));
                 }
             }
 
@@ -167,7 +167,8 @@ namespace JuNotes.Backend.Library
             foreach (var (id, _, payload) in await ReadAsync("object", pageId, ct))
             {
                 var type = Text(payload, "type");
-                if (type is not ("text" or "image" or "sticker" or "tape" or "audio"))
+                // a cover strip (D2) and a link to a page (C4) are drawn too; an unknown kind of a later app is skipped
+                if (type is not ("text" or "image" or "sticker" or "tape" or "audio" or "cover" or "link"))
                 {
                     continue;
                 }
