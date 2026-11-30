@@ -67,7 +67,7 @@ namespace JuNotes.Backend.Tests
                 var database = await TestDatabase.CreateAsync();
                 var fake = new FakeCodex("exit 0");
                 var host = new AdminHost(database, fake.Executable);
-                var scene = new Scene(host, database, fake, (await host.SignedInPersonAsync()).Id, (await host.SignedInPersonAsync("member")).Id, (await host.SignedInPersonAsync("member")).Id);
+                var scene = new Scene(host, database, fake, (await host.SignedInPersonAsync()).UserId, (await host.SignedInPersonAsync("member")).UserId, (await host.SignedInPersonAsync("member")).UserId);
                 await scene.SeedAsync();
                 return scene;
             }
@@ -96,7 +96,7 @@ namespace JuNotes.Backend.Tests
                 ]), AsAda, null, default);
             }
 
-            public Task ShareAsync(Guid notebook, Guid recipient, string mode) => Shares.CreateAsync(Ada, notebook, recipient, mode, default);
+            public async Task ShareAsync(Guid notebook, Guid recipient, string mode) => _ = await Shares.CreateAsync(Ada, notebook, recipient, mode, default);
 
             public async Task<(string Kind, Guid Id)[]> PulledAsync(Guid person, long since = 0)
             {
@@ -343,7 +343,7 @@ namespace JuNotes.Backend.Tests
 
             await scene.ShareAsync(Shared, scene.Bea, "read");
 
-            Assert.Equal("read", (await scene.PullAllAsync(scene.Bea, told.Cursor)).Changes.Single().Payload!.Value.GetProperty("shareMode").GetString());
+            Assert.Equal("read", (await scene.PullAllAsync(scene.Bea, told.Cursor)).Changes.Single(record => record.Kind == "notebook").Payload!.Value.GetProperty("shareMode").GetString());
             Assert.Equal(0, await scene.PushAsync(scene.AsBea, Row("stroke", New(62), PageOne, StrokeJson)));
         }
 

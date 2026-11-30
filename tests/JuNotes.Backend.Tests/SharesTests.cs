@@ -413,7 +413,7 @@ namespace JuNotes.Backend.Tests
             var list = await ReadAsync(await Get(scene.AdaClient, $"/notebooks/{Shared}/shares"));
 
             Assert.Equal(2, list.GetProperty("items").GetArrayLength());
-            Assert.All(list.GetProperty("items").EnumerateArray(), item => Assert.Equal(["id", "recipientId", "recipientName", "createdAt"], item.EnumerateObject().Select(property => property.Name).ToArray()));
+            Assert.All(list.GetProperty("items").EnumerateArray(), item => Assert.Equal(["id", "recipientId", "recipientName", "createdAt", "mode"], item.EnumerateObject().Select(property => property.Name).ToArray()));
             Assert.Equal(HttpStatusCode.NotFound, (await Get(scene.BeaClient, $"/notebooks/{Shared}/shares")).StatusCode);
         }
 
@@ -506,7 +506,7 @@ namespace JuNotes.Backend.Tests
 
             var made = Assert.Single(log, entry => entry.Event == "share.created");
             Assert.Equal(ada, made.UserName);
-            Assert.Equal($"notebook {Shared} with {bea}", made.Detail);
+            Assert.Equal($"notebook {Shared} with {bea} (read)", made.Detail);
             var taken = Assert.Single(log, entry => entry.Event == "share.revoked");
             Assert.Equal(ada, taken.UserName);
             Assert.Equal($"notebook {Shared} with {bea}", taken.Detail);

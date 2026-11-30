@@ -49,15 +49,26 @@ namespace JuNotes.Backend.Service
                 var foreignParents = await ForeignParentsAsync(connection, transaction, request.Changes, person.Id, ct);
                 var rowCount = 0;
                 var parentCount = 0;
-                var candidates = new List<int>();
-                for (var index = 0; index < request.Changes.Count; index++)
+                // A row that hangs under a row of this batch that is itself somebody else's or under somebody else's goes with it (a page made in a shared notebook and the
+                // strokes on it in one batch): otherwise the strokes would become the writer's own rows under the owner's page.
+                var marked = new HashSet<int>();
+                var markedIds = new HashSet<Guid>();
+                for (var grew = true; grew;)
                 {
-                    var change = request.Changes[index];
-                    if (foreignRows.Contains(change.Id) || (change.ParentId is { } parent && foreignParents.Contains(parent)))
+                    grew = false;
+                    for (var index = 0; index < request.Changes.Count; index++)
                     {
-                        candidates.Add(index);
+                        var change = request.Changes[index];
+                        if (!marked.Contains(index) && (foreignRows.Contains(change.Id) || (change.ParentId is { } parent && (foreignParents.Contains(parent) || markedIds.Contains(parent)))))
+                        {
+                            marked.Add(index);
+                            markedIds.Add(change.Id);
+                            grew = true;
+                        }
                     }
                 }
+
+                var candidates = marked.Order().ToList();
 
                 // What is somebody else's may still be written where the owner shared the notebook for writing (PLAN-1.0 H2): the allowed changes are stored as the owner's rows.
                 if (candidates.Count > 0)
