@@ -36,7 +36,7 @@ namespace JuNotes.Frontend.Api
             // The text is capped at 300 characters here too: what the hub says is shown as it is and must never be a large page.
             admin.MapGet("/usage", async (HttpContext ctx, AiHubSettings settings, HubRunner hub) =>
             {
-                if (await settings.ActiveAsync(ctx.RequestAborted) is not { } access || await hub.UsageAsync(access, ctx.RequestAborted) is not { } usage)
+                if (await settings.ActiveAsync(ctx.RequestAborted) is not { KeyUnreadable: false } access || await hub.UsageAsync(access, ctx.RequestAborted) is not { } usage)
                 {
                     return Results.Ok(new { text = (string?)null });
                 }

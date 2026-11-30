@@ -9,12 +9,12 @@ using JuNotes.Backend.Ai;
 namespace JuNotes.Frontend.Admin
 {
     // What the settings page shows of the AI through the hub; the key itself never leaves the server.
-    public sealed record HubView(string? Url, bool KeySet, bool Switch, string Mode, string? Suggested);
+    public sealed record HubView(string? Url, bool KeySet, bool Switch, string Mode, string? Suggested, bool KeyUnreadable);
 
     // The settings of the AI through the hub (PLAN-1.0 E): the address of the hub, the key of this app (encrypted with SecretBox, never returned, typed by the administrator and
     // never taken from the environment) and the switch. The mode is the hub when the address, the key and the switch are all there, else the own bridge: one rule, shown on the
     // page. Stored in the instance settings of the base under keys of our own.
-    public sealed class AiHubSettings(SettingsStore store, SecretBox box, HubSettingsStore hub) : IHubSettings
+    public sealed class AiHubSettings(SettingsStore store, SecretBox box, HubSettingsStore hub, AuditStore audit, TimeProvider time) : IHubSettings
     {
         public const string UrlKey = "notes.ai.hub_url";
         public const string KeyKey = "notes.ai.hub_key";
@@ -22,17 +22,43 @@ namespace JuNotes.Frontend.Admin
 
         private static readonly Guid KeyOwner = new("7d1f4e0a-2b6c-4c1e-9a3f-5e8b0c2d4a64");
 
+        private long _lastLogged;
+
+        // A key that is stored but cannot be read (the key of the server changed, e.g. after a restore) is still the hub, "not available": never a quiet fall back to the own bridge
+        // (PLAN-1.0 decision 7). The security log hears of it at most once an hour.
         public async Task<HubAccess?> ActiveAsync(CancellationToken ct)
         {
-            var (url, key, on) = await ReadAsync(ct);
-            return on && url is { Length: > 0 } && key is { Length: > 0 } ? new HubAccess(url, key) : null;
+            var (url, key, on, unreadable) = await ReadAsync(ct);
+            if (!on || url is not { Length: > 0 })
+            {
+                return null;
+            }
+
+            if (key is { Length: > 0 })
+            {
+                return new HubAccess(url, key);
+            }
+
+            if (!unreadable)
+            {
+                return null;
+            }
+
+            var now = time.GetUtcNow().UtcTicks;
+            var last = Interlocked.Read(ref _lastLogged);
+            if ((last == 0 || now - last >= TimeSpan.TicksPerHour) && Interlocked.CompareExchange(ref _lastLogged, now, last) == last)
+            {
+                await audit.AddAsync("server", "ai.hub_key_unreadable", null, "the stored hub key cannot be decrypted (key of the server changed?): AI calls answer \"not available\"", ct);
+            }
+
+            return new HubAccess(url, string.Empty, KeyUnreadable: true);
         }
 
         public async Task<HubView> ViewAsync(CancellationToken ct)
         {
-            var (url, key, on) = await ReadAsync(ct);
-            var active = on && url is { Length: > 0 } && key is { Length: > 0 };
-            return new HubView(url, !string.IsNullOrEmpty(key), on, active ? "hub" : "codex", (await hub.GetAsync(ct)).Url);
+            var (url, key, on, unreadable) = await ReadAsync(ct);
+            var active = on && url is { Length: > 0 } && (key is { Length: > 0 } || unreadable);
+            return new HubView(url, !string.IsNullOrEmpty(key), on, active ? "hub" : "codex", (await hub.GetAsync(ct)).Url, unreadable);
         }
 
         // The address of the hub, kept as scheme, host and port only (no path, query, fragment or user: the call adds its own path, and nothing else of what was typed may reach the
@@ -119,7 +145,7 @@ namespace JuNotes.Frontend.Admin
 
         public async Task ClearKeyAsync(CancellationToken ct) => await store.DeleteInstanceAsync(KeyKey, ct);
 
-        private async Task<(string? Url, string? Key, bool On)> ReadAsync(CancellationToken ct)
+        private async Task<(string? Url, string? Key, bool On, bool Unreadable)> ReadAsync(CancellationToken ct)
         {
             var all = await store.GetInstanceAsync(ct);
             string? text = null;
@@ -129,6 +155,7 @@ namespace JuNotes.Frontend.Admin
             }
 
             string? key = null;
+            var unreadable = false;
             if (all.TryGetValue(KeyKey, out var keyJson) && JsonElement.Parse(keyJson) is { ValueKind: JsonValueKind.String } sealedElement && sealedElement.GetString() is { Length: > 0 } sealedValue)
             {
                 try
@@ -138,9 +165,11 @@ namespace JuNotes.Frontend.Admin
                 catch (FormatException)
                 {
                 }
+
+                unreadable = string.IsNullOrEmpty(key);
             }
 
-            return (text, key, all.TryGetValue(SwitchKey, out var on) && on == "true");
+            return (text, key, all.TryGetValue(SwitchKey, out var on) && on == "true", unreadable);
         }
     }
 }
