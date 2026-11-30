@@ -33,8 +33,17 @@ namespace JuNotes.Frontend.Api
             });
 
             // What the hub counts for this app, to hold against the own numbers; as the hub gives it.
+            // The text is capped at 300 characters here too: what the hub says is shown as it is and must never be a large page.
             admin.MapGet("/usage", async (HttpContext ctx, AiHubSettings settings, HubRunner hub) =>
-                await settings.ActiveAsync(ctx.RequestAborted) is { } access ? Results.Ok(new { usage = await hub.UsageAsync(access, ctx.RequestAborted) }) : Results.Ok(new { usage = (object?)null }));
+            {
+                if (await settings.ActiveAsync(ctx.RequestAborted) is not { KeyUnreadable: false } access || await hub.UsageAsync(access, ctx.RequestAborted) is not { } usage)
+                {
+                    return Results.Ok(new { text = (string?)null });
+                }
+
+                var text = usage.GetRawText();
+                return Results.Ok(new { text = text.Length > 300 ? text[..300] : text });
+            });
 
             admin.MapPut("", async (AiHubRequest body, HttpContext ctx, AiHubSettings settings, AiSettingsStore ai, FreshSecondFactor factor, AuditStore audit) =>
             {
