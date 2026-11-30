@@ -78,10 +78,61 @@ namespace JuNotes.Backend.Tests
         }
 
         [Theory]
+        [InlineData("gpt-5.5", "default")]
+        [InlineData(null, "default")]
+        [InlineData("", "default")]
+        [InlineData("default", "default")]
+        [InlineData("openai/gpt-5.5", "openai/gpt-5.5")]
+        [InlineData("a b/c", "default")]
+        public async Task The_hub_is_only_sent_default_or_a_provider_slash_model(string? model, string expected)
+        {
+            var hub = new FakeHub();
+            var runner = new HubRunner(new HubHttp(new HttpClient(hub)));
+
+            await runner.RunAsync(new HubAccess("https://hub.test", Key), new CodexRequest("x", "y", null, null, model, null), default);
+
+            using var body = JsonDocument.Parse(Assert.Single(hub.Calls).Body);
+            Assert.Equal(expected, body.RootElement.GetProperty("model").GetString());
+        }
+
+        [Theory]
+        [InlineData("https://hub.example.com", "https://hub.example.com")]
+        [InlineData("https://hub.example.com/api/ai/v1/", "https://hub.example.com")]
+        [InlineData("https://hub.example.com:8443/some/path?token=1#frag", "https://hub.example.com:8443")]
+        [InlineData("http://localhost:5000/x", "http://localhost:5000")]
+        [InlineData("http://127.0.0.1:5000", "http://127.0.0.1:5000")]
+        [InlineData("http://192.168.1.5/", "http://192.168.1.5")]
+        [InlineData("http://hub:8080", "http://hub:8080")]
+        [InlineData("http://hub.example.com", null)]
+        [InlineData("http://203.0.113.5", null)]
+        [InlineData("https://user:pw@hub.example.com", null)]
+        [InlineData("ftp://hub.example.com", null)]
+        [InlineData("javascript:alert(1)", null)]
+        [InlineData("", null)]
+        public void The_address_keeps_scheme_host_and_port_and_plain_http_stays_inside_the_own_network(string input, string? expected)
+            => Assert.Equal(expected, AiHubSettings.CleanUrl(input));
+
+        [Theory]
+        [InlineData("169.254.169.254", false)]
+        [InlineData("0.0.0.0", false)]
+        [InlineData("fe80::1", false)]
+        [InlineData("127.0.0.1", true)]
+        [InlineData("203.0.113.5", true)]
+        public void The_connection_to_the_hub_is_never_made_to_a_link_local_address(string address, bool allowed)
+            => Assert.Equal(allowed, HubHttp.Allowed(System.Net.IPAddress.Parse(address)));
+
+        [Theory]
         [InlineData(429, """{"error":{"code":"budget_exceeded","resetsAt":"2026-12-01T00:00:00Z"}}""", typeof(AiBudgetException))]
         [InlineData(503, """{"error":{"code":"ai_disabled"}}""", typeof(CodexUnavailableException))]
         [InlineData(502, "", typeof(CodexUnavailableException))]
         [InlineData(400, """{"error":{"code":"bad_request"}}""", typeof(CodexFailedException))]
+        [InlineData(401, """{"error":{"code":"invalid_key"}}""", typeof(CodexUnavailableException))]
+        [InlineData(401, """{"error":{"code":"missing_key"}}""", typeof(CodexUnavailableException))]
+        [InlineData(403, """{"error":{"code":"app_disabled"}}""", typeof(CodexUnavailableException))]
+        [InlineData(403, """{"error":{"code":"scope_missing"}}""", typeof(CodexUnavailableException))]
+        [InlineData(403, """{"error":{"code":"model_not_allowed"}}""", typeof(CodexUnavailableException))]
+        [InlineData(403, "", typeof(CodexUnavailableException))]
+        [InlineData(400, """{"error":{"code":"unknown_model"}}""", typeof(CodexUnavailableException))]
         public async Task What_the_hub_refuses_becomes_one_fixed_kind_of_failure(int status, string body, Type expected)
         {
             var hub = new FakeHub { Answer = _ => FakeHub.Reply(body, (HttpStatusCode)status) };
@@ -187,6 +238,24 @@ namespace JuNotes.Backend.Tests
             Assert.True(seen.IsCancellationRequested, $"seen can be cancelled: {seen.CanBeCanceled}; abandoned: {abandoned.Status}; third: {third.IsCancellationRequested}");
         }
 
+        [Fact]
+        public async Task Somebody_who_joins_a_call_the_last_waiter_just_cancelled_gets_a_new_call_and_not_the_cancelled_one()
+        {
+            var inFlight = new InFlight<int>();
+            var runs = 0;
+            var neverEnds = new TaskCompletionSource<int>();            // the first call ignores its token, so it is still "running" when the next one comes
+            Task<int> Start(CancellationToken token) => Interlocked.Increment(ref runs) == 1 ? neverEnds.Task : Task.FromResult(9);
+
+            using var first = new CancellationTokenSource();
+            var one = inFlight.JoinAsync("k", Start, first.Token);
+            await first.CancelAsync();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => one);
+
+            Assert.Equal(9, await inFlight.JoinAsync("k", Start, default));
+            Assert.Equal(2, runs);
+            neverEnds.SetResult(1);
+        }
+
         // ---------- the settings page and the limits (with the real host) ----------
 
         private sealed class Scene(AdminHost host, TestDatabase database, FakeCodex codex, FakeHub hub) : IAsyncDisposable
@@ -204,6 +273,8 @@ namespace JuNotes.Backend.Tests
             public Guid Ada { get; set; }
 
             public HttpClient AdaWeb { get; set; } = null!;
+
+            public HttpClient CleoWeb { get; set; } = null!;
 
             public string AdaDevice { get; set; } = null!;
 
@@ -260,7 +331,8 @@ namespace JuNotes.Backend.Tests
             };
             var scene = new Scene(host, database, codex, hub);
             (scene.Ada, scene.AdaWeb) = await host.SignedInPersonAsync();
-            var (cleo, _) = await host.SignedInPersonAsync();
+            var (cleo, cleoWeb) = await host.SignedInPersonAsync();
+            scene.CleoWeb = cleoWeb;
             var devices = host.Services.GetRequiredService<DeviceStore>();
             scene.AdaDevice = (await devices.RedeemAsync((await devices.NewCodeAsync(scene.Ada, default)).Code, "iPad", "198.51.100.1", default))!.Token;
             scene.CleoDevice = (await devices.RedeemAsync((await devices.NewCodeAsync(cleo, default)).Code, "iPad", "198.51.100.2", default))!.Token;
@@ -353,8 +425,46 @@ namespace JuNotes.Backend.Tests
             var mine = await ReadAsync(await scene.AdaWeb.SendAsync(new HttpRequestMessage(HttpMethod.Get, new Uri("/api/web/v1/me/ai/usage", UriKind.Relative))));
             Assert.Equal(2, mine.GetProperty("today").GetInt32());
             Assert.Equal(2, mine.GetProperty("limit").GetInt32());
+            var cleos = await ReadAsync(await scene.CleoWeb.SendAsync(new HttpRequestMessage(HttpMethod.Get, new Uri("/api/web/v1/me/ai/usage", UriKind.Relative))));
+            Assert.Equal(1, cleos.GetProperty("today").GetInt32());                  // only her own numbers, not Ada's 2
+            Assert.Equal(1, cleos.GetProperty("month").GetInt32());
             var counts = admin.GetProperty("people").EnumerateArray().Where(person => person.GetProperty("today").GetInt32() > 0).Select(person => person.GetProperty("today").GetInt32()).Order().ToList();
             Assert.Equal([1, 2], counts);
+        }
+
+        [RequiresDatabaseFact]
+        public async Task Two_people_with_the_same_input_are_two_calls_and_never_one()
+        {
+            await using var scene = await StartAsync();
+            await scene.SetUpHubAsync();
+            scene.Hub.Gate = new TaskCompletionSource();
+
+            var one = scene.QuizAsync(scene.AdaDevice, "gleich");
+            var two = scene.QuizAsync(scene.CleoDevice, "gleich");
+            for (var i = 0; i < 200 && scene.Hub.Calls.Count < 2; i++)
+            {
+                await Task.Delay(50);                                                  // waits for the second call to arrive, not for a fixed time
+            }
+
+            Assert.Equal(2, scene.Hub.Calls.Count);
+            scene.Hub.Gate.SetResult();
+            Assert.Equal(HttpStatusCode.OK, (await one).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await two).StatusCode);
+        }
+
+        [RequiresDatabaseFact]
+        public async Task An_empty_address_removes_it_and_the_limit_alone_needs_no_code()
+        {
+            await using var scene = await StartAsync();
+            await scene.SetUpHubAsync();
+
+            Assert.Equal(HttpStatusCode.NoContent, (await scene.AdaWeb.SendAsync(Admin(HttpMethod.Put, "/ai-hub", """{"personLimit":7}"""))).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await scene.AdaWeb.SendAsync(Admin(HttpMethod.Put, "/ai-hub", """{"url":""}"""))).StatusCode);
+            Assert.Equal(HttpStatusCode.NoContent, (await scene.AdaWeb.SendAsync(Admin(HttpMethod.Put, "/ai-hub", $$"""{"code":"{{scene.Factor.Next(scene.Ada)}}","url":""}"""))).StatusCode);
+            var view = await ReadAsync(await scene.AdaWeb.SendAsync(Admin(HttpMethod.Get, "/ai-hub")));
+            Assert.False(view.GetProperty("hub").TryGetProperty("url", out var url) && url.ValueKind == JsonValueKind.String);
+            Assert.Equal("codex", view.GetProperty("hub").GetProperty("mode").GetString());
+            Assert.Equal(7, view.GetProperty("personLimit").GetInt32());
         }
 
         [RequiresDatabaseFact]
@@ -370,7 +480,12 @@ namespace JuNotes.Backend.Tests
             scene.Hub.Gate = new TaskCompletionSource();
             var one = scene.QuizAsync(scene.AdaDevice, "gleich");
             var two = scene.QuizAsync(scene.AdaDevice, "gleich");
-            await Task.Delay(800);
+            for (var i = 0; i < 200 && scene.Hub.Calls.Count < 1; i++)
+            {
+                await Task.Delay(25);                                                  // the first call has reached the hub; the second has joined it a moment later
+            }
+
+            await Task.Delay(200);
             scene.Hub.Gate.SetResult();
             Assert.Equal(HttpStatusCode.OK, (await one).StatusCode);
             Assert.Equal(HttpStatusCode.OK, (await two).StatusCode);
