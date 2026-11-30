@@ -1,14 +1,14 @@
 # Übergabe: Stand und nächster Schritt
 
 Stand: 24.11.2026. Diese Seite ist für jede Sitzung, die hier weitermacht. Sie enthält keine privaten Angaben; Adressen, Schulname und Servereinträge stehen in
-`docs/LOCAL.md` (nicht eingecheckt). Ausführlicher Stand der Funktionen: [STATUS.md](STATUS.md). Plan des Umzugs: [SCOPE.md](SCOPE.md) und
+`docs/LOCAL.md` (nicht eingecheckt). Ausführlicher Stand der Funktionen: [STATUS.md](STATUS.md). Plan des Umzugs: [PLAN-1.0.md](PLAN-1.0.md) und
 [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## Aufräumen: To-do vom 29.11.2026 (noch nicht begonnen)
 
 Vom Eigentümer über die Sitzung „base: Chef“ (Aufräumen aller Repositorys). **Erst bauen, wenn der Eigentümer es freigibt**; es bauen höchstens zwei
-Sitzungen gleichzeitig. Der Bau bis 1.0 steht seit dem 29.11. still („Alles anhalten“): Phase A und B sind auf `main`, C und D liegen als PR #15 und #16
-offen (Korrekturen aus der Prüfung nur lokal auf `build/c-seiten` und `build/d-lernen`), E bis H nur lokal (`build/e-hub` … `build/h-teilen`, H als WIP).
+Sitzungen gleichzeitig. Der Bau bis 1.0 stand vom 29. bis 30.11. still („Alles anhalten“) und geht seit dem 30.11. auf `dev` weiter (Stand je Phase in
+[PLAN-1.0.md](PLAN-1.0.md)).
 
 Für jedes Projekt:
 - README nach DOC-01 bis DOC-05 (`base/docs/RULES.md`): Produktseite auf Englisch in den Worten der Nutzer; Bildschirmfotos mit erfundenen Daten in
@@ -65,8 +65,8 @@ Entscheidungen des Eigentümers vom 28.11.2026: **B4** ein eigenes Lasso, zuerst
 ## Worum es geht
 
 Ein Ersatz für GoodNotes für eine Schülerin der praxisintegrierten Erzieherausbildung: iPad-App (SwiftUI, PencilKit), eigener Server (.NET, PostgreSQL),
-Web-Ansicht, KI-Hilfen über Codex, Noten, Stundenplan, Sicherungen. Der Eigentümer ist zugleich Admin. Das Projekt heißt seit dem 29.11.2026 **School Notes** (vorher JuNotes, geplant war `notes`; was umbenannt ist und was bleibt: SCOPE.md) und zieht schrittweise
-auf die gemeinsame Basis um (Entscheidungen vom 24.11.2026 in SCOPE.md).
+Web-Ansicht, KI-Hilfen über Codex, Noten, Stundenplan, Sicherungen. Der Eigentümer ist zugleich Admin. Das Projekt heißt seit dem 29.11.2026 **School Notes** (vorher JuNotes, geplant war `notes`; was umbenannt ist und was bleibt: PLAN-1.0.md) und zieht schrittweise
+auf die gemeinsame Basis um (Entscheidungen vom 24.11.2026 in PLAN-1.0.md).
 
 ## Was fertig ist
 
@@ -181,7 +181,7 @@ Daten und werden ebenso über das Objektmodell gesetzt; `app.css` hat die eine F
 Geprüft im Browser mit Testdaten: Bibliothek, Ordner, Heft, Seite (mit Strichen, Objekt, Lösung, Ergänzungen), Whiteboard, Scan, Noten, Karten, Suche, bei breit und 390 px, hell und dunkel (das Blatt bleibt hell). Tests: `WebPagesTests` (Texte vollständig und gleich in beiden Sprachen,
 keine Markup-Erzeugung, keine eigene Farbe). **Fehlt dem Baukasten etwas, das auch andere Apps brauchen würden?** Zwei Kleinigkeiten, die ich hier gelöst habe und nenne: ein Kachelraster mit Titelbild (hier `.cover` und `.tile.notebook`) und ein Abschnittstitel (`.section-title`).
 
-**Änderung nach dem Urteil des Orchestrators (25.11.2026):** Der **Stundenplan ist nicht in Meilenstein 2.** Die Wege `timetable` und `news`, die Seite, der Menüpunkt, die Texte, der Test und die Bilder dazu sind wieder entfernt; er kommt mit Meilenstein 4 (SCOPE.md). Die Suchseite sagt in einem Satz, dass der Text in den Seiten noch nicht durchsucht wird.
+**Änderung nach dem Urteil des Orchestrators (25.11.2026):** Der **Stundenplan ist nicht in Meilenstein 2.** Die Wege `timetable` und `news`, die Seite, der Menüpunkt, die Texte, der Test und die Bilder dazu sind wieder entfernt; er kommt mit Meilenstein 4 (PLAN-1.0.md). Die Suchseite sagt in einem Satz, dass der Text in den Seiten noch nicht durchsucht wird.
 Die Verwaltung zeigt, wenn die Zuweisung der alten Hefte gescheitert ist (`claimFailed` in der Übersicht, mit dem Hinweis auf Neustart nach Behebung); die Meldung im Protokoll sagt dasselbe. Test: `SecurityFindingsTests.A_claim_that_fails_…` (503 und Hinweis) und `…A_lock_hits_the_one_address_and_no_other`.
 
 ### Scheibe 2c und 2d: die Verwaltung im Baukasten, keine Razor-Seite mehr (25.11.2026)
@@ -336,7 +336,7 @@ Entwurf: ARCHITECTURE 10.1 („Ablösen des alten Tokens“, „Verwaltung der G
 - Öffentliches Repository ohne persönliche Angaben; Schulname und Adressen nur in `LOCAL.md`; Commits als `Juloc`.
 - Kostenloses Apple-ID-Sideloading, kein Mac, die CI baut.
 - Zugangsdaten tippt immer der Eigentümer selbst.
-- Die Entscheidungen 1 bis 8 vom 24.11.2026 (SCOPE.md).
+- Die Entscheidungen 1 bis 8 vom 24.11.2026 (PLAN-1.0.md).
 - Orchestrator, 24.11.2026: `notes` bleibt auf net11 (wenn die Probe grün ist); `notes` zählt die KI pro Person selbst; Besitzer leer = „erster Administrator“;
   `/api/v1` ist eine eigene Tür; der Hub-Schlüssel wird in der Verwaltung eingetragen, nicht in der Umgebung; Web-App als Seiten der Basis, Razor fällt weg.
 - Orchestrator, 24.11.2026: **`base/` wird mit dem Analyselevel der Basis (`latest`) übersetzt, unser Code bleibt bei `latest-recommended` mit Warnungen als Fehler** (Bedingung auf den Projektpfad in
@@ -487,7 +487,7 @@ Stand 25.11.2026, nach beiden Sicherheitsprüfungen. **Nichts davon ist an der l
 
 **Ohne Änderung der Compose-Datei und der Volumes:** Der Schlüssel der Basis liegt im Volume unter `/data/base` (das Image setzt `BASE_DATA`), die Datenbankverbindung bleibt `ConnectionStrings__JuNotes`, die Werte `Admin__Password`/`Web__Password`/`UNTIS_*` werden nicht mehr gelesen (harmlos).
 
-### Schritt 0: zwei Antworten des Eigentümers (**beantwortet am 25.11.2026: Fall B1 und Ja**, siehe SCOPE.md 9 und 10)
+### Schritt 0: zwei Antworten des Eigentümers (**beantwortet am 25.11.2026: Fall B1 und Ja**, siehe PLAN-1.0.md 9 und 10)
 1. **Wem gehören die Hefte auf dem iPad?** (Fall A: der Person, die die Einrichtung abschließt: weiter. Fall B1: einer anderen Person: **diese** schließt die Einrichtung ab und wird erste Administratorin, der Eigentümer lädt sich danach ein. Fall B2: der Eigentümer schließt ab und gibt später ab: braucht die zurückgestellte Übergabe, **dann nicht einspielen**.) Die Zuweisung der alten Hefte gibt **alle** an die Person, die die Einrichtung abschließt, und ändert sich später nicht.
 2. **Sein Ja** zum Einspielen (Sicherung davor, Wartezeit der App, Rückweg bekannt).
 
@@ -639,7 +639,7 @@ angefasst.** Das ist ein offener Betriebspunkt, kein Auftrag an diese Sitzung.
 - **Nie auf einem iPad gestartet.** Weder Pencil-Gefühl noch Oberfläche sind am Gerät geprüft; die App ist nur übersetzt.
 - **Sideloading:** Die Anmeldung in SideStore 0.6.x scheitert (503, ADI −45063); die Alpha 0.7.0 ist geladen, das Ergebnis offen.
 - **Stundenplan:** Es gibt keine Quelle. Kein Kalender-Link hinterlegt; der WebUntis-Client ist ungeprüft gegen die echte Schule und widerspricht den
-  Schulregeln (SCOPE.md).
+  Schulregeln (PLAN-1.0.md).
 - **Sicherungsziel** (`BACKUP_COPY_TO`) ist nicht gesetzt: Sicherungen liegen nur im Volume des Servers.
 - **Alte Geschichte bei GitHub:** Der alte Commit ist über seine Prüfsumme weiter lesbar, und `refs/pull/1…6/head` zeigen auf alte Stände. Das entfernt nur
   der GitHub-Support. Ein Spiegel der alten Geschichte liegt im Arbeitsordner der Sitzung (Zwischenspeicher) und ist zu löschen, sobald der Eigentümer
