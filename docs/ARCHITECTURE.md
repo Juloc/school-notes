@@ -2,7 +2,7 @@
 
 Stand: 24.11.2026. **Entwurf für den Orchestrator.** Er beschreibt, wie `notes` (heute JuNotes) auf die gemeinsame Basis umzieht. Nichts davon ist
 gebaut. Was ich aus dem Code der Basis nicht selbst gelesen habe, ist als **ungeprüft** markiert. Meilensteine und Entscheidungen stehen in
-[SCOPE.md](SCOPE.md).
+[PLAN-1.0.md](PLAN-1.0.md).
 
 ## 1. Was vom heutigen Server bleibt
 
@@ -209,7 +209,7 @@ abgelegt; Budgets je App, Tag und Monat; Rate-Limit je Minute; standardmäßig a
 
 ## 8. Schule pro Person
 
-Entscheidung des Eigentümers (24.11.2026): **eigene Anmeldung für den Stundenplan**, je Person, nur für sich. Regeln in SCOPE.md („Regeln für alles Schulische“). Gebaut wird es in Meilenstein 4.
+Entscheidung des Eigentümers (24.11.2026): **eigene Anmeldung für den Stundenplan**, je Person, nur für sich. Regeln in PLAN-1.0.md („Regeln für alles Schulische“). Gebaut wird es in Meilenstein 4.
 
 **Wie das gebaut würde:**
 - Eine Seite in den Einstellungen der Person (Seite der Basis), auf der **die Person selbst** den Zugang zu ihrem Stundenplan einträgt („Verbinden“, „Trennen“); **seit der Entscheidung vom 25.11.2026 (unten) ohne Passwortfeld**: ein Kalender-Link oder der Text des QR-Codes aus ihrem Profil. Nichts Schulisches in der
