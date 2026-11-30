@@ -19,6 +19,7 @@ extension AppModel {
 
     func setCardFront(_ image: UIImage) async {
         if let id = await keepPicture(image) {
+            await cancelCardFront()
             cardFrontImageID = id
             notice = "Vorderseite gemerkt. Wähle jetzt die Rückseite und tippe wieder auf das Symbol."
         }
@@ -37,5 +38,20 @@ extension AppModel {
         cards = (try? await store.cards()) ?? cards
         cardFrontImageID = nil
         notice = "Die Karteikarte liegt bei „Karteikarten“."
+    }
+
+    /// Drops the front that waits for its back (a cancel, another page or notebook, another account): its picture leaves this iPad and is not sent (review D5).
+    /// Her handwriting stays on the page; only the copy for the card goes.
+    func cancelCardFront() async {
+        guard let id = cardFrontImageID else { return }
+        cardFrontImageID = nil
+        await forgetPicture(id)
+    }
+
+    /// Removes a picture the app made for a card from this iPad and from what is still to be sent. A copy already on the server stays there: the server has no way yet
+    /// to delete a file (see docs/STATE.md, phase D).
+    func forgetPicture(_ id: UUID) async {
+        AssetFiles.delete(id)
+        try? await store.forgetAsset(id)
     }
 }

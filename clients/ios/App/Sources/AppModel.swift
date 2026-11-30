@@ -84,7 +84,8 @@ final class AppModel {
     /// The pens in the bar under the title of a notebook (PLAN-1.0 B1).
     var favoritePens = AppModel.loadPens()
     /// The switch for all AI functions (PLAN-1.0 D3): off hides every button that would ask the AI. The server holds the truth; this is its last answer.
-    var aiEnabled = UserDefaults.standard.object(forKey: "aiEnabled") as? Bool ?? true
+    /// Kept per person (review D5), so a cache of one account never stands for another.
+    var aiEnabled = UserDefaults.standard.object(forKey: AppModel.aiEnabledKey()) as? Bool ?? true
     /// The templates of her own, a PDF or a picture as paper (PLAN-1.0 C3).
     var paperTemplates = AppModel.loadTemplates()
 
@@ -141,10 +142,6 @@ final class AppModel {
         cards = (try? await store.cards()) ?? []
         let everyNotebook = (try? await store.allNotebooks()) ?? []
         SpotlightIndex.update(tree: tree, notebooks: everyNotebook)
-        notebookCounts = Dictionary(grouping: everyNotebook.compactMap(\.subjectID), by: { $0 }).mapValues(\.count)
-        var inFolders: [UUID: [Notebook]] = [:]
-        for notebook in everyNotebook { if let folder = notebook.subjectID { inFolders[folder, default: []].append(notebook) } }
-        sidebarNotebooks = inFolders.mapValues { $0.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending } }
         await reloadNotebooks()
         trashed = ((try? await store.trashedNotebooks()) ?? []).sorted { ($0.trashedAt ?? .distantPast) > ($1.trashedAt ?? .distantPast) }
         await reloadTrashedPages()
@@ -162,11 +159,16 @@ final class AppModel {
     }
 
     func reloadNotebooks() async {
+        let everyNotebook = ((try? await store.allNotebooks()) ?? []).sorted { $0.createdAt < $1.createdAt }
+        // the counts and the notebooks of the tree in the sidebar follow every change of a notebook, not only a full reload (review C8)
+        notebookCounts = Dictionary(grouping: everyNotebook.compactMap(\.subjectID), by: { $0 }).mapValues(\.count)
+        var inFolders: [UUID: [Notebook]] = [:]
+        for notebook in everyNotebook { if let folder = notebook.subjectID { inFolders[folder, default: []].append(notebook) } }
+        sidebarNotebooks = inFolders.mapValues { $0.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending } }
         if let id = selectedFolder?.id {
             notebooks = (try? await store.notebooks(subjectID: id)) ?? []
         } else {
             // The top level also shows notebooks whose folder is gone, so none is ever lost from view.
-            let everyNotebook = ((try? await store.allNotebooks()) ?? []).sorted { $0.createdAt < $1.createdAt }
             notebooks = everyNotebook.filter { notebook in notebook.subjectID.map { tree.folder($0) == nil } ?? true }
         }
     }
@@ -223,7 +225,10 @@ final class AppModel {
             return
         }
         for grade in grades where grade.subjectID == folder.id { await write { try await self.store.write(grade.deletion()) } }
-        for card in cards where card.subjectID == folder.id { await write { try await self.store.write(card.deletion()) } }
+        for card in cards where card.subjectID == folder.id {
+            await write { try await self.store.write(card.deletion()) }
+            for id in card.assetIDs { await forgetPicture(id) }
+        }
         await write { try await self.store.write(folder.deletion()) }
         if selectedFolder?.id == folder.id { sidebar = folder.folderID.map { .folder($0) } ?? .root }
         await reload()
