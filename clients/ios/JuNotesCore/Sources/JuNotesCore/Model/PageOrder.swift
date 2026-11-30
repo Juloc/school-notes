@@ -94,4 +94,25 @@ public enum PageGeometry {
         let turned = page?.landscape ?? notebook.landscape
         return turned ? (upright.height, upright.width) : upright
     }
+
+    /// Whether a page that changes from one size to another would leave some of what is on it outside the sheet.
+    /// Only a side that gets shorter counts, so writing that already stood outside does not ask again; a point of slack keeps
+    /// a stroke that touches the edge from counting. Nothing is ever cut off: the content stays and shows again when the page grows.
+    public static func hidesContent(_ content: SelectionBox?, from old: (width: Double, height: Double), to new: (width: Double, height: Double)) -> Bool {
+        guard let content else { return false }
+        let slack = 1.0
+        return (new.width < old.width && content.maxX > new.width + slack) || (new.height < old.height && content.maxY > new.height + slack)
+    }
+}
+
+extension Page {
+    /// The page with the sheet and turning it has in this notebook written into it, so it keeps them when it moves to another
+    /// notebook with another size (a page that follows the notebook would otherwise change size and hide some of its writing).
+    public func pinningSize(of notebook: Notebook) -> Page {
+        guard notebook.type != .whiteboard else { return self }
+        var copy = self
+        copy.pageSize = pageSize ?? notebook.pageSize ?? .a4
+        copy.landscape = landscape ?? notebook.landscape
+        return copy
+    }
 }

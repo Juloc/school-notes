@@ -3,13 +3,18 @@ import Foundation
 /// A thing that syncs: it knows its kind, its parent and how it becomes the payload of a `SyncChange`.
 public protocol SyncEntity: Codable, Sendable, Equatable, Identifiable where ID == UUID {
     static var kind: EntityKind { get }
+    /// The payload keys this version of the app reads and writes.
+    static var knownKeys: Set<String> { get }
     var parentID: UUID? { get }
+    /// Payload fields of a later version that this one does not know: kept as they came and written back unchanged,
+    /// so that saving a page here does not erase what a newer app put into it (the server replaces the whole payload).
+    var unknownFields: [String: JSONValue] { get set }
 }
 
 extension SyncEntity {
     /// The change that creates or updates this entity on the server.
     public func change() throws -> SyncChange {
-        SyncChange(kind: Self.kind, id: id, parentID: parentID, payload: try EntityCoding.payload(self))
+        SyncChange(kind: Self.kind, id: id, parentID: parentID, payload: try EntityCoding.entityPayload(self))
     }
 
     /// The change that removes it for good. Moving it to the trash is an update with `trashedAt`, not this.
@@ -43,6 +48,20 @@ public enum EntityCoding {
     static func decode<T: Decodable>(_ payload: JSONValue) throws -> T {
         try decoder.decode(T.self, from: encoder.encode(payload))
     }
+
+    /// An entity's payload with the fields of a later version it carried along; a field this version knows is always its own.
+    static func entityPayload<T: SyncEntity>(_ value: T) throws -> JSONValue {
+        guard case .object(var fields) = try payload(value) else { return try payload(value) }
+        for (key, field) in value.unknownFields where !T.knownKeys.contains(key) && fields[key] == nil { fields[key] = field }
+        return .object(fields)
+    }
+
+    /// Decodes an entity and keeps the payload fields it does not know.
+    static func entity<T: SyncEntity>(_ payload: JSONValue) throws -> T {
+        var value: T = try decode(payload)
+        if case .object(let fields) = payload { value.unknownFields = fields.filter { !T.knownKeys.contains($0.key) } }
+        return value
+    }
 }
 
 /// A folder. A folder that is also a subject ("Fach") carries marks and cards; one that is not just holds things.
@@ -73,6 +92,7 @@ public struct Subject: SyncEntity {
     /// A finished school year: its subjects no longer count for the timetable, "Heute" and the cards, and the marks stay readable.
     public var closed: Bool
 
+    public var unknownFields: [String: JSONValue] = [:]
     public var parentID: UUID? { folderID }
 
     public init(id: UUID = UUID(), name: String, color: String = "#0a84ff", symbol: String = "book", sort: Int = 0, folderID: UUID? = nil, isSubject: Bool = true, cover: Cover? = nil, grading: GradingSettings = GradingSettings(), favorite: Bool = false, tags: [String] = [], sensitive: Bool = false, schoolYear: Int? = nil, closed: Bool = false) {
@@ -92,7 +112,8 @@ public struct Subject: SyncEntity {
         self.closed = closed
     }
 
-    enum CodingKeys: String, CodingKey { case name, color, symbol, sort, isSubject, cover, grading, favorite, tags, sensitive, schoolYear, closed }
+    enum CodingKeys: String, CodingKey, CaseIterable { case name, color, symbol, sort, isSubject, cover, grading, favorite, tags, sensitive, schoolYear, closed }
+    public static let knownKeys = Set(CodingKeys.allCases.map(\.stringValue))
 
     public init(from decoder: any Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -114,7 +135,7 @@ public struct Subject: SyncEntity {
 
     public static func decode(_ record: SyncRecord) throws -> Subject {
         guard record.kind == kind, !record.deleted, let payload = record.payload else { throw EntityCoding.Failure.notDecodable(record.kind) }
-        var subject: Subject = try EntityCoding.decode(payload)
+        var subject: Subject = try EntityCoding.entity(payload)
         subject.id = record.id
         subject.folderID = record.parentID
         return subject
@@ -208,6 +229,7 @@ public struct Notebook: SyncEntity {
     public var landscape: Bool
 
     /// The folder it lies in (the field is still called `subjectID`, as it was when folders were only subjects).
+    public var unknownFields: [String: JSONValue] = [:]
     public var parentID: UUID? { subjectID }
 
     public init(id: UUID = UUID(), subjectID: UUID? = nil, title: String, type: NotebookKind = .pages, template: PageTemplate = .ruled, createdAt: Date = Date(), trashedAt: Date? = nil, cover: Cover? = nil, favorite: Bool = false, locked: Bool = false, tags: [String] = [], sensitive: Bool = false, pageSize: PageSizeKind? = nil, landscape: Bool = false) {
@@ -227,7 +249,8 @@ public struct Notebook: SyncEntity {
         self.landscape = landscape
     }
 
-    enum CodingKeys: String, CodingKey { case title, type, template, createdAt, trashedAt, cover, favorite, locked, tags, sensitive, pageSize, landscape }
+    enum CodingKeys: String, CodingKey, CaseIterable { case title, type, template, createdAt, trashedAt, cover, favorite, locked, tags, sensitive, pageSize, landscape }
+    public static let knownKeys = Set(CodingKeys.allCases.map(\.stringValue))
 
     public init(from decoder: any Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -250,7 +273,7 @@ public struct Notebook: SyncEntity {
     /// The record's parent is the folder, which the payload does not repeat.
     public static func decode(_ record: SyncRecord) throws -> Notebook {
         guard record.kind == kind, !record.deleted, let payload = record.payload else { throw EntityCoding.Failure.notDecodable(record.kind) }
-        var notebook: Notebook = try EntityCoding.decode(payload)
+        var notebook: Notebook = try EntityCoding.entity(payload)
         notebook.id = record.id
         notebook.subjectID = record.parentID
         return notebook
@@ -375,6 +398,7 @@ public struct Page: SyncEntity {
     /// The text the iPad read from her handwriting on this page, kept so the server can search it (PLAN-1.0 G1). Only the iPad writes it; at most `maximumRecognizedText` characters.
     public var recognizedText: String?
 
+    public var unknownFields: [String: JSONValue] = [:]
     public var parentID: UUID? { notebookID }
 
     public init(id: UUID = UUID(), notebookID: UUID, sort: String, template: PageTemplate? = nil, content: PageContent = .drawing, autoCreated: Bool = false, heading: String? = nil, printedText: String? = nil, solution: String? = nil, additions: [String] = [], trashedAt: Date? = nil, bookmarked: Bool = false, pageSize: PageSizeKind? = nil, landscape: Bool? = nil, customPaper: CustomPaper? = nil, bookmarkTitle: String? = nil, recognizedText: String? = nil) {
@@ -397,7 +421,8 @@ public struct Page: SyncEntity {
         self.recognizedText = recognizedText
     }
 
-    enum CodingKeys: String, CodingKey { case sort, template, content, autoCreated, heading, printedText, solution, additions, trashedAt, bookmarked, pageSize, landscape, customPaper = "paper", bookmarkTitle, recognizedText }
+    enum CodingKeys: String, CodingKey, CaseIterable { case sort, template, content, autoCreated, heading, printedText, solution, additions, trashedAt, bookmarked, pageSize, landscape, customPaper = "paper", bookmarkTitle, recognizedText }
+    public static let knownKeys = Set(CodingKeys.allCases.map(\.stringValue))
 
     public init(from decoder: any Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -422,7 +447,7 @@ public struct Page: SyncEntity {
 
     public static func decode(_ record: SyncRecord) throws -> Page {
         guard record.kind == kind, !record.deleted, let payload = record.payload, let parent = record.parentID else { throw EntityCoding.Failure.notDecodable(record.kind) }
-        var page: Page = try EntityCoding.decode(payload)
+        var page: Page = try EntityCoding.entity(payload)
         page.id = record.id
         page.notebookID = parent
         return page
@@ -458,6 +483,17 @@ extension Page {
         var copy = self
         copy.recognizedText = value
         return copy
+    }
+
+    /// The files this page needs on a device: its scan or PDF and the file of a template of her own used as the paper (PLAN-1.0 C3).
+    public var assetIDs: [UUID] {
+        var ids: [UUID] = []
+        switch content {
+        case .scan(let id), .pdf(let id, _): ids.append(id)
+        case .drawing: break
+        }
+        if let paper = customPaper?.assetID { ids.append(paper) }
+        return ids
     }
 
     /// A new page after another: it takes over the paper and the sheet of the one before (PLAN-1.0 C2), so a notebook that changes paper half way goes on with it.

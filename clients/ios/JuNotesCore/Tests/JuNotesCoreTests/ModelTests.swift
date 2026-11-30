@@ -53,6 +53,40 @@ struct ModelTests {
         #expect(try Page.decode(record).content == .pdf(assetID: uuid(5), pageIndex: 4))
     }
 
+    @Test func aPageNeedsItsScanAndTheFileOfItsTemplate() {
+        #expect(Page(notebookID: uuid(2), sort: "i").assetIDs.isEmpty)
+        #expect(Page(notebookID: uuid(2), sort: "i", content: .pdf(assetID: uuid(5), pageIndex: 1)).assetIDs == [uuid(5)])
+        #expect(Page(notebookID: uuid(2), sort: "i", customPaper: CustomPaper(assetID: uuid(31), isPDF: true)).assetIDs == [uuid(31)])
+        #expect(Page(notebookID: uuid(2), sort: "i", content: .scan(assetID: uuid(7)), customPaper: CustomPaper(assetID: uuid(32), isPDF: false)).assetIDs == [uuid(7), uuid(32)])
+    }
+
+    @Test func fieldsOfALaterVersionSurviveAnEditHere() throws {
+        let page = Page(id: uuid(3), notebookID: uuid(2), sort: "i")
+        guard case .object(var fields) = try #require(try page.change().payload) else { Issue.record("no object"); return }
+        fields["laterField"] = .object(["a": .number(1)])
+        let record = SyncRecord(kind: .page, id: uuid(3), parentID: uuid(2), payload: .object(fields), seq: 1)
+
+        var decoded = try Page.decode(record)
+        #expect(decoded.unknownFields == ["laterField": .object(["a": .number(1)])])
+        decoded.heading = "Do 19.11."
+        guard case .object(let written) = try #require(try decoded.change().payload) else { Issue.record("no object"); return }
+        #expect(written["laterField"] == .object(["a": .number(1)]))
+        #expect(written["heading"] == .string("Do 19.11."))
+    }
+
+    @Test func aFieldThisVersionKnowsIsNeverTakenFromTheUnknownOnes() throws {
+        var card = Flashcard(id: uuid(4), subjectID: uuid(1), front: "Frage", back: "Antwort")
+        card.unknownFields = ["front": .string("alt"), "frontImage": .string("x")]
+        guard case .object(let written) = try #require(try card.change().payload) else { Issue.record("no object"); return }
+        #expect(written["front"] == .string("Frage"))
+        #expect(written["frontImage"] == .string("x"))
+
+        let object = PageObject(id: uuid(5), pageID: uuid(3), type: .text, x: 1, y: 2, text: "Hallo")
+        let record = SyncRecord(kind: .object, id: uuid(5), parentID: uuid(3), payload: try object.change().payload, seq: 1)
+        #expect(try PageObject.decode(record) == object)
+        #expect(try PageObject.decode(record).unknownFields.isEmpty)
+    }
+
     @Test func aStrokeBelongsToAPage() throws {
         let stroke = Stroke(id: uuid(101), tool: .marker, color: "#ffcc00", width: 12, points: [StrokePoint(x: 1, y: 2, pressure: 0.5)])
         let change = try stroke.change(pageID: uuid(3))
