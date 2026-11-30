@@ -22,7 +22,19 @@ public struct OutlineEntry: Sendable, Equatable, Identifiable {
     public var title: String
     public var level: Int
     public var source: Source
-    public var id: String { "\(pageID.uuidString)-\(source == .bookmark ? "b" : "p")-\(title)" }
+    /// Its place in the table of contents: two chapters of the same name on one page are still two lines (review C8).
+    public var position: Int
+
+    public init(pageID: UUID, pageNumber: Int, title: String, level: Int, source: Source, position: Int = 0) {
+        self.pageID = pageID
+        self.pageNumber = pageNumber
+        self.title = title
+        self.level = level
+        self.source = source
+        self.position = position
+    }
+
+    public var id: String { "\(position)-\(pageID.uuidString)-\(source == .bookmark ? "b" : "p")" }
 }
 
 public enum NotebookOutline {
@@ -34,13 +46,13 @@ public enum NotebookOutline {
             let number = index + 1
             if case .pdf(let asset, let pageIndex) = page.content, let items = pdfOutlines[asset] {
                 for item in items where item.pageIndex == pageIndex {
-                    result.append(OutlineEntry(pageID: page.id, pageNumber: number, title: item.title, level: item.level, source: .pdf))
+                    result.append(OutlineEntry(pageID: page.id, pageNumber: number, title: item.title, level: item.level, source: .pdf, position: result.count))
                 }
             }
             if page.bookmarked {
                 let named = page.bookmarkTitle?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
                 let title = !named.isEmpty ? named : (page.heading ?? "Seite \(number)")
-                result.append(OutlineEntry(pageID: page.id, pageNumber: number, title: title, level: 0, source: .bookmark))
+                result.append(OutlineEntry(pageID: page.id, pageNumber: number, title: title, level: 0, source: .bookmark, position: result.count))
             }
         }
         return result

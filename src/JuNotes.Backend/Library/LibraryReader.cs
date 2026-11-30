@@ -167,7 +167,8 @@ namespace JuNotes.Backend.Library
             foreach (var (id, _, payload) in await ReadAsync("object", pageId, ct))
             {
                 var type = Text(payload, "type");
-                if (type is not ("text" or "image" or "sticker" or "tape" or "audio"))
+                // a cover strip (D2) and a link to a page (C4) are drawn too; an unknown kind of a later app is skipped
+                if (type is not ("text" or "image" or "sticker" or "tape" or "audio" or "cover" or "link"))
                 {
                     continue;
                 }

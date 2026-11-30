@@ -266,7 +266,8 @@ struct PageGridSheet: View {
 
     private func move(_ page: Page, to target: Notebook) async {
         let last = ((try? await model.store.pages(notebookID: target.id)) ?? []).last?.sort
-        var copy = page
+        // It keeps the sheet it had here, or a page that followed this notebook would change size there and hide some of its writing (review C2).
+        var copy = page.pinningSize(of: notebook)
         copy.notebookID = target.id
         copy.sort = PageOrder.key(after: last, before: nil)
         copy.bookmarked = false
