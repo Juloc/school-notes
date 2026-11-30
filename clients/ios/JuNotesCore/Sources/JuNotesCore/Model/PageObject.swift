@@ -9,6 +9,8 @@ public struct PageObject: SyncEntity {
         case text, image, sticker, tape, audio
         /// A reference to another page of the notebook (PLAN-1.0 C4); a tap goes there.
         case link
+        /// A strip that hides an answer on the page until she taps it (PLAN-1.0 D2); whether it is open is not saved.
+        case cover
     }
 
     public var id: UUID
@@ -61,6 +63,7 @@ public struct PageObject: SyncEntity {
         case .tape: (150, 28)
         case .audio: (150, 40)
         case .link: (170, 36)
+        case .cover: (240, 44)
         }
     }
 

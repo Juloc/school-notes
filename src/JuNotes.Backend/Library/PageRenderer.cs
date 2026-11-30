@@ -101,6 +101,10 @@ namespace JuNotes.Backend.Library
                 case "tape":
                     svg.Append(CultureInfo.InvariantCulture, $"<rect x=\"{Num(x)}\" y=\"{Num(y)}\" width=\"{Num(width)}\" height=\"{Num(height)}\" fill=\"{SafeColor(item.Color, "#ffd15c")}\" fill-opacity=\"0.62\" stroke=\"none\"/>");
                     break;
+                case "cover":
+                    // a strip that hides an answer on the iPad (D2): here only its place is shown, since nothing can be uncovered in the web
+                    svg.Append(CultureInfo.InvariantCulture, $"<rect x=\"{Num(x)}\" y=\"{Num(y)}\" width=\"{Num(width)}\" height=\"{Num(height)}\" rx=\"4\" fill=\"{SafeColor(item.Color, "#6c5ce7")}\" fill-opacity=\"0.12\" stroke=\"{SafeColor(item.Color, "#6c5ce7")}\" stroke-opacity=\"0.5\" stroke-dasharray=\"6 4\"/>");
+                    break;
                 case "link":
                     // a reference to another page (C4): drawn as a chip with its words; following it is for the iPad
                     svg.Append(CultureInfo.InvariantCulture, $"<rect x=\"{Num(x)}\" y=\"{Num(y)}\" width=\"{Num(width)}\" height=\"{Num(height)}\" rx=\"{Num(height / 2)}\" fill=\"#ece9fd\" stroke=\"#6c5ce7\" stroke-width=\"1\"/><text x=\"{Num(x + (width / 2))}\" y=\"{Num(y + (height / 2))}\" font-size=\"{Num(Math.Min(14, height * 0.45))}\" text-anchor=\"middle\" dominant-baseline=\"central\" fill=\"#3d2fb5\" stroke=\"none\">↪ {WebUtility.HtmlEncode(item.Text ?? string.Empty)}</text>");

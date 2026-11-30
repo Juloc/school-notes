@@ -55,7 +55,7 @@ export function dotEl(color) {
 const ELEMENTS = {
   svg: ['viewBox', 'preserveAspectRatio'],
   g: ['class', 'stroke-width', 'fill', 'stroke-linecap', 'stroke-linejoin', 'transform'],
-  rect: ['x', 'y', 'width', 'height', 'rx', 'fill', 'fill-opacity', 'stroke', 'stroke-width'],
+  rect: ['x', 'y', 'width', 'height', 'rx', 'fill', 'fill-opacity', 'stroke', 'stroke-width', 'stroke-opacity', 'stroke-dasharray'],
   line: ['x1', 'y1', 'x2', 'y2', 'stroke', 'stroke-width'],
   circle: ['cx', 'cy', 'r', 'fill', 'stroke'],
   path: ['d', 'stroke', 'stroke-width', 'stroke-opacity'],

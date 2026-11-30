@@ -91,6 +91,19 @@ namespace JuNotes.Backend.Tests
                 Assert.Equal(842, plain.GetProperty("height").GetDouble());
                 Assert.Equal(HttpStatusCode.NotFound, (await scene.BClient.GetAsync(Url($"/api/web/v1/pages/{own}"))).StatusCode);
 
+                // a card whose sides are her handwriting (D1): the pictures are files of the owner, read through her own path
+                var front = Guid.Parse("50000000-0000-0000-0000-0000000000e1");
+                var back = Guid.Parse("50000000-0000-0000-0000-0000000000e2");
+                await scene.Host.Services.GetRequiredService<SyncService>().PushAsync(new PushRequest(
+                [
+                    Row("card", Guid.Parse("50000000-0000-0000-0000-0000000000e3"), Folder, $$$"""{"front":"","back":"","frontImageID":"{{{front}}}","backImageID":"{{{back}}}"}"""),
+                ]), new SyncOwner(scene.A, "ada", "test"), null, default);
+                var cards = await JsonAsync(await scene.AClient.GetAsync(Url("/api/web/v1/cards")));
+                var handwritten = cards.GetProperty("items").EnumerateArray().Single(card => card.TryGetProperty("frontAssetId", out _));
+                Assert.Equal(front.ToString(), handwritten.GetProperty("frontAssetId").GetString());
+                Assert.Equal(back.ToString(), handwritten.GetProperty("backAssetId").GetString());
+                Assert.Empty((await JsonAsync(await scene.BClient.GetAsync(Url("/api/web/v1/cards")))).GetProperty("items").EnumerateArray());
+
                 // a picture as paper (C3): the page names it, has no printed ruling of its own, and the file is read through the owner's path only
                 var paper = Guid.Parse("50000000-0000-0000-0000-0000000000d2");
                 var onPaper = Guid.Parse("50000000-0000-0000-0000-0000000000a4");
@@ -103,6 +116,19 @@ namespace JuNotes.Backend.Tests
                 Assert.Equal("image", withPaper.GetProperty("page").GetProperty("paperType").GetString());
                 Assert.DoesNotContain("<line", withPaper.GetProperty("svg").GetString(), StringComparison.Ordinal);
                 Assert.False(plain.GetProperty("page").TryGetProperty("paperAssetId", out _));
+
+                // a cover strip (D2) and a link to a page (C4) are drawn in the web: the strip as its dashed place, the link as a chip; only for the owner
+                var strips = Guid.Parse("50000000-0000-0000-0000-0000000000a5");
+                await scene.Host.Services.GetRequiredService<SyncService>().PushAsync(new PushRequest(
+                [
+                    Row("page", strips, small, """{"sort":"d"}"""),
+                    Row("object", Guid.Parse("50000000-0000-0000-0000-0000000000f1"), strips, """{"type":"cover","x":40,"y":100,"width":240,"height":44,"z":1}"""),
+                    Row("object", Guid.Parse("50000000-0000-0000-0000-0000000000f2"), strips, $$$"""{"type":"link","x":40,"y":200,"width":170,"height":36,"text":"Seite 1","target":"{{{inherits}}}","z":2}"""),
+                ]), new SyncOwner(scene.A, "ada", "test"), null, default);
+                var withStrips = (await JsonAsync(await scene.AClient.GetAsync(Url($"/api/web/v1/pages/{strips}")))).GetProperty("svg").GetString();
+                Assert.Contains("stroke-dasharray=\"6 4\"", withStrips, StringComparison.Ordinal);
+                Assert.Contains("↪ Seite 1", withStrips, StringComparison.Ordinal);
+                Assert.Equal(HttpStatusCode.NotFound, (await scene.BClient.GetAsync(Url($"/api/web/v1/pages/{strips}"))).StatusCode);
             }
             finally
             {

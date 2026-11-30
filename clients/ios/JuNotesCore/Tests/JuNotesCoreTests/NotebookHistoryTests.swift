@@ -44,3 +44,24 @@ extension URLSessionTransportTests {
         await #expect(throws: TransportError.self) { try await transport.notebookMoments(id: uuid(5)) }
     }
 }
+
+extension URLSessionTransportTests {
+    @Test func theAISwitchIsReadAndSetOnTheServer() async throws {
+        StubProtocol.handler = { request in
+            #expect(request.url?.path == "/api/v1/me/ai")
+            if request.httpMethod == "PUT" {
+                let body = try JSONSerialization.jsonObject(with: request.bodyData()) as? [String: Bool]
+                #expect(body?["enabled"] == false)
+                return (200, Data(#"{"enabled":false}"#.utf8))
+            }
+            return (200, Data(#"{"enabled":true}"#.utf8))
+        }
+        #expect(try await transport.aiEnabled())
+        #expect(try await transport.setAIEnabled(false) == false)
+    }
+
+    @Test func anAnswerWithoutTheValueIsAFailedAnswer() async {
+        StubProtocol.handler = { _ in (200, Data("{}".utf8)) }
+        await #expect(throws: TransportError.self) { try await transport.aiEnabled() }
+    }
+}

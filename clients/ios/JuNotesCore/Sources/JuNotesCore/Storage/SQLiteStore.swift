@@ -211,6 +211,11 @@ public actor SQLiteStore: SyncStore {
         try database.query("select id from assets where uploaded = 0") { $0.text(0).flatMap(UUID.init(uuidString:)) }.compactMap { $0 }
     }
 
+    /// Forgets a file the app made and then dropped (the unfinished front of a card, the pictures of a deleted card): it is not sent any more.
+    public func forgetAsset(_ id: UUID) throws {
+        try database.run("delete from assets where id = ?", [.text(id.uuidString)])
+    }
+
     public func markAssetUploaded(_ id: UUID) throws {
         try database.run("insert into assets (id, uploaded) values (?, 1) on conflict (id) do update set uploaded = 1", [.text(id.uuidString)])
     }
@@ -222,7 +227,9 @@ public actor SQLiteStore: SyncStore {
         let folderCovers: [UUID] = try decoded(kind: .subject, parent: nil, filterParent: false).compactMap { try? Subject.decode($0) }.compactMap { $0.cover?.assetID }
         let notebookCovers: [UUID] = try decoded(kind: .notebook, parent: nil, filterParent: false).compactMap { try? Notebook.decode($0) }.compactMap { $0.cover?.assetID }
         let objectAssets: [UUID] = try decoded(kind: .object, parent: nil, filterParent: false).compactMap { try? PageObject.decode($0) }.compactMap(\.assetID)
-        return pageAssets + folderCovers + notebookCovers + objectAssets
+        // Cards made of her handwriting (PLAN-1.0 D1): the pictures of their sides.
+        let cardAssets: [UUID] = try decoded(kind: .card, parent: nil, filterParent: false).compactMap { try? Flashcard.decode($0) }.flatMap(\.assetIDs)
+        return pageAssets + folderCovers + notebookCovers + objectAssets + cardAssets
     }
 
     // MARK: Search
