@@ -183,7 +183,11 @@ public actor SQLiteStore: SyncStore {
     }
 
     public func strokes(pageID: UUID) throws -> [Stroke] {
-        try decoded(kind: .stroke, parent: pageID, filterParent: true).compactMap { try? Stroke.decode($0).stroke }
+        // Direct path: the payload text goes straight into a Stroke, not through a JSONValue tree (a page has many strokes of many points).
+        try database.query("select id, payload from entities where kind = ? and parent_id = ? and deleted = 0", [.text(EntityKind.stroke.rawValue), .text(pageID.uuidString)]) { row -> Stroke? in
+            guard let id = row.text(0).flatMap(UUID.init(uuidString:)), let text = row.text(1) else { return nil }
+            return try? Stroke.decodePayload(Data(text.utf8), id: id)
+        }.compactMap { $0 }
     }
 
     // MARK: Single entities
