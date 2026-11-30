@@ -103,9 +103,13 @@ async function showPage(id, shared) {
   const index = pages.findIndex((p) => p.id === page.id);
   const board = view.notebookType === 'whiteboard';
   const sheet = h('div', { class: board ? 'board' : 'sheet' });
+  // the size of the sheet (A5, Letter, landscape ...) as the server drew it
+  if (!board && view.width > 0 && view.height > 0) sheet.style.aspectRatio = `${view.width} / ${view.height}`;
   const layer = h('div', { class: 'layer' });
   const picture = pictureEl(view.svg);
   if (!board && page.contentType === 'scan' && page.assetId) sheet.append(h('img', { class: 'scan', src: `${root}/assets/${page.assetId}`, alt: t('lib.scanAlt'), loading: 'lazy' }));
+  // a picture used as paper (a template of her own); a PDF as paper is not drawn here
+  if (!board && page.paperType === 'image' && page.paperAssetId) sheet.append(h('img', { class: 'scan', src: `${root}/assets/${page.paperAssetId}`, alt: '', loading: 'lazy' }));
   if (picture) layer.append(picture);
   sheet.append(layer);
   if (!board && page.contentType === 'pdf' && page.assetId) {

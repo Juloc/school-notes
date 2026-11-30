@@ -20,6 +20,12 @@ namespace JuNotes.Backend.Tests
         {
             Assert.Equal("0 0 595 842", Parse(PageRenderer.Svg("pages", "blank", [])).Root!.Attribute("viewBox")!.Value);
             Assert.Equal("0 0 3000 2000", Parse(PageRenderer.Svg("whiteboard", "blank", [])).Root!.Attribute("viewBox")!.Value);
+            // the sheets of paper (C1): A5, Letter and the screen, upright or turned; a whiteboard keeps its own size
+            Assert.Equal("0 0 420 595", Parse(PageRenderer.Svg("pages", "blank", [], null, "/Notes/Asset/", "a5")).Root!.Attribute("viewBox")!.Value);
+            Assert.Equal("0 0 792 612", Parse(PageRenderer.Svg("pages", "blank", [], null, "/Notes/Asset/", "letter", landscape: true)).Root!.Attribute("viewBox")!.Value);
+            Assert.Equal("0 0 600 800", Parse(PageRenderer.Svg("pages", "blank", [], null, "/Notes/Asset/", "screen")).Root!.Attribute("viewBox")!.Value);
+            Assert.Equal("0 0 595 842", Parse(PageRenderer.Svg("pages", "blank", [], null, "/Notes/Asset/", "unbekannt")).Root!.Attribute("viewBox")!.Value);
+            Assert.Equal("0 0 3000 2000", Parse(PageRenderer.Svg("whiteboard", "blank", [], null, "/Notes/Asset/", "a5", landscape: true)).Root!.Attribute("viewBox")!.Value);
         }
 
         [Fact]
@@ -67,6 +73,14 @@ namespace JuNotes.Backend.Tests
             Assert.True(svg.IndexOf("class=\"ink\"", StringComparison.Ordinal) < svg.IndexOf("class=\"recordings\"", StringComparison.Ordinal));
             Assert.Contains(document.Descendants(), node => node.Name.LocalName == "rect" && node.Attribute("fill")?.Value == "#ff9fc4");
             Assert.Contains("▶ Aufnahme", svg);
+        }
+
+        [Fact]
+        public void A_link_to_another_page_is_a_chip_with_its_words_and_nothing_from_the_text_gets_through_as_markup()
+        {
+            var svg = SvgAllowList.Clean(PageRenderer.Svg("pages", "blank", [], [Item("link", "Seite 4 <script>x()</script>")]));
+            Assert.Contains("↪ Seite 4", svg);
+            Assert.DoesNotContain("<script", svg, StringComparison.OrdinalIgnoreCase);
         }
 
         [Fact]

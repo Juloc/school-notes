@@ -106,3 +106,163 @@ struct TabsAndZoomTests {
         #expect(!mapping.shows(Stroke(points: [StrokePoint(x: 500, y: 700)])))
     }
 }
+
+struct PageSizeTests {
+    private func notebook(_ size: PageSizeKind? = nil, landscape: Bool = false, type: NotebookKind = .pages) -> Notebook {
+        Notebook(title: "Heft", type: type, createdAt: Date(timeIntervalSince1970: 1_800_000_000), pageSize: size, landscape: landscape)
+    }
+
+    @Test func aPageWithoutAnythingIsAnA4SheetAsBefore() {
+        let size = PageGeometry.size(for: notebook(), page: nil)
+        #expect(size.width == 595 && size.height == 842)
+    }
+
+    @Test func theNotebooksSizeAndTurningApplyUnlessThePageHasItsOwn() {
+        let book = notebook(.a5, landscape: true)
+        let inherits = Page(notebookID: book.id, sort: "a")
+        let own = Page(notebookID: book.id, sort: "b", pageSize: .letter, landscape: false)
+        let onlyTurned = Page(notebookID: book.id, sort: "c", landscape: false)
+        #expect(PageGeometry.size(for: book, page: inherits) == (595, 420))
+        #expect(PageGeometry.size(for: book, page: own) == (612, 792))
+        #expect(PageGeometry.size(for: book, page: onlyTurned) == (420, 595))
+    }
+
+    @Test func aSmallerOrTurnedSheetAsksOnlyWhenWritingWouldLieOutside() {
+        let a4 = PageSizeKind.a4.upright, a5 = PageSizeKind.a5.upright
+        let low = SelectionBox(minX: 40, minY: 600, maxX: 300, maxY: 700)
+        let top = SelectionBox(minX: 40, minY: 40, maxX: 300, maxY: 200)
+        let wide = SelectionBox(minX: 40, minY: 40, maxX: 560, maxY: 200)
+        #expect(PageGeometry.hidesContent(low, from: a4, to: a5))
+        #expect(!PageGeometry.hidesContent(top, from: a4, to: a5))
+        #expect(!PageGeometry.hidesContent(nil, from: a4, to: a5))
+        // Turned: A4 across is 842 wide and 595 high.
+        #expect(PageGeometry.hidesContent(low, from: a4, to: (a4.height, a4.width)))
+        #expect(!PageGeometry.hidesContent(top, from: a4, to: (a4.height, a4.width)))
+        // Growing never asks, and a stroke that only touches the new edge does not count.
+        #expect(!PageGeometry.hidesContent(wide, from: a5, to: a4))
+        #expect(!PageGeometry.hidesContent(SelectionBox(minX: 0, minY: 0, maxX: 420.5, maxY: 100), from: a4, to: a5))
+    }
+
+    @Test func aMovedPageKeepsTheSizeItHadInItsNotebook() {
+        let book = notebook(.a5, landscape: true)
+        let follows = Page(notebookID: book.id, sort: "a").pinningSize(of: book)
+        #expect(follows.pageSize == .a5 && follows.landscape == true)
+        let own = Page(notebookID: book.id, sort: "b", pageSize: .letter, landscape: false).pinningSize(of: book)
+        #expect(own.pageSize == .letter && own.landscape == false)
+        let plain = Page(notebookID: book.id, sort: "c").pinningSize(of: notebook())
+        #expect(plain.pageSize == .a4 && plain.landscape == false)
+        let board = Page(notebookID: book.id, sort: "d").pinningSize(of: notebook(type: .whiteboard))
+        #expect(board.pageSize == nil && board.landscape == nil)
+    }
+
+    @Test func aWhiteboardKeepsItsOwnSize() {
+        let size = PageGeometry.size(for: notebook(.a5, landscape: true, type: .whiteboard), page: nil)
+        #expect(size.width == 3000 && size.height == 2000)
+    }
+
+    @Test func theNewFieldsTravelInThePayloadAndAnOldPayloadStillReads() throws {
+        let book = notebook(.letter, landscape: true)
+        let change = try book.change()
+        let record = SyncRecord(kind: .notebook, id: book.id, parentID: nil, payload: change.payload, deleted: false, seq: 1)
+        let back = try Notebook.decode(record)
+        #expect(back.pageSize == .letter && back.landscape)
+        let page = Page(notebookID: book.id, sort: "a", pageSize: .a5, landscape: true)
+        let pageRecord = SyncRecord(kind: .page, id: page.id, parentID: book.id, payload: try page.change().payload, deleted: false, seq: 2)
+        #expect(try Page.decode(pageRecord).pageSize == .a5)
+        // an unknown name from a newer version is no size, not a failure
+        let odd = SyncRecord(kind: .page, id: page.id, parentID: book.id, payload: .object(["sort": .string("a"), "pageSize": .string("tabloid")]), deleted: false, seq: 3)
+        #expect(try Page.decode(odd).pageSize == nil)
+        let old = SyncRecord(kind: .notebook, id: book.id, parentID: nil, payload: .object(["title": .string("Alt"), "createdAt": .string("2026-11-10T08:00:00Z")]), deleted: false, seq: 4)
+        #expect(try Notebook.decode(old).pageSize == nil)
+    }
+}
+
+struct NewPageTests {
+    @Test func aNewPageTakesThePaperAndTheSheetOfThePageBeforeButNotItsContent() {
+        let notebook = UUID()
+        var before = Page(notebookID: notebook, sort: "a", template: .grid, content: .scan(assetID: UUID()), heading: "Do", pageSize: .a5, landscape: true)
+        before.printedText = "Aufgabe"
+        let next = Page.following(before, in: notebook, sort: "b", autoCreated: true)
+        #expect(next.template == .grid && next.pageSize == .a5 && next.landscape == true)
+        #expect(next.content == .drawing && next.heading == nil && next.printedText == nil && next.autoCreated)
+        let first = Page.following(nil, in: notebook, sort: "i", autoCreated: false)
+        #expect(first.template == nil && first.pageSize == nil && first.landscape == nil)
+    }
+}
+
+struct PaperTemplateTests {
+    private func template(_ name: String, file: UUID = UUID()) -> PaperTemplate { PaperTemplate(name: name, paper: CustomPaper(assetID: file, isPDF: false)) }
+
+    @Test func theCollectionKeepsTheNewestFirstNoTwoOfTheSameFileAndAtMostThirty() {
+        var all = PaperTemplates()
+        let file = UUID()
+        let first = all.add(template("Linien", file: file))
+        let again = all.add(template("Doppelt", file: file))
+        let second = all.add(template("Noten"))
+        #expect(first && !again && second)
+        #expect(all.items.map(\.name) == ["Noten", "Linien"])
+        for n in 0..<40 { all.add(template("T\(n)")) }
+        #expect(all.items.count == 30)
+    }
+
+    @Test func renamingKeepsAShortNonEmptyNameAndTheCollectionSurvivesTheStore() {
+        var all = PaperTemplates()
+        let first = template("Linien")
+        all.add(first)
+        all.rename(first.id, to: "  ")
+        #expect(all.items[0].name == "Linien")
+        all.rename(first.id, to: String(repeating: "x", count: 100))
+        #expect(all.items[0].name.count == 60)
+        #expect(PaperTemplates.decode(all.encoded()) == all)
+        #expect(PaperTemplates.decode(Data("kaputt".utf8)) == PaperTemplates())
+    }
+
+    @Test func aPageKeepsItsTemplateInThePayloadAndTheNextPageFollowsIt() throws {
+        let book = UUID()
+        let paper = CustomPaper(assetID: UUID(), isPDF: true, pageIndex: 2)
+        let page = Page(notebookID: book, sort: "a", customPaper: paper)
+        let record = SyncRecord(kind: .page, id: page.id, parentID: book, payload: try page.change().payload, deleted: false, seq: 1)
+        #expect(try Page.decode(record).customPaper == paper)
+        #expect(Page.following(page, in: book, sort: "b", autoCreated: false).customPaper == paper)
+        let broken = SyncRecord(kind: .page, id: page.id, parentID: book, payload: .object(["sort": .string("a"), "paper": .string("kaputt")]), deleted: false, seq: 2)
+        #expect(try Page.decode(broken).customPaper == nil)
+    }
+}
+
+struct OutlineTests {
+    @Test func theOutlineListsBookmarksByNameAndChaptersOfAPdfInPageOrder() {
+        let book = UUID(), file = UUID()
+        let pages = [
+            Page(notebookID: book, sort: "a", content: .pdf(assetID: file, pageIndex: 0)),
+            Page(notebookID: book, sort: "b", content: .pdf(assetID: file, pageIndex: 1), bookmarked: true, bookmarkTitle: "  Wichtig "),
+            Page(notebookID: book, sort: "c", heading: "Do 19.11.", bookmarked: true),
+            Page(notebookID: book, sort: "d", bookmarked: true),
+            Page(notebookID: book, sort: "e", trashedAt: Date(), bookmarked: true),
+        ]
+        let outline = [PDFOutlineItem(title: "Kapitel 1", pageIndex: 0, level: 0), PDFOutlineItem(title: "Abschnitt 1.1", pageIndex: 1, level: 1)]
+        let entries = NotebookOutline.entries(pages: pages, pdfOutlines: [file: outline])
+        #expect(entries.map(\.title) == ["Kapitel 1", "Abschnitt 1.1", "Wichtig", "Do 19.11.", "Seite 4"])
+        #expect(entries.map(\.pageNumber) == [1, 2, 2, 3, 4])
+        #expect(entries[1].level == 1 && entries[1].source == .pdf && entries[2].source == .bookmark)
+    }
+
+    @Test func twoChaptersOfTheSameNameOnOnePageAreTwoLines() {
+        let book = UUID(), file = UUID()
+        let pages = [Page(notebookID: book, sort: "a", content: .pdf(assetID: file, pageIndex: 0), bookmarked: true, bookmarkTitle: "Übung")]
+        let outline = [PDFOutlineItem(title: "Übung", pageIndex: 0, level: 0), PDFOutlineItem(title: "Übung", pageIndex: 0, level: 1)]
+        let entries = NotebookOutline.entries(pages: pages, pdfOutlines: [file: outline])
+        #expect(entries.count == 3)
+        #expect(Set(entries.map(\.id)).count == 3)
+    }
+
+    @Test func aLinkObjectKeepsItsTargetAndAnOldAppIgnoresWhatItDoesNotKnow() throws {
+        let target = UUID()
+        let link = PageObject(pageID: UUID(), type: .link, x: 10, y: 20, text: "Seite 4", targetPageID: target)
+        #expect(link.width == 170 && link.height == 36)
+        let record = SyncRecord(kind: .object, id: link.id, parentID: link.pageID, payload: try link.change().payload, deleted: false, seq: 1)
+        #expect(try PageObject.decode(record).targetPageID == target)
+        let page = Page(notebookID: UUID(), sort: "a", bookmarked: true, bookmarkTitle: "Satz des Pythagoras")
+        let pageRecord = SyncRecord(kind: .page, id: page.id, parentID: page.notebookID, payload: try page.change().payload, deleted: false, seq: 2)
+        #expect(try Page.decode(pageRecord).bookmarkTitle == "Satz des Pythagoras")
+    }
+}

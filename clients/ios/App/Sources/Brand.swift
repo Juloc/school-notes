@@ -65,16 +65,24 @@ struct ProgressRing: View {
 struct PageThumbnail: View {
     let page: Page
     let template: PageTemplate
+    /// The size of the sheet in page points (PLAN-1.0 C1).
+    var size: (width: Double, height: Double) = (PageGeometry.width, PageGeometry.height)
 
     @Environment(AppModel.self) private var model
     @State private var strokes: [Stroke] = []
+    @State private var paperImage: UIImage?
 
     var body: some View {
         ZStack {
             Color.white
-            PageBackground(template: template)
-            Canvas { context, size in
-                let scale = size.width / PageGeometry.width
+            if page.customPaper != nil {
+                // a template of her own: its picture, and a plain sheet until it is there, never the printed ruling it replaces (review C8)
+                if let paperImage { Image(uiImage: paperImage).resizable().scaledToFit() }
+            } else {
+                PageBackground(template: template, logicalWidth: size.width)
+            }
+            Canvas { context, drawn in
+                let scale = drawn.width / size.width
                 for stroke in strokes where stroke.points.count > 1 {
                     var path = Path()
                     for (index, point) in stroke.points.enumerated() {
@@ -86,9 +94,23 @@ struct PageThumbnail: View {
             }
             .allowsHitTesting(false)
         }
-        .aspectRatio(PageGeometry.width / PageGeometry.height, contentMode: .fit)
+        .aspectRatio(size.width / size.height, contentMode: .fit)
         .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
         .shadow(color: .black.opacity(0.14), radius: 2, y: 1)
         .task(id: page.id) { strokes = (try? await model.store.strokes(pageID: page.id)) ?? [] }
+        .task(id: ThumbnailPaperKey(paper: page.customPaper, assetRevision: model.assetRevision)) {
+            guard let paper = page.customPaper else { paperImage = nil; return }
+            if paper.isPDF {
+                paperImage = PDFPages.shared.image(assetID: paper.assetID, pageIndex: paper.pageIndex, width: 240)
+            } else {
+                let id = paper.assetID
+                paperImage = await Task.detached { AssetFiles.image(for: id) }.value
+            }
+        }
     }
+}
+
+private struct ThumbnailPaperKey: Equatable {
+    let paper: CustomPaper?
+    let assetRevision: Int
 }

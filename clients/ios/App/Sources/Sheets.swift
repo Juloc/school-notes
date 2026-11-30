@@ -7,6 +7,8 @@ struct NewNotebookSheet: View {
     @State private var title = ""
     @State private var type = NotebookKind.pages
     @State private var template = PageTemplate.ruled
+    @State private var pageSize = PageSizeKind.a4
+    @State private var landscape = false
 
     var body: some View {
         NavigationStack {
@@ -20,6 +22,19 @@ struct NewNotebookSheet: View {
                     .pickerStyle(.segmented)
                 } footer: {
                     Text(type == .pages ? "Die Seiten laufen untereinander. Schreibst du unten weiter, kommt von selbst eine neue." : "Eine große Fläche ohne Seitenränder, zum Beispiel für Mindmaps.")
+                }
+                if type == .pages {
+                    Section("Seitengröße") {
+                        Picker("Größe", selection: $pageSize) {
+                            ForEach(PageSizeKind.allCases) { Text($0.title).tag($0) }
+                        }
+                        .pickerStyle(.segmented)
+                        Picker("Ausrichtung", selection: $landscape) {
+                            Text("Hochformat").tag(false)
+                            Text("Querformat").tag(true)
+                        }
+                        .pickerStyle(.segmented)
+                    }
                 }
                 Section("Papier") {
                     Picker("Papier", selection: $template) {
@@ -35,7 +50,7 @@ struct NewNotebookSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Anlegen") {
-                        Task { await model.addNotebook(title: title.trimmingCharacters(in: .whitespaces), type: type, template: template); dismiss() }
+                        Task { await model.addNotebook(title: title.trimmingCharacters(in: .whitespaces), type: type, template: template, pageSize: pageSize == .a4 ? nil : pageSize, landscape: landscape); dismiss() }
                     }
                     .disabled(title.trimmingCharacters(in: .whitespaces).isEmpty)
                 }

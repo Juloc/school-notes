@@ -6,10 +6,13 @@ import UIKit
 /// A notebook as a PDF: every page with its printed lines, scans, her writing and the text the app printed. Where she can open it in any other app.
 enum NotebookExporter {
     @MainActor
-    static func pdf(for notebook: Notebook, store: SQLiteStore) async throws -> Data {
-        let pages = try await store.pages(notebookID: notebook.id)
-        let logical = PageGeometry.size(for: notebook.type)
-        let bounds = CGRect(x: 0, y: 0, width: logical.width, height: logical.height)
+    static func pdf(for notebook: Notebook, store: SQLiteStore, only pageIDs: Set<UUID>? = nil) async throws -> Data {
+        // all pages, or only the ones chosen (PLAN-1.0 C5), in the order of the notebook
+        let pages = try await store.pages(notebookID: notebook.id).filter { pageIDs?.contains($0.id) ?? true }
+        func bounds(of page: Page?) -> CGRect {
+            let size = PageGeometry.size(for: notebook, page: page)
+            return CGRect(x: 0, y: 0, width: size.width, height: size.height)
+        }
 
         var rendered: [(Page, [Stroke])] = []
         for page in pages { rendered.append((page, try await store.strokes(pageID: page.id))) }
@@ -17,10 +20,12 @@ enum NotebookExporter {
         let info: [String: Any] = [kCGPDFContextTitle as String: notebook.title, kCGPDFContextCreator as String: "School Notes"]
         let format = UIGraphicsPDFRendererFormat()
         format.documentInfo = info
-        return UIGraphicsPDFRenderer(bounds: bounds, format: format).pdfData { context in
+        return UIGraphicsPDFRenderer(bounds: bounds(of: pages.first), format: format).pdfData { context in
             for (page, strokes) in rendered {
-                context.beginPage()
-                draw(page, strokes: strokes, notebook: notebook, in: bounds, context: context.cgContext)
+                // every page in its own size (A5, Letter, landscape ...)
+                let pageBounds = bounds(of: page)
+                context.beginPage(withBounds: pageBounds, pageInfo: [:])
+                draw(page, strokes: strokes, notebook: notebook, in: pageBounds, context: context.cgContext)
             }
             if rendered.isEmpty { context.beginPage() }
         }
@@ -32,7 +37,13 @@ enum NotebookExporter {
         context.fill(bounds)
 
         switch page.content {
-        case .drawing: drawPaper(page.template ?? notebook.template, in: bounds, context: context)
+        case .drawing:
+            if let paper = page.customPaper {
+                let image = paper.isPDF ? PDFPages.shared.image(assetID: paper.assetID, pageIndex: paper.pageIndex, width: bounds.width * 2) : AssetFiles.image(for: paper.assetID)
+                UIImage.fitting(image, in: bounds)
+            } else {
+                drawPaper(page.template ?? notebook.template, in: bounds, context: context)
+            }
         case .scan(let id): UIImage.fitting(AssetFiles.image(for: id), in: bounds)
         case .pdf(let id, let index): UIImage.fitting(PDFPages.shared.image(assetID: id, pageIndex: index, width: bounds.width), in: bounds)
         }

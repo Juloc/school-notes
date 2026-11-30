@@ -13,11 +13,29 @@ namespace JuNotes.Backend.Library
         public const double BoardWidth = 3000;
         public const double BoardHeight = 2000;
 
-        public static (double Width, double Height) SizeOf(string notebookType) => notebookType == "whiteboard" ? (BoardWidth, BoardHeight) : (PageWidth, PageHeight);
-
-        public static string Svg(string notebookType, string template, IReadOnlyList<StrokeInfo> strokes, IReadOnlyList<ObjectInfo>? objects = null, string assetPath = "/Notes/Asset/")
+        // The sheets of paper, upright, in the same units as on the iPad (JuNotesCore PageSizeKind): an unknown name is an A4 sheet.
+        public static (double Width, double Height) PaperSize(string? pageSize) => pageSize switch
         {
-            var (width, height) = SizeOf(notebookType);
+            "a5" => (420, 595),
+            "letter" => (612, 792),
+            "screen" => (600, 800),
+            _ => (PageWidth, PageHeight),
+        };
+
+        public static (double Width, double Height) SizeOf(string notebookType, string? pageSize = null, bool landscape = false)
+        {
+            if (notebookType == "whiteboard")
+            {
+                return (BoardWidth, BoardHeight);
+            }
+
+            var (width, height) = PaperSize(pageSize);
+            return landscape ? (height, width) : (width, height);
+        }
+
+        public static string Svg(string notebookType, string template, IReadOnlyList<StrokeInfo> strokes, IReadOnlyList<ObjectInfo>? objects = null, string assetPath = "/Notes/Asset/", string? pageSize = null, bool landscape = false)
+        {
+            var (width, height) = SizeOf(notebookType, pageSize, landscape);
             var svg = new StringBuilder();
             svg.Append(CultureInfo.InvariantCulture, $"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {Num(width)} {Num(height)}\" preserveAspectRatio=\"xMidYMid meet\">");
             svg.Append("<g class=\"paper\" stroke-width=\"0.6\">");
@@ -82,6 +100,10 @@ namespace JuNotes.Backend.Library
                     break;
                 case "tape":
                     svg.Append(CultureInfo.InvariantCulture, $"<rect x=\"{Num(x)}\" y=\"{Num(y)}\" width=\"{Num(width)}\" height=\"{Num(height)}\" fill=\"{SafeColor(item.Color, "#ffd15c")}\" fill-opacity=\"0.62\" stroke=\"none\"/>");
+                    break;
+                case "link":
+                    // a reference to another page (C4): drawn as a chip with its words; following it is for the iPad
+                    svg.Append(CultureInfo.InvariantCulture, $"<rect x=\"{Num(x)}\" y=\"{Num(y)}\" width=\"{Num(width)}\" height=\"{Num(height)}\" rx=\"{Num(height / 2)}\" fill=\"#ece9fd\" stroke=\"#6c5ce7\" stroke-width=\"1\"/><text x=\"{Num(x + (width / 2))}\" y=\"{Num(y + (height / 2))}\" font-size=\"{Num(Math.Min(14, height * 0.45))}\" text-anchor=\"middle\" dominant-baseline=\"central\" fill=\"#3d2fb5\" stroke=\"none\">↪ {WebUtility.HtmlEncode(item.Text ?? string.Empty)}</text>");
                     break;
                 case "audio":
                     svg.Append(CultureInfo.InvariantCulture, $"<rect x=\"{Num(x)}\" y=\"{Num(y)}\" width=\"{Num(width)}\" height=\"{Num(height)}\" rx=\"{Num(height / 2)}\" fill=\"#6c5ce7\" stroke=\"none\"/><text x=\"{Num(x + (width / 2))}\" y=\"{Num(y + (height / 2))}\" font-size=\"{Num(Math.Min(14, height * 0.45))}\" text-anchor=\"middle\" dominant-baseline=\"central\" fill=\"#ffffff\" stroke=\"none\">▶ Aufnahme</text>");

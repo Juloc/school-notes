@@ -10,6 +10,8 @@ enum SidebarItem: Hashable {
     case trash
     /// The top level of the library: the folders and the notebooks that lie in no folder.
     case root
+    /// A notebook in the tree of the sidebar: choosing it opens the notebook (PLAN-1.0 C6).
+    case notebook(UUID)
 }
 
 /// What the whole app shares: the local database, the library the sidebar and lists show, and the sync with the server.
@@ -22,6 +24,8 @@ final class AppModel {
     var folders: [Subject] = []
     /// How many notebooks lie directly in each folder, for the subtitle of its card.
     var notebookCounts: [UUID: Int] = [:]
+    /// The notebooks in each folder, for the tree of the sidebar.
+    var sidebarNotebooks: [UUID: [Notebook]] = [:]
     var notebooks: [Notebook] = []
     var trashed: [Notebook] = []
     /// Pages in the trash, by notebook (PLAN-1.0 A2).
@@ -59,6 +63,8 @@ final class AppModel {
     var lassoActive = false
     /// The notebooks open as tabs (PLAN-1.0 B6), their titles, and a counter that asks the library to close the notebook that is open.
     var tabs = AppModel.loadTabs()
+    /// A tap on a link asks the open notebook to go to a page (PLAN-1.0 C4).
+    var linkRequest: LinkRequest?
     var tabTitles: [UUID: String] = [:]
     var leaveRevision = 0
     /// The zoom window at the foot of the notebook is open (PLAN-1.0 B5), for which page, and which part of it the frame shows.
@@ -73,6 +79,8 @@ final class AppModel {
     var settings: ServerSettings
     /// The pens in the bar under the title of a notebook (PLAN-1.0 B1).
     var favoritePens = AppModel.loadPens()
+    /// The templates of her own, a PDF or a picture as paper (PLAN-1.0 C3).
+    var paperTemplates = AppModel.loadTemplates()
 
     private let schoolCache: URL
     let plans: StudyPlanBook
@@ -127,7 +135,6 @@ final class AppModel {
         cards = (try? await store.cards()) ?? []
         let everyNotebook = (try? await store.allNotebooks()) ?? []
         SpotlightIndex.update(tree: tree, notebooks: everyNotebook)
-        notebookCounts = Dictionary(grouping: everyNotebook.compactMap(\.subjectID), by: { $0 }).mapValues(\.count)
         await reloadNotebooks()
         trashed = ((try? await store.trashedNotebooks()) ?? []).sorted { ($0.trashedAt ?? .distantPast) > ($1.trashedAt ?? .distantPast) }
         await reloadTrashedPages()
@@ -145,16 +152,26 @@ final class AppModel {
     }
 
     func reloadNotebooks() async {
+        let everyNotebook = ((try? await store.allNotebooks()) ?? []).sorted { $0.createdAt < $1.createdAt }
+        // the counts and the notebooks of the tree in the sidebar follow every change of a notebook, not only a full reload (review C8)
+        notebookCounts = Dictionary(grouping: everyNotebook.compactMap(\.subjectID), by: { $0 }).mapValues(\.count)
+        var inFolders: [UUID: [Notebook]] = [:]
+        for notebook in everyNotebook { if let folder = notebook.subjectID { inFolders[folder, default: []].append(notebook) } }
+        sidebarNotebooks = inFolders.mapValues { $0.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending } }
         if let id = selectedFolder?.id {
             notebooks = (try? await store.notebooks(subjectID: id)) ?? []
         } else {
             // The top level also shows notebooks whose folder is gone, so none is ever lost from view.
-            let everyNotebook = ((try? await store.allNotebooks()) ?? []).sorted { $0.createdAt < $1.createdAt }
             notebooks = everyNotebook.filter { notebook in notebook.subjectID.map { tree.folder($0) == nil } ?? true }
         }
     }
 
     func select(_ item: SidebarItem?) async {
+        // a notebook in the tree opens at once, and the sidebar then shows the folder it lies in
+        if case .notebook(let id) = item {
+            await open(notebookID: id, pageID: nil)
+            return
+        }
         sidebar = item
         await reloadNotebooks()
     }
@@ -224,8 +241,8 @@ final class AppModel {
     }
 
     @discardableResult
-    func addNotebook(title: String, type: NotebookKind, template: PageTemplate, cover: Cover? = nil) async -> Notebook {
-        let notebook = Notebook(subjectID: selectedFolder?.id, title: title, type: type, template: template, cover: cover)
+    func addNotebook(title: String, type: NotebookKind, template: PageTemplate, cover: Cover? = nil, pageSize: PageSizeKind? = nil, landscape: Bool = false) async -> Notebook {
+        let notebook = Notebook(subjectID: selectedFolder?.id, title: title, type: type, template: template, cover: cover, pageSize: pageSize, landscape: landscape)
         await write { try await self.store.put(notebook) }
         await reloadNotebooks()
         return notebook
@@ -355,7 +372,9 @@ final class AppModel {
 
         let pages = (try? await store.pages(notebookID: notebook.id)) ?? []
         let heading = PageHeading.make(date: now, subject: subject.name)
-        let page = Page(notebookID: notebook.id, sort: PageOrder.key(after: pages.last?.sort, before: nil), heading: heading)
+        var draft = Page.following(pages.last, in: notebook.id, sort: PageOrder.key(after: pages.last?.sort, before: nil), autoCreated: false)
+        draft.heading = heading
+        let page = draft
         await write { try await self.store.put(page) }
 
         sidebar = .folder(subject.id)
