@@ -347,5 +347,6 @@ export default {
   'write.tools': 'Tools for writing',
   'write.canvas': 'Writing surface',
   'write.failed': 'Saving did not work.',
+  'write.unsaved': 'Not everything was saved.',
   'err.write.invalid': 'What you wrote could not be saved.',
 };
