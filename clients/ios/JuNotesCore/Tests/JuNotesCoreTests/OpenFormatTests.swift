@@ -30,7 +30,7 @@ struct OpenFormatTests {
         let stroke = Stroke(tool: .marker, color: "#ffcc00", width: 14, points: [StrokePoint(x: 10, y: 20), StrokePoint(x: 30, y: 40)])
         let photo = PageObject(pageID: first.id, type: .image, x: 10, y: 10, width: 50, height: 50, assetID: file)
         let hostile = PageObject(pageID: first.id, type: .text, x: 0, y: 0, text: "<script>x()</script> & \"q\"", color: "#12345\"/><script>")
-        let files = OpenFormat.files(notebook: book, folder: ["Mathe"], pages: [ExportPage(page: first, strokes: [stroke], objects: [photo, hostile]), ExportPage(page: second, strokes: [], objects: [])], fileNames: [file: "abc.jpg"])
+        let files = try OpenFormat.files(notebook: book, folder: ["Mathe"], pages: [ExportPage(page: first, strokes: [stroke], objects: [photo, hostile]), ExportPage(page: second, strokes: [], objects: [])], fileNames: [file: "abc.jpg"])
 
         let byPath = Dictionary(uniqueKeysWithValues: files.map { ($0.path, $0.data) })
         #expect(Set(byPath.keys) == ["notebook.json", "pages/0001.svg", "pages/0002.svg"])
@@ -51,9 +51,43 @@ struct OpenFormatTests {
 
     @Test func theManifestNamesTheNotebooks() throws {
         let id = UUID()
-        let file = OpenFormat.manifest(notebooks: [(id: id, title: "Mathe", path: "notebooks/mathe-1234abcd")], now: created)
+        let file = try OpenFormat.manifest(notebooks: [(id: id, title: "Mathe", path: "notebooks/mathe-1234abcd")], now: created)
         let json = try #require(JSONSerialization.jsonObject(with: file.data) as? [String: Any])
         #expect(json["version"] as? Int == 1)
         #expect((json["notebooks"] as? [[String: Any]])?.first?["path"] as? String == "notebooks/mathe-1234abcd")
+    }
+
+    @Test func filesAreNamedLikeTheWebExportAndTheCoverIsInTheJson() throws {
+        let asset = UUID(uuidString: "6A000000-0000-0000-0000-0000000000F1")!
+        #expect(OpenFormat.fileName(for: asset, data: Data([0xFF, 0xD8, 0xFF, 0xE0])) == "6a0000000000000000000000000000f1.jpg")
+        let book = Notebook(title: "Mathe", createdAt: created, cover: Cover(style: .image, colorA: "#112233", colorB: "#445566", assetID: asset, emoji: "📐"))
+        let page = Page(notebookID: book.id, sort: "a", content: .scan(assetID: asset))
+        let files = try OpenFormat.files(notebook: book, folder: [], pages: [ExportPage(page: page, strokes: [], objects: [])], fileNames: [asset: "6a0000000000000000000000000000f1.jpg"])
+        let notebookFile = try #require(files.first { $0.path == "notebook.json" })
+        let json = try #require(JSONSerialization.jsonObject(with: notebookFile.data) as? [String: Any])
+        let cover = try #require(json["cover"] as? [String: Any])
+        #expect(cover["style"] as? String == "image" && cover["emoji"] as? String == "📐")
+        #expect(cover["file"] as? String == "files/6a0000000000000000000000000000f1.jpg")
+        // a scan lies under the strokes
+        let pageFile = try #require(files.first { $0.path == "pages/0001.svg" })
+        let svg = String(decoding: pageFile.data, as: UTF8.self)
+        #expect(svg.contains("<image href=\"../files/6a0000000000000000000000000000f1.jpg\" x=\"0\" y=\"0\""))
+    }
+
+    @Test func hugeAndBrokenValuesDoNotTrapAndControlCharactersAreDropped() throws {
+        let book = Notebook(title: "x", createdAt: created)
+        let page = Page(notebookID: book.id, sort: "a")
+        let wild = PageObject(pageID: page.id, type: .text, x: 1e300, y: -.infinity, width: .nan, height: 1e30, rotation: 1e300, text: "a\u{0}b\u{8}c\u{1F}d\ne\tf")
+        let stroke = Stroke(tool: .pen, color: "#000000", width: .nan, points: [StrokePoint(x: 1e300, y: -1e300)])
+        let svg = OpenFormat.svg(size: (595, 842), template: .blank, strokes: [stroke], objects: [wild], fileNames: [:])
+        #expect(!svg.unicodeScalars.contains { $0.value < 0x20 && $0 != "\n" && $0 != "\t" })
+        #expect(svg.contains(">abcd<") && svg.contains(">e\tf<"))
+        #expect(svg.contains("x=\"5000\""))
+        #expect(OpenFormat.num(1e300) == "1000000000000" && OpenFormat.num(.nan) == "0")
+    }
+
+    @Test func aValueThatCannotBeWrittenAsJsonFailsTheExport() {
+        #expect(throws: OpenFormat.Failure.self) { _ = try OpenFormat.json(["bad": Double.nan]) }
+        #expect((try? OpenFormat.json(["good": 1.5])) != nil)
     }
 }

@@ -8,41 +8,80 @@ import UIKit
 /// an invisible text layer from the recognition of her handwriting so the file can be searched, and the outline of the notebook (named bookmarks, chapters of imported PDFs)
 /// as the bookmarks of the PDF. All in one file, whole or a few pages; where she can open it in any other app.
 enum NotebookExporter {
-    @MainActor
-    static func pdf(for notebook: Notebook, store: SQLiteStore, only pageIDs: Set<UUID>? = nil) async throws -> Data {
-        // all pages, or only the ones chosen (PLAN-1.0 C5), in the order of the notebook
-        let pages = try await store.pages(notebookID: notebook.id).filter { pageIDs?.contains($0.id) ?? true }
+    /// What one page needs to be drawn; plain values, so it can go to a task off the main actor.
+    private struct PageData: Sendable {
+        var page: Page
+        var strokes: [Stroke]
+        var objects: [PageObject]
+        var text: String
+    }
+
+    /// Writes the notebook as a PDF file at `url` (the share sheet takes it from there). The reading from the store and all the drawing run off the main actor (a notebook of
+    /// hundreds of pages must not freeze the screen); `progress` says where it is and may be called from any thread. The PDF goes straight into a file, and the bookmarks are
+    /// set in a second file that then replaces the first, so the PDF is never held in memory twice.
+    static func pdf(for notebook: Notebook, store: SQLiteStore, only pageIDs: Set<UUID>? = nil, to url: URL, progress: @escaping @Sendable (String) -> Void = { _ in }) async throws {
+        try await Task.detached(priority: .userInitiated) {
+            // all pages, or only the ones chosen (PLAN-1.0 C5), in the order of the notebook
+            let pages = try await store.pages(notebookID: notebook.id).filter { pageIDs?.contains($0.id) ?? true }
+            var data: [PageData] = []
+            for (index, page) in pages.enumerated() {
+                progress("PDF wird vorbereitet: Seite \(index + 1) von \(pages.count)")
+                data.append(PageData(page: page, strokes: try await store.strokes(pageID: page.id), objects: try await store.objects(pageID: page.id), text: (try await store.indexedText(pageID: page.id)) ?? ""))
+            }
+            try render(notebook: notebook, pages: data, to: url, progress: progress)
+        }.value
+    }
+
+    /// The drawing itself: synchronous, and not bound to the main actor. PDF files are opened here by this task alone (never the shared ones of the screen), one document each.
+    private static func render(notebook: Notebook, pages data: [PageData], to url: URL, progress: @Sendable (String) -> Void) throws {
         func bounds(of page: Page?) -> CGRect {
             let size = PageGeometry.size(for: notebook, page: page)
             return CGRect(x: 0, y: 0, width: size.width, height: size.height)
         }
 
-        var rendered: [(Page, [Stroke], String)] = []
-        for page in pages { rendered.append((page, try await store.strokes(pageID: page.id), (try await store.indexedText(pageID: page.id)) ?? "")) }
-
-        let info: [String: Any] = [kCGPDFContextTitle as String: notebook.title, kCGPDFContextCreator as String: "School Notes"]
+        let reader = PDFReader()
         let format = UIGraphicsPDFRendererFormat()
-        format.documentInfo = info
-        let data = UIGraphicsPDFRenderer(bounds: bounds(of: pages.first), format: format).pdfData { context in
-            for (page, strokes, text) in rendered {
+        format.documentInfo = [kCGPDFContextTitle as String: notebook.title, kCGPDFContextCreator as String: "School Notes"]
+        let renderer = UIGraphicsPDFRenderer(bounds: bounds(of: data.first?.page), format: format)
+        try renderer.writePDF(to: url) { context in
+            for (index, entry) in data.enumerated() {
+                progress("PDF wird gezeichnet: Seite \(index + 1) von \(data.count)")
                 // every page in its own size (A5, Letter, landscape ...)
-                let pageBounds = bounds(of: page)
+                let pageBounds = bounds(of: entry.page)
                 context.beginPage(withBounds: pageBounds, pageInfo: [:])
-                draw(page, strokes: strokes, notebook: notebook, in: pageBounds, context: context.cgContext)
-                drawInvisibleText(text, in: pageBounds, context: context.cgContext)
+                draw(entry.page, strokes: entry.strokes, objects: entry.objects, notebook: notebook, in: pageBounds, context: context.cgContext, reader: reader)
+                drawInvisibleText(entry.text, in: pageBounds, context: context.cgContext)
             }
-            if rendered.isEmpty { context.beginPage() }
+            if data.isEmpty { context.beginPage() }
         }
         var outlines: [UUID: [PDFOutlineItem]] = [:]
-        for page in pages {
-            if case .pdf(let asset, _) = page.content, outlines[asset] == nil { outlines[asset] = PDFPages.shared.outline(asset) }
+        for entry in data {
+            if case .pdf(let asset, _) = entry.page.content, outlines[asset] == nil { outlines[asset] = reader.outline(asset) }
         }
-        return addBookmarks(NotebookOutline.entries(pages: pages, pdfOutlines: outlines), to: data)
+        progress("PDF wird fertig gemacht")
+        addBookmarks(NotebookOutline.entries(pages: data.map(\.page), pdfOutlines: outlines), to: url)
     }
 
-    /// The outline of the notebook as the bookmarks of the PDF, nested by level.
-    private static func addBookmarks(_ entries: [OutlineEntry], to data: Data) -> Data {
-        guard !entries.isEmpty, let document = PDFDocument(data: data) else { return data }
+    /// Opens the PDF files of imported notebooks for one export (a task of its own, not the shared pages of the screen) and draws their pages as images.
+    private final class PDFReader {
+        private var documents: [UUID: PDFDocument] = [:]
+
+        func document(_ id: UUID) -> PDFDocument? {
+            if let known = documents[id] { return known }
+            guard AssetFiles.exists(id), let document = PDFDocument(url: AssetFiles.url(for: id)) else { return nil }
+            documents[id] = document
+            return document
+        }
+
+        func image(_ id: UUID, pageIndex: Int, width: CGFloat) -> UIImage? { document(id).flatMap { PDFPages.image(in: $0, pageIndex: pageIndex, width: width) } }
+
+        func outline(_ id: UUID) -> [PDFOutlineItem] { document(id).map { PDFPages.outline(of: $0) } ?? [] }
+    }
+
+    /// The outline of the notebook as the bookmarks of the PDF, nested by level. They are set by PDFKit in a second file that replaces the first; if that does not work the PDF
+    /// stays as it is, without bookmarks, and is still a good PDF.
+    private static func addBookmarks(_ entries: [OutlineEntry], to url: URL) {
+        guard !entries.isEmpty, let document = PDFDocument(url: url) else { return }
         let root = PDFOutline()
         var parents: [PDFOutline] = [root]
         for entry in entries {
@@ -56,7 +95,10 @@ enum NotebookExporter {
             parents = Array(parents.prefix(level + 1)) + [item]
         }
         document.outlineRoot = root
-        return document.dataRepresentation() ?? data
+        let second = url.deletingLastPathComponent().appendingPathComponent("bookmarks-\(UUID().uuidString).pdf")
+        defer { try? FileManager.default.removeItem(at: second) }
+        guard document.write(to: second) else { return }
+        _ = try? FileManager.default.replaceItemAt(url, withItemAt: second)
     }
 
     /// The text the recognition read from her handwriting, laid on the page where nobody sees it, so a search in any PDF viewer finds the page.
@@ -78,21 +120,20 @@ enum NotebookExporter {
         context.restoreGState()
     }
 
-    @MainActor
-    private static func draw(_ page: Page, strokes: [Stroke], notebook: Notebook, in bounds: CGRect, context: CGContext) {
+    private static func draw(_ page: Page, strokes: [Stroke], objects: [PageObject], notebook: Notebook, in bounds: CGRect, context: CGContext, reader: PDFReader) {
         UIColor.white.setFill()
         context.fill(bounds)
 
         switch page.content {
         case .drawing:
             if let paper = page.customPaper {
-                let image = paper.isPDF ? PDFPages.shared.image(assetID: paper.assetID, pageIndex: paper.pageIndex, width: bounds.width * 2) : AssetFiles.image(for: paper.assetID)
+                let image = paper.isPDF ? reader.image(paper.assetID, pageIndex: paper.pageIndex, width: bounds.width * 2) : AssetFiles.image(for: paper.assetID)
                 UIImage.fitting(image, in: bounds)
             } else {
                 drawPaper(page.template ?? notebook.template, in: bounds, context: context)
             }
         case .scan(let id): UIImage.fitting(AssetFiles.image(for: id), in: bounds)
-        case .pdf(let id, let index): UIImage.fitting(PDFPages.shared.image(assetID: id, pageIndex: index, width: bounds.width), in: bounds)
+        case .pdf(let id, let index): UIImage.fitting(reader.image(id, pageIndex: index, width: bounds.width), in: bounds)
         }
 
         let margin = bounds.width * 0.12
@@ -103,7 +144,11 @@ enum NotebookExporter {
             (printed as NSString).draw(in: CGRect(x: margin, y: bounds.width * 0.08, width: bounds.width - margin - bounds.width * 0.06, height: bounds.height * 0.5), withAttributes: [.font: UIFont.systemFont(ofSize: 12), .foregroundColor: UIColor.black])
         }
 
+        // as on the page (PageView): photos, text boxes, stickers and tape lie under her handwriting; links, strips and recordings lie on top of it
+        let order = objects.sorted { $0.z < $1.z }
+        for object in order where !onTop(object) { drawObject(object, context: context) }
         drawStrokes(strokes, context: context)
+        for object in order where onTop(object) { drawObject(object, context: context) }
 
         if !page.additions.isEmpty {
             let text = "Ergänzungen\n" + page.additions.joined(separator: "\n")
@@ -112,6 +157,82 @@ enum NotebookExporter {
             UIBezierPath(roundedRect: box, cornerRadius: 6).fill()
             (text as NSString).draw(in: box.insetBy(dx: 8, dy: 6), withAttributes: [.font: UIFont.systemFont(ofSize: 10), .foregroundColor: UIColor.black])
         }
+    }
+
+    private static func onTop(_ object: PageObject) -> Bool { object.type == .audio || object.type == .link || object.type == .cover }
+
+    /// One object of the page, with the same bounds as the server's picture of it (nothing from the data is trusted to be finite or small). A strip that hides an answer on the
+    /// screen is only an outline here, so the PDF hides nothing; a recording is a mark with its place, since a PDF cannot play it.
+    private static func drawObject(_ object: PageObject, context: CGContext) {
+        func clamp(_ value: Double, _ low: Double, _ high: Double) -> CGFloat { CGFloat(value.isFinite ? min(high, max(low, value)) : low) }
+        let x = clamp(object.x, -5000, 5000), y = clamp(object.y, -5000, 5000), width = clamp(object.width, 1, 5000), height = clamp(object.height, 1, 5000)
+        let rect = CGRect(x: x, y: y, width: width, height: height)
+        let accent = UIColor(red: 0.424, green: 0.361, blue: 0.906, alpha: 1)
+        context.saveGState()
+        context.translateBy(x: rect.midX, y: rect.midY)
+        context.rotate(by: clamp(object.rotation, -3600, 3600) * .pi / 180)
+        context.translateBy(x: -rect.midX, y: -rect.midY)
+        func color(_ fallback: String) -> UIColor { StrokeConversion.color(hex: object.color ?? fallback) }
+        func centered(_ text: String, size: CGFloat, color: UIColor) {
+            let attributes: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: size), .foregroundColor: color]
+            let measured = (text as NSString).size(withAttributes: attributes)
+            (text as NSString).draw(at: CGPoint(x: rect.midX - measured.width / 2, y: rect.midY - measured.height / 2), withAttributes: attributes)
+        }
+        switch object.type {
+        case .text:
+            context.saveGState()
+            context.clip(to: rect)
+            (printable(object.text) as NSString).draw(in: rect, withAttributes: [.font: UIFont.systemFont(ofSize: clamp(object.fontSize, 6, 200)), .foregroundColor: color("#1d1d1f")])
+            context.restoreGState()
+        case .image:
+            if let id = object.assetID, let image = AssetFiles.image(for: id), image.size.width > 0, image.size.height > 0 {
+                // filled and cut to the box, as on the screen
+                let scale = max(rect.width / image.size.width, rect.height / image.size.height)
+                let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
+                context.saveGState()
+                context.clip(to: rect)
+                image.draw(in: CGRect(x: rect.midX - size.width / 2, y: rect.midY - size.height / 2, width: size.width, height: size.height))
+                context.restoreGState()
+            } else {
+                UIColor(white: 0.93, alpha: 1).setFill()
+                context.fill(rect)
+            }
+        case .sticker:
+            let tint = color("#ff9f0a")
+            if let name = object.text, let symbol = UIImage(systemName: name)?.withTintColor(tint, renderingMode: .alwaysOriginal) {
+                UIImage.fitting(symbol, in: rect)
+            } else {
+                centered(printable(object.text).isEmpty ? "⭐️" : printable(object.text), size: min(rect.width, rect.height) * 0.8, color: .black)
+            }
+        case .tape:
+            color("#ffd15c").withAlphaComponent(0.62).setFill()
+            context.fill(rect)
+        case .cover:
+            // only the outline: the strip must not hide the answer in a file she hands on
+            context.setStrokeColor(color("#6c5ce7").withAlphaComponent(0.5).cgColor)
+            context.setLineWidth(1.5)
+            context.setLineDash(phase: 0, lengths: [6, 4])
+            context.addPath(UIBezierPath(roundedRect: rect, cornerRadius: 5).cgPath)
+            context.strokePath()
+        case .link:
+            let chip = UIBezierPath(roundedRect: rect, cornerRadius: rect.height / 2)
+            accent.withAlphaComponent(0.14).setFill()
+            chip.fill()
+            accent.setStroke()
+            chip.lineWidth = 1
+            chip.stroke()
+            centered("↪ " + printable(object.text), size: min(14, rect.height * 0.45), color: accent)
+        case .audio:
+            accent.setFill()
+            UIBezierPath(roundedRect: rect, cornerRadius: rect.height / 2).fill()
+            centered("▶ Aufnahme", size: min(14, rect.height * 0.45), color: .white)
+        }
+        context.restoreGState()
+    }
+
+    /// Text from the data without control characters (newline and tab stay).
+    private static func printable(_ text: String?) -> String {
+        String(String.UnicodeScalarView((text ?? "").unicodeScalars.filter { $0.value >= 0x20 || $0 == "\n" || $0 == "\t" }))
     }
 
     /// Her strokes as paths of the PDF, so they stay sharp however far the page is enlarged. A marker is see-through (it lies over the writing like the highlighter does);

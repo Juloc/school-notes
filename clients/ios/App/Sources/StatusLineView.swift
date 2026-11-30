@@ -15,6 +15,9 @@ struct StatusLineView: View {
                 segment(text.saved(line.saved), level: line.savedLevel)
                 segment(text.sync(line.sync), level: line.syncLevel)
                 segment(text.backup(line.backup), level: line.backupLevel)
+                if let progress = model.exportProgress {
+                    HStack(spacing: 6) { ProgressView().controlSize(.small); Text(progress) }.lineLimit(1)
+                }
                 Spacer(minLength: 0)
             }
             .font(.footnote)
