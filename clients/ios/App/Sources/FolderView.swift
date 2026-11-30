@@ -241,7 +241,19 @@ struct FolderView: View {
     }
 
     @ViewBuilder private func notebookCard(_ notebook: Notebook) -> some View {
+        // A notebook somebody shared with her says from whom, and whether she may only read it (PLAN-1.0 H1).
         let cover = NotebookCover(notebook: notebook, subject: model.subject(of: notebook))
+            .overlay(alignment: .topLeading) {
+                if let owner = notebook.sharedBy {
+                    Label(notebook.canWrite ? "von \(owner)" : "von \(owner) · nur lesen", systemImage: notebook.canWrite ? "person.2.fill" : "eye.fill")
+                        .font(.caption2.weight(.semibold))
+                        .lineLimit(1)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(.thinMaterial, in: Capsule())
+                        .padding(8)
+                }
+            }
         Group {
             if notebook.locked {
                 // A locked notebook asks for Face ID first.
@@ -253,11 +265,16 @@ struct FolderView: View {
         .buttonStyle(.plain)
         .draggable("n:\(notebook.id.uuidString)")
         .contextMenu {
-                Button(notebook.favorite ? "Kein Favorit mehr" : "Als Favorit", systemImage: notebook.favorite ? "star.slash" : "star") { Task { await model.toggleFavorite(notebook) } }
-                Button("Name und Cover", systemImage: "paintbrush") { editingNotebook = notebook }
-                Button("Verschieben", systemImage: "folder") { moving = MoveItem(subject: .notebook(notebook)) }
-                Button("Früherer Stand", systemImage: "clock.arrow.circlepath") { resetting = notebook }
-                Button("In den Papierkorb", systemImage: "trash", role: .destructive) { Task { await model.moveToTrash(notebook) } }
+                if let owner = notebook.sharedBy {
+                    // The notebook stays its owner's: name, cover, place, earlier states and the trash are hers (PLAN-1.0 H2).
+                    Text(notebook.canWrite ? "Geteilt von \(owner), du kannst mitschreiben" : "Geteilt von \(owner), du kannst es nur lesen")
+                } else {
+                    Button(notebook.favorite ? "Kein Favorit mehr" : "Als Favorit", systemImage: notebook.favorite ? "star.slash" : "star") { Task { await model.toggleFavorite(notebook) } }
+                    Button("Name und Cover", systemImage: "paintbrush") { editingNotebook = notebook }
+                    Button("Verschieben", systemImage: "folder") { moving = MoveItem(subject: .notebook(notebook)) }
+                    Button("Früherer Stand", systemImage: "clock.arrow.circlepath") { resetting = notebook }
+                    Button("In den Papierkorb", systemImage: "trash", role: .destructive) { Task { await model.moveToTrash(notebook) } }
+                }
             }
     }
 }

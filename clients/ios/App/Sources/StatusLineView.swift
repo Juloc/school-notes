@@ -5,8 +5,38 @@ import SwiftUI
 struct StatusLineView: View {
     @Environment(AppModel.self) private var model
     @State private var showSettings = false
+    @State private var confirmReload = false
 
     var body: some View {
+        VStack(spacing: 0) {
+            if model.refusedChanges > 0 { refusedBar }
+            line
+        }
+    }
+
+    /// Changes the server did not take (PLAN-1.0 H1): said plainly, with the way back to the state of the server. Cancel is the default; nothing happens without her yes.
+    private var refusedBar: some View {
+        HStack(spacing: 12) {
+            Label(model.refusedChanges == 1 ? "1 Änderung vom Server nicht angenommen" : "\(model.refusedChanges) Änderungen vom Server nicht angenommen", systemImage: "exclamationmark.triangle.fill")
+                .foregroundStyle(.red)
+                .lineLimit(2)
+            Spacer(minLength: 0)
+            Button("Neu vom Server laden") { confirmReload = true }
+                .buttonStyle(.bordered)
+        }
+        .font(.footnote)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .background(.bar)
+        .confirmationDialog("Neu vom Server laden?", isPresented: $confirmReload, titleVisibility: .visible) {
+            Button("Neu vom Server laden", role: .destructive) { Task { await model.reloadFromServer() } }
+            Button("Abbrechen", role: .cancel) {}
+        } message: {
+            Text("Es gilt dann der Stand des Servers. Auf diesem iPad gehen \(model.refusedChanges) nicht angenommene Änderungen verloren und alles, was noch nicht gesendet ist. Die Hefte werden danach neu geladen.")
+        }
+    }
+
+    private var line: some View {
         // Refreshes every half minute, so "vor 2 Minuten" never goes stale.
         TimelineView(.periodic(from: .now, by: 30)) { context in
             let line = StatusLine(model.snapshot, now: context.date)
