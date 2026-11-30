@@ -8,6 +8,8 @@ export function aiCard() {
   const state = h('div', { class: 'stack s' });
   const card = h('section', { class: 'card stack s' }, h('h2', { class: 'card-title', text: t('ai.title') }), h('p', { class: 'muted', text: t('ai.text') }), state);
 
+  const usage = h('p', { class: 'field-hint' });
+  api('GET', `${API}/me/ai/usage`).then((u) => { usage.textContent = t('ai.usage', { today: u.today, limit: u.limit, month: u.month }); }).catch(() => {});
   api('GET', `${API}/me/ai`).then((me) => {
     const toggle = switchField({
       label: t('ai.switch'),
@@ -26,7 +28,7 @@ export function aiCard() {
         }
       },
     });
-    state.replaceChildren(toggle);
+    state.replaceChildren(toggle, usage);
   }).catch(() => state.replaceChildren());
   return card;
 }

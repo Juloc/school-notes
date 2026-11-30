@@ -73,6 +73,8 @@ builder.Services.AddSingleton<FreshSecondFactor>();
 builder.Services.AddSingleton<ISecurityLog, SecurityLog>();
 builder.Services.AddSingleton<PersonNotes>();
 builder.Services.AddSingleton<AiSwitch>();
+builder.Services.AddSingleton<AiHubSettings>();
+builder.Services.AddSingleton<JuNotes.Backend.Ai.IHubSettings>(provider => provider.GetRequiredService<AiHubSettings>());
 builder.Services.AddSingleton<BackupSettings>();
 builder.Services.AddSingleton<JuNotes.Backend.Backup.IBackupMirrorSource>(provider => provider.GetRequiredService<BackupSettings>());
 builder.Services.AddSingleton<DriveSignIns>();
@@ -131,6 +133,7 @@ app.MapSharesApi();
 app.MapDevicesAdminApi();
 app.MapAdminApi();
 app.MapBackupSettingsApi();
+app.MapAiHubApi();
 app.MapGet("/health/live", () => Results.Ok());
 app.MapGet("/health/ready", async (HealthService health, CancellationToken ct) => await health.IsReadyAsync(ct) ? Results.Ok() : Results.StatusCode(503));
 

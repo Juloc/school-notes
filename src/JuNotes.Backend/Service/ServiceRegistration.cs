@@ -60,7 +60,11 @@ namespace JuNotes.Backend.Service
             configuration.GetSection("Codex").Bind(codex);
             services.AddSingleton(codex);
             services.AddSingleton<CodexAccount>();
-            services.AddSingleton<ICodexRunner, CodexRunner>();
+            services.AddSingleton<CodexRunner>();
+            // The way to the AI: the hub when it is set up and switched on, else the own bridge (PLAN-1.0 E); decided for every call, never a quiet falling back.
+            services.AddSingleton(_ => HubHttp.Create());
+            services.AddSingleton<HubRunner>();
+            services.AddSingleton<ICodexRunner>(provider => new ModeRunner(provider.GetRequiredService<CodexRunner>(), provider.GetRequiredService<HubRunner>(), provider.GetService<IHubSettings>()));
             var paperless = new PaperlessOptions();
             configuration.GetSection("Paperless").Bind(paperless);
             services.AddSingleton(paperless);
