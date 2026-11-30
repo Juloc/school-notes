@@ -4,6 +4,8 @@ using Base.Web;
 using Base.Web.Settings;
 using JuNotes.Backend.Ai;
 
+// STOPGAP (agent rules C-14): the address and key of the hub kept here are this app's own until it syncs to base v0.5.0; then switch to its HubKeyStore (address rule, key
+// storage) and HubAi (the call, with AiCodes for the errors) and remove this class.
 namespace JuNotes.Frontend.Admin
 {
     // What the settings page shows of the AI through the hub; the key itself never leaves the server.
@@ -33,7 +35,9 @@ namespace JuNotes.Frontend.Admin
             return new HubView(url, !string.IsNullOrEmpty(key), on, active ? "hub" : "codex", (await hub.GetAsync(ct)).Url);
         }
 
-        // The address as typed, without a trailing "/api/ai/v1" (the form the hub shows for its AI gateway). An address that is not http or https is no address: null.
+        // The address of the hub, kept as scheme, host and port only (no path, query, fragment or user: the call adds its own path, and nothing else of what was typed may reach the
+        // request), without a trailing "/api/ai/v1". https to any host; plain http only inside the own network (this machine, a private address, a name without a dot), as the rule of
+        // the base's HubKeys.NormalizeInnerUrl. Anything else is no address: null.
         public static string? CleanUrl(string? input)
         {
             var text = (input ?? string.Empty).Trim().TrimEnd('/');
@@ -42,19 +46,62 @@ namespace JuNotes.Frontend.Admin
                 text = text[..^"/api/ai/v1".Length];
             }
 
-            return Uri.TryCreate(text, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https" && string.IsNullOrEmpty(uri.UserInfo) && uri.Host.Length > 0 ? text : null;
+            if (text.Length is 0 or > 200 || !Uri.TryCreate(text, UriKind.Absolute, out var uri) || uri.UserInfo.Length > 0 || uri.Host.Length == 0)
+            {
+                return null;
+            }
+
+            if (uri.Scheme == "https")
+            {
+                return uri.GetLeftPart(UriPartial.Authority);
+            }
+
+            if (uri.Scheme != "http")
+            {
+                return null;
+            }
+
+            var host = uri.Host.Trim('[', ']');
+            var inside = uri.IsLoopback || host.EndsWith(".localhost", StringComparison.OrdinalIgnoreCase) || (System.Net.IPAddress.TryParse(host, out var ip) ? Private(ip) : !host.Contains('.', StringComparison.Ordinal));
+            return inside ? uri.GetLeftPart(UriPartial.Authority) : null;
         }
 
-        // Null: unchanged. An empty key is not saved (clearing the key is its own call). Returns an error code or null.
+        private static bool Private(System.Net.IPAddress ip)
+        {
+            if (ip.IsIPv4MappedToIPv6)
+            {
+                ip = ip.MapToIPv4();
+            }
+
+            if (System.Net.IPAddress.IsLoopback(ip))
+            {
+                return true;
+            }
+
+            var b = ip.GetAddressBytes();
+            return ip.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork
+                ? b[0] == 10 || (b[0] == 172 && b[1] is >= 16 and <= 31) || (b[0] == 192 && b[1] == 168)
+                : (b[0] & 0xfe) == 0xfc;
+        }
+
+        // Null: unchanged; an empty address removes it. An empty key is not saved (clearing the key is its own call). Returns an error code or null.
         public async Task<string?> SaveAsync(string? url, string? key, bool? on, CancellationToken ct)
         {
-            if (url is not null && CleanUrl(url) is not { } clean)
+            // an empty address means "remove it"; anything else must be an address
+            var removeUrl = url is not null && string.IsNullOrWhiteSpace(url);
+            var clean = removeUrl ? null : CleanUrl(url);
+            if (url is not null && !removeUrl && clean is null)
             {
                 return "ai.hub_url";
             }
-            else if (url is not null)
+
+            if (removeUrl)
             {
-                await store.SetInstanceAsync(UrlKey, JsonSerializer.Serialize(CleanUrl(url)), ct);
+                await store.DeleteInstanceAsync(UrlKey, ct);
+            }
+            else if (clean is not null)
+            {
+                await store.SetInstanceAsync(UrlKey, JsonSerializer.Serialize(clean), ct);
             }
 
             if (key is { Length: > 0 })
@@ -78,7 +125,7 @@ namespace JuNotes.Frontend.Admin
             string? text = null;
             if (all.TryGetValue(UrlKey, out var urlJson) && JsonElement.Parse(urlJson) is { ValueKind: JsonValueKind.String } element)
             {
-                text = element.GetString();
+                text = CleanUrl(element.GetString());   // also what an older version stored with a path
             }
 
             string? key = null;
