@@ -316,6 +316,7 @@ export default {
   'adm.hub.key': 'AI key of this app',
   'adm.hub.keyHint': 'The hub issues the key for this app. It is stored encrypted and never shown again.',
   'adm.hub.keySet': 'A key is stored. Leave empty to keep it.',
+  'adm.hub.keyUnreadable': 'A key is stored but cannot be read. Enter it again.',
   'adm.hub.use': 'Use AI through the hub',
   'adm.hub.useHint': 'Off: the own bridge (Codex) answers.',
   'adm.hub.limit': 'Requests per person and day',
