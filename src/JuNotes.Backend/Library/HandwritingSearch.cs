@@ -13,16 +13,32 @@ namespace JuNotes.Backend.Library
         public const int MaxTerm = 100;
         public const int MaxHits = 30;
 
-        private const string Select = """
-            select p.id, p.parent_id, n.payload->>'title', p.payload->>'recognizedText', {SHARED}
-              from entities p
-              join entities n on n.kind = 'notebook' and n.id = p.parent_id and n.owner_id = p.owner_id
-             where p.kind = 'page' and not p.deleted and p.payload->>'trashedAt' is null
-               and not n.deleted and n.payload->>'trashedAt' is null and coalesce(n.payload->>'locked', 'false') <> 'true'
-               and p.payload->>'recognizedText' ilike $2 escape '\'
-               and {WHO}
+        // Both queries start from a small set (her own notebooks, or her live shares) and only then look at the pages under them, so the ILIKE never runs over every page of the database.
+        private const string Own = """
+            select p.id, p.parent_id, n.payload->>'title', p.payload->>'recognizedText', false
+              from entities n
+              join entities p on p.kind = 'page' and p.parent_id = n.id and p.owner_id = n.owner_id
+             where n.kind = 'notebook' and n.owner_id = $1 and {FILTER}
              order by p.seq desc
              limit $3
+            """;
+
+        // Shared: a live share for reading to this person, by an owner who is still active, for a notebook and pages of that owner (SHARE rules as in ShareStore).
+        private const string Shared = """
+            select p.id, p.parent_id, n.payload->>'title', p.payload->>'recognizedText', true
+              from shares s
+              join users u on u.id = s.owner_id and u.state = 'active'
+              join entities n on n.kind = 'notebook' and n.id = s.notebook_id and n.owner_id = s.owner_id
+              join entities p on p.kind = 'page' and p.parent_id = n.id and p.owner_id = s.owner_id
+             where s.recipient_id = $1 and s.revoked_at is null and s.mode = 'read' and s.owner_id <> $1 and {FILTER}
+             order by p.seq desc
+             limit $3
+            """;
+
+        private const string Filter = """
+            not p.deleted and p.payload->>'trashedAt' is null
+               and not n.deleted and n.payload->>'trashedAt' is null and coalesce(n.payload->>'locked', 'false') <> 'true'
+               and p.payload->>'recognizedText' ilike $2 escape '\'
             """;
 
         public async Task<IReadOnlyList<PageHit>> SearchAsync(Guid person, string term, CancellationToken ct)
@@ -35,9 +51,9 @@ namespace JuNotes.Backend.Library
 
             var pattern = "%" + clean.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("%", "\\%", StringComparison.Ordinal).Replace("_", "\\_", StringComparison.Ordinal) + "%";
             var hits = new List<PageHit>();
-            await Collect(Select.Replace("{SHARED}", "false", StringComparison.Ordinal).Replace("{WHO}", "p.owner_id = $1", StringComparison.Ordinal), person, pattern, clean, hits, ct);
+            await Collect(Own.Replace("{FILTER}", Filter, StringComparison.Ordinal), person, pattern, clean, hits, ct);
             // the shared ones: a live share for reading to this person, by the person who owns the pages
-            await Collect(Select.Replace("{SHARED}", "true", StringComparison.Ordinal).Replace("{WHO}", "exists (select 1 from shares s where s.recipient_id = $1 and s.notebook_id = p.parent_id and s.owner_id = p.owner_id and s.revoked_at is null and s.mode = 'read') and p.owner_id <> $1", StringComparison.Ordinal), person, pattern, clean, hits, ct);
+            await Collect(Shared.Replace("{FILTER}", Filter, StringComparison.Ordinal), person, pattern, clean, hits, ct);
             return hits.Take(MaxHits).ToList();
         }
 
