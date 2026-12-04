@@ -21,7 +21,7 @@ namespace JuNotes.Frontend.Api
 
     public sealed record AiSwitchBody(bool? Enabled);
 
-    public sealed record SearchResult(IReadOnlyList<FolderDto> Folders, IReadOnlyList<NotebookDto> Notebooks);
+    public sealed record SearchResult(IReadOnlyList<FolderDto> Folders, IReadOnlyList<NotebookDto> Notebooks, IReadOnlyList<PageHit>? Pages = null);
 
     // The reading side of the web app, for the pages in the toolkit of the base. Every path is behind the session (the guard of the base) and answers only what belongs to the
     // person who asks; somebody else's notebook, page or file is a 404 like one that does not exist. Lists come page by page (LIST-01). The instance token is never read here.
@@ -86,6 +86,7 @@ namespace JuNotes.Frontend.Api
             });
 
             api.MapAiUsageForPerson();
+            api.MapWriteApi();
 
             // The open format (PLAN-1.0 F2): all notebooks of this person, or one, as a ZIP anybody can read; only her own (somebody else's notebook is a 404).
             api.MapGet("/export", async (HttpContext ctx, OpenFormatExport export, TimeProvider time) => await Download(ctx, export, null, OpenFormatExport.FileName(null, time.GetUtcNow())));
@@ -151,20 +152,27 @@ namespace JuNotes.Frontend.Api
                 return Paged((Guid.TryParse(folder, out var id) ? all.Where(card => card.SubjectId == id).ToList() : all), limit, cursor, card => card.Id);
             });
 
-            // Names of folders and notebooks. The text the iPad recognises in handwriting stays there (it is not synced), so the web cannot search inside pages yet.
-            api.MapGet("/search", async (string? q, HttpContext ctx, Libraries libraries) =>
+            // Names of folders and notebooks, and the handwriting the iPad recognised and synced with its pages (PLAN-1.0 G1). A person asks at most 120 times a minute.
+            api.MapGet("/search", async (string? q, HttpContext ctx, Libraries libraries, HandwritingSearch handwriting, RateLimit limit) =>
             {
+                if (!limit.Allow("web-search", ctx.Person().UserId.ToString(), 120, out var wait))
+                {
+                    return Error.TooMany(wait).ToHttp();
+                }
+
                 var term = (q ?? string.Empty).Trim();
                 if (term.Length is 0 or > 100)
                 {
-                    return Results.Ok(new SearchResult([], []));
+                    return Results.Ok(new SearchResult([], [], []));
                 }
 
                 var mine = Mine(ctx, libraries);
                 bool Has(string text) => text.Contains(term, StringComparison.CurrentCultureIgnoreCase);
                 var folders = (await mine.SubjectsAsync(ctx.RequestAborted)).Where(folder => Has(folder.Name)).Take(30).Select(Folder).ToList();
                 var notebooks = (await mine.NotebooksAsync(ctx.RequestAborted)).Where(notebook => Has(notebook.Title)).Take(30).Select(Notebook).ToList();
-                return Results.Ok(new SearchResult(folders, notebooks));
+                // the handwriting the iPad read (PLAN-1.0 G1): her own pages and those of notebooks shared with her
+                var pages = await handwriting.SearchAsync(ctx.Person().UserId, term, ctx.RequestAborted);
+                return Results.Ok(new SearchResult(folders, notebooks, pages));
             });
         }
 

@@ -76,6 +76,8 @@ unsignierte `.ipa`, Docker-Image und `compose.yaml`.
 
 **Phase F des [Plans bis 1.0](PLAN-1.0.md), Export und Tempo (29.11.2026, Branch `build/f-export`):** PDF-Export mit Strichen als Vektor, unsichtbarer Textebene aus der Erkennung und der Gliederung als PDF-Lesezeichen, auch für einzelne Seiten; das offene Format als ZIP (iPad und Web, [OPEN-FORMAT.md](OPEN-FORMAT.md)); Tempo-Grenzen als Tests (laufen auf dem Mac der CI); Prüfliste für deutsche Schrift ([PRUEFLISTE-DEUTSCHE-SCHRIFT.md](PRUEFLISTE-DEUTSCHE-SCHRIFT.md)).
 
+**Phase G des [Plans bis 1.0](PLAN-1.0.md), das Web (29.11.2026, Branch `build/g-web`):** Die erkannte Handschrift geht in den Abgleich, die Web-Suche findet sie (eigene und geteilte Seiten, mit den Worten drumherum); im Browser lässt sich auf einer eigenen Seite schreiben (Maus, Finger, Stift; Farben, Radierer, Rückgängig), der Strich kommt aufs iPad. **G3 (neues Aussehen) wartet auf die Basis 0.4.0 und die Wahl des Eigentümers.** iPad-Teil nur übersetzt und im Kern getestet.
+
 ## Deutsche Schrift
 
 **Offen.** Die Prüfung am iPad hat noch niemand gemacht; die Liste steht in [PRUEFLISTE-DEUTSCHE-SCHRIFT.md](PRUEFLISTE-DEUTSCHE-SCHRIFT.md). Das Ergebnis kommt hierher.

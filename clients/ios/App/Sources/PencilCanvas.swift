@@ -449,6 +449,7 @@ struct PencilCanvas: UIViewRepresentable {
             let notebookID = parent.notebookID
             let store = parent.store
             let size = parent.logicalSize
+            let changed = parent.onChanged
             idleTask = Task { [weak canvas] in
                 try? await Task.sleep(for: .seconds(6))
                 guard !Task.isCancelled, let canvas else { return }
@@ -466,6 +467,8 @@ struct PencilCanvas: UIViewRepresentable {
                     text = await TextRecognition.recognize(flat)
                 }
                 try? await store.index(pageID: pageID, notebookID: notebookID, text: text)
+                // the text also goes into the page, to the server, so the web can search what she wrote
+                if (try? await store.syncRecognizedText(pageID: pageID, text: text)) == true { await MainActor.run { changed() } }
             }
         }
     }
