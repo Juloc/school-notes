@@ -347,6 +347,7 @@ export default {
   'write.tools': 'Werkzeuge zum Schreiben',
   'write.canvas': 'Fläche zum Schreiben',
   'write.failed': 'Das Speichern hat nicht geklappt.',
+  'write.saving': 'Speichert …',
   'write.unsaved': 'Nicht alles wurde gespeichert.',
   'err.write.invalid': 'Das Geschriebene konnte nicht gespeichert werden.',
 };

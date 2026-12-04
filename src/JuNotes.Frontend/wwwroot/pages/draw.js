@@ -11,7 +11,6 @@ const WIDTHS = [[1.5, 'write.thin'], [2.5, 'write.medium'], [5, 'write.thick']];
 const ERASER_RADIUS = 9;
 const MAX_POINTS = 3900;            // the server takes 4000 (WriteApi.MaxPointsPerStroke); a little less here, so one stroke always fits
 const RESTORE_CHUNK = 20;           // strokes written back per request (WriteApi.MaxRestorePerRequest)
-const PEN_QUIET_MS = 4000;          // after a pen was seen, a touch this soon is a palm
 const round2 = (value) => Math.round(value * 100) / 100;   // two decimals are all the server keeps; the body stays small
 
 /** The button that starts writing on this page; `view` has the size of the page, `layer` holds its picture. */
@@ -21,7 +20,7 @@ export function writeButton({ sheet, layer, view, page }) {
 
   async function start() {
     const { strokes } = await api('GET', `${API}/pages/${encodeURIComponent(page.id)}/strokes`);
-    const state = { strokes, tool: 'pen', color: INK[1], width: WIDTHS[1][0], undo: [], drawing: null, erasing: null, pointerId: null, penAt: -Infinity, pending: new Set(), failed: 0 };
+    const state = { strokes, tool: 'pen', color: INK[1], width: WIDTHS[1][0], undo: [], drawing: null, erasing: null, pointerId: null, penSeen: false, pointerType: null, pending: new Set(), failed: new Set() };
     const canvas = h('canvas', { class: 'write-canvas', 'aria-label': t('write.canvas') });
     const ink = layer.querySelector('.ink');
     if (ink) ink.style.display = 'none';          // the canvas draws every stroke while writing, so the picture's own ink would show twice
@@ -64,19 +63,37 @@ export function writeButton({ sheet, layer, view, page }) {
     function redraw() { context.clearRect(0, 0, canvas.width, canvas.height); state.strokes.forEach((s) => paint(s)); }
 
     // every save in flight is kept, so "Fertig" can wait for them
-    function track(promise) {
-      const entry = promise.catch(() => { state.failed += 1; }).finally(() => state.pending.delete(entry));
+    // `key` names what is saved; a save that failed and was done again (the same key) no longer counts as failed
+    function track(promise, key) {
+      const entry = promise.then(() => { state.failed.delete(key); }, () => { state.failed.add(key); }).finally(() => state.pending.delete(entry));
       state.pending.add(entry);
       return promise;
+    }
+    // a pen was seen on this page: from now on a finger does not write (it still scrolls), whatever the pause; it is the palm
+    function seePen() {
+      if (state.penSeen) return;
+      state.penSeen = true;
+      canvas.style.touchAction = 'pan-y pinch-zoom';
+    }
+    // a stroke or an erasing that was only started (nothing sent yet) is dropped
+    function dropActive() {
+      state.pointerId = null; state.pointerType = null; state.drawing = null; state.erasing = null;
+      if (state.hidden) { state.strokes.push(...state.hidden); state.hidden = null; }
+      redraw();
     }
 
     // ----- writing and erasing with pointer events: the mouse, a finger and a pen are one thing here -----
     canvas.addEventListener('pointerdown', (e) => {
-      if (e.pointerType === 'pen') state.penAt = e.timeStamp;
-      // one pointer writes at a time; a touch while the pen is in use is the palm
+      if (state.leaving) return;
+      if (e.pointerType === 'pen') {
+        seePen();
+        if (state.pointerType === 'touch' && (state.drawing || state.erasing)) dropActive();   // the pen wins over a palm that started first
+      }
+      if (e.pointerType === 'touch' && state.penSeen) return;
+      if (e.pointerId === state.pointerId) lift(e);   // the same pointer again: its end was lost; finish the old one, so drawing never sticks
+      // one pointer writes at a time
       if (e.button > 0 || state.pointerId !== null || state.drawing || state.erasing) return;
-      if (e.pointerType === 'touch' && e.timeStamp - state.penAt < PEN_QUIET_MS) return;
-      state.pointerId = e.pointerId;
+      state.pointerId = e.pointerId; state.pointerType = e.pointerType;
       try { canvas.setPointerCapture(e.pointerId); } catch { /* the pointer is gone already: the stroke is drawn all the same */ }
       const p = point(e);
       if (state.tool === 'eraser') { state.erasing = { ids: new Set() }; erase(p); return; }
@@ -84,7 +101,7 @@ export function writeButton({ sheet, layer, view, page }) {
       paint(state.drawing);
     });
     canvas.addEventListener('pointermove', (e) => {
-      if (e.pointerType === 'pen') state.penAt = e.timeStamp;   // a hovering pen counts, too
+      if (e.pointerType === 'pen') seePen();   // a hovering pen counts, too
       if (e.pointerId !== state.pointerId || (!state.drawing && !state.erasing)) return;
       // the samples the browser put together into this event; some browsers (and synthetic events) give none, then the event itself is the sample
       const samples = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
@@ -99,14 +116,14 @@ export function writeButton({ sheet, layer, view, page }) {
     });
     const lift = async (e) => {
       if (e.pointerId !== state.pointerId) return;
-      state.pointerId = null;
+      state.pointerId = null; state.pointerType = null;
       if (state.erasing) { const { ids } = state.erasing; state.erasing = null; await removeStrokes([...ids]).catch(() => {}); return; }
       const stroke = state.drawing; if (!stroke) return;
       state.drawing = null;
       if (stroke.points.length < 2) stroke.points.push({ ...stroke.points[0], x: stroke.points[0].x + 0.1 });
       state.strokes.push(stroke);
       try {
-        const { ids } = await track(api('POST', `${API}/pages/${encodeURIComponent(page.id)}/strokes`, { strokes: [{ tool: stroke.tool, color: stroke.color, width: stroke.width, points: stroke.points.map(({ x, y, t: time }) => ({ x: round2(x), y: round2(y), t: round2(time) })) }] }));
+        const { ids } = await track(api('POST', `${API}/pages/${encodeURIComponent(page.id)}/strokes`, { strokes: [{ tool: stroke.tool, color: stroke.color, width: stroke.width, points: stroke.points.map(({ x, y, t: time }) => ({ x: round2(x), y: round2(y), t: round2(time) })) }] }), stroke);
         stroke.id = ids[0];
         state.undo.push({ type: 'draw', strokes: [stroke] });
       } catch (error) {
@@ -116,6 +133,7 @@ export function writeButton({ sheet, layer, view, page }) {
     };
     canvas.addEventListener('pointerup', lift);
     canvas.addEventListener('pointercancel', lift);
+    canvas.addEventListener('lostpointercapture', lift);
 
     // the eraser takes the strokes that pass within a few points of where it goes; they disappear at once and are deleted when the pen is lifted
     function erase(p) {
@@ -130,7 +148,7 @@ export function writeButton({ sheet, layer, view, page }) {
       const taken = (state.hidden ? [...state.hidden] : []).filter((s) => ids.includes(s.id));
       state.hidden = null;
       try {
-        await track(api('POST', `${API}/pages/${encodeURIComponent(page.id)}/strokes/remove`, { ids }));
+        await track(api('POST', `${API}/pages/${encodeURIComponent(page.id)}/strokes/remove`, { ids }), taken);
         state.undo.push({ type: 'erase', strokes: taken });
       } catch (error) {
         state.strokes.push(...taken); redraw();
@@ -142,12 +160,12 @@ export function writeButton({ sheet, layer, view, page }) {
     const retryable = (error) => !(error instanceof ApiError) || error.status >= 500 || error.status === 429 || error.status === 408;
 
     async function undo() {
-      if (state.undoing) return;
+      if (state.undoing || state.leaving) return;
       const last = state.undo.pop(); if (!last) return;
       state.undoing = true;
       try {
         if (last.type === 'draw') {
-          await track(api('POST', `${API}/pages/${encodeURIComponent(page.id)}/strokes/remove`, { ids: last.strokes.map((s) => s.id) }));
+          await track(api('POST', `${API}/pages/${encodeURIComponent(page.id)}/strokes/remove`, { ids: last.strokes.map((s) => s.id) }), last);
           state.strokes = state.strokes.filter((s) => !last.strokes.includes(s));
         } else {
           // an erase is taken back by the server from what it stored (pressure, tilt and time as they were), in chunks, each stroke under a new id
@@ -155,7 +173,7 @@ export function writeButton({ sheet, layer, view, page }) {
           try {
             while (last.strokes.length) {
               const chunk = last.strokes.slice(0, RESTORE_CHUNK);
-              const { restored } = await track(api('POST', `${API}/pages/${encodeURIComponent(page.id)}/strokes`, { restore: chunk.map((s) => s.id) }));
+              const { restored } = await track(api('POST', `${API}/pages/${encodeURIComponent(page.id)}/strokes`, { restore: chunk.map((s) => s.id) }), last);
               for (const { from, id } of restored) {
                 const stroke = chunk.find((s) => s.id === from);
                 if (stroke) { stroke.id = id; back.push(stroke); }
@@ -181,9 +199,11 @@ export function writeButton({ sheet, layer, view, page }) {
     async function done() {
       if (state.leaving) return;
       state.leaving = true;
+      canvas.style.pointerEvents = 'none';             // no new strokes from here on
+      if (state.pending.size) toast(t('write.saving'));
       while (state.pending.size) await Promise.allSettled([...state.pending]);
       observer.disconnect();
-      if (state.failed) { toast(t('write.unsaved'), { kind: 'danger' }); setTimeout(() => location.reload(), 2500); return; }
+      if (state.failed.size) { toast(t('write.unsaved'), { kind: 'danger' }); setTimeout(() => location.reload(), 2500); return; }
       location.reload();
     }
     fit();
