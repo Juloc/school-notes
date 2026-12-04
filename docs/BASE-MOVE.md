@@ -1,7 +1,8 @@
-# Moving School Notes from base 0.3.4 to base 1.4.0
+# Moving School Notes from base 0.3.4 to base 1.x
 
-The plan for the move. State of 4 Dec 2026: written, **not started**; the owner's decisions are open (the end of this page). The move replaces phase G3 of
-[PLAN-1.0.md](PLAN-1.0.md). Model: the calendar app's move plan.
+The plan for the move. State of 4 Dec 2026: written, **not started**. The move replaces phase G3 of [PLAN-1.0.md](PLAN-1.0.md). Model: the calendar
+app's move plan. **The target is base `dev`** (1.4.0 plus outside accounts and the connect that keeps its key): there is no base 1.5, the base releases
+once as 2.0.0. Pages are built from the kit without a mockup round ([DECISIONS.md](DECISIONS.md) 4).
 
 ## In one line
 
@@ -45,8 +46,8 @@ person-delete veto, `HubAi` with model, effort and timeout.
 
 ## Pages
 
-18 own pages, each new or changed, each a mockup for the owner first (made in the base kit). No kit part exists for the page sheet, the writing canvas,
-the notebook cover, the handwriting picture on cards and the iPad hand-back. The base's own pages need no mockup.
+18 own pages, each new or changed, built from the kit. No kit part exists for the page sheet, the writing canvas,
+the notebook cover, the handwriting picture on cards and the iPad hand-back.
 
 Library home, folder, notebook, page (own and shared), search, grades, cards, settings places (AI switch, export, devices), iPad sign-in window, share,
 history and reset, writing in the browser, admin overview, admin AI, AI profiles, admin devices, backups.
@@ -63,7 +64,7 @@ G and H are merged into `dev` first (their server, sync and iPad parts survive t
 fast unit tests by day and the database tests at night:
 
 1. The owner's decisions; questions to the base chief.
-2. Mockups (alongside 3 to 9).
+2. (No mockup round: DECISIONS.md 4.)
 3. `migrate-1.0` branch: the script, the framework choice, the compile breaks.
 4. Roles with permissions, texts, `app.css` renamed, the old web app deleted (including `sw.js`).
 5. Security first: the person-delete veto and the test of every mapped endpoint.
@@ -71,24 +72,15 @@ fast unit tests by day and the database tests at night:
 7. The file answer stopgap.
 8. Step-up.
 9. AI on `HubAi`.
-10. Pages one by one, each after its mockup's yes.
+10. Pages one by one, from the kit.
 11. iPad sign-in window.
-12. Google Drive.
+12. Google Drive on the base's outside accounts.
 13. MCP tools.
 14. README, LESSONS, DECISIONS, STATE, ARCHITECTURE.
 15. Rehearsal on a copy, then the release (only with the owner's yes).
 
-## Open decisions for the owner
+## Decisions
 
-1. AI path: keep Codex as a written AI-01 deviation and move the hub half to `HubAi` / hub only / keep ours.
-2. AI switch: ours writes the base's `ai.enabled` (on for everyone who has not switched off) / base default off / keep ours.
-3. Hub key: connect again / move the key in code.
-4. Google Drive: wait for base 1.5 outside accounts / a 1.4 stopgap.
-5. iPad sign-in window: one iPad change plus pairing by code / a base change / pairing by code only.
-6. Who may use MCP tools: a permission by role plus the AI switch / the AI switch only / an admin setting per person.
-7. Framework: net10 like the base / stay on net11.
-8. First tools: read-only without grades / with grades / reads plus adding a card.
-9. Reach from the AI app: connect for hub sign-ins / access tokens only.
-10. Mockups: one per page / three drafts per page.
-11. Cover colours: SVG from the file answer / a fixed palette.
-12. Rehearsal data: a copy of the live database, deleted after / seed data only.
+Decided by the lead on 4 Dec: [DECISIONS.md](DECISIONS.md) 1 to 11 (framework, Google Drive, hub key, iPad sign-in window, covers, AI switch, first
+tools, no mockup round). Open for the owner: the AI path (Codex against AI-01), who may use MCP tools and whether grades are among them, H3, the school
+intranet, the timetable's second way, and the data for the rehearsal.
