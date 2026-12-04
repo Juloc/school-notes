@@ -163,7 +163,8 @@ namespace JuNotes.Backend.Service
 
         private const string OwnPull = "select kind, id, parent_id, payload::text, deleted, seq, null::text, null::text from entities where seq > $1 and owner_id is not distinct from $3 order by seq limit $2";
 
-        // Own rows; the root, the pages and what lies on the pages of the notebooks shared with the person (the owner has to be active, the share live); the notebooks taken back.
+        // Own rows; the root, the pages and what lies on the pages of the notebooks shared with the person (the owner has to be active, the share live); the pages that left such a notebook
+        // (one deletion each, at the place where they left); the notebooks taken back.
         private const string SharedPull = """
             with shared as (
                 select s.notebook_id, s.owner_id, s.mode, u.name as owner_name
@@ -182,6 +183,9 @@ namespace JuNotes.Backend.Service
                 from shared m
                 join entities p on p.kind = 'page' and p.parent_id = m.notebook_id and p.owner_id = m.owner_id
                 join entities c on c.parent_id = p.id and c.kind in ('stroke', 'object') and c.owner_id = m.owner_id and c.seq > $1
+              union all
+                select 'page', d.page_id, d.notebook_id, null, true, d.seq, null, null
+                from shared m join page_departures d on d.notebook_id = m.notebook_id and d.owner_id = m.owner_id and d.seq > $1
               union all
                 select 'notebook', r.notebook_id, null, '{"sharedRevoked":true}'::jsonb, true, r.revoked_seq, null, null
                 from shares r
@@ -299,6 +303,17 @@ namespace JuNotes.Backend.Service
             // A page that moves to another notebook takes what lies on it along in the order of changes, so a recipient of the notebook it joins (or leaves) is told about it.
             if (change.Kind == EntityKinds.Page && owner is not null)
             {
+                // A page that leaves a notebook that is shared is written down with its place in the order of changes: the recipients' pull answers it with a deletion of the page
+                // (SharedPull), so the page does not stay on their devices. What lies on the page is hidden with it; the new notebook is not theirs unless it is shared with them too.
+                await using var left = new NpgsqlCommand(
+                    "insert into page_departures (page_id, notebook_id, owner_id, seq) select pg.id, pg.parent_id, pg.owner_id, nextval('change_seq') from entities pg "
+                    + "where pg.kind = 'page' and pg.id = $1 and pg.owner_id = $3 and pg.parent_id is not null and pg.parent_id is distinct from $2 "
+                    + "and exists (select 1 from shares s where s.notebook_id = pg.parent_id and s.revoked_at is null)", connection, transaction);
+                left.Parameters.Add(new NpgsqlParameter { Value = change.Id });
+                left.Parameters.Add(new NpgsqlParameter { Value = (object?)change.ParentId ?? DBNull.Value, NpgsqlDbType = NpgsqlDbType.Uuid });
+                left.Parameters.Add(new NpgsqlParameter { Value = owner });
+                await left.ExecuteNonQueryAsync(ct);
+
                 await using var move = new NpgsqlCommand(
                     "update entities c set seq = nextval('change_seq') from entities pg where pg.kind = 'page' and pg.id = $1 and pg.owner_id = $3 and c.parent_id = pg.id and c.kind in ('stroke', 'object') "
                     + "and pg.parent_id is distinct from $2 and exists (select 1 from shares s where s.revoked_at is null and (s.notebook_id = pg.parent_id or s.notebook_id = $2))", connection, transaction);
@@ -333,9 +348,9 @@ namespace JuNotes.Backend.Service
         {
             var allowed = new Dictionary<int, Guid>();
 
-            // the notebooks this person may write in, with their owners
+            // the notebooks this person may write in, with their owners (not a notebook the owner deleted or put in the trash: nothing is written into it)
             var notebooks = new Dictionary<Guid, Guid>();
-            await using (var shares = new NpgsqlCommand("select s.notebook_id, s.owner_id from shares s join users u on u.id = s.owner_id and u.state = 'active' join entities e on e.kind = 'notebook' and e.id = s.notebook_id and e.owner_id = s.owner_id where s.recipient_id = $1 and s.revoked_at is null and s.mode = 'write'", connection, transaction))
+            await using (var shares = new NpgsqlCommand("select s.notebook_id, s.owner_id from shares s join users u on u.id = s.owner_id and u.state = 'active' join entities e on e.kind = 'notebook' and e.id = s.notebook_id and e.owner_id = s.owner_id and not e.deleted and e.payload->>'trashedAt' is null where s.recipient_id = $1 and s.revoked_at is null and s.mode = 'write'", connection, transaction))
             {
                 shares.Parameters.Add(new NpgsqlParameter { Value = person });
                 await using var reader = await shares.ExecuteReaderAsync(ct);
@@ -352,14 +367,14 @@ namespace JuNotes.Backend.Service
 
             // what stands in the table for the ids and parents named here: kind, parent, owner
             var named = candidates.SelectMany(index => new[] { changes[index].Id, changes[index].ParentId ?? Guid.Empty }).Where(id => id != Guid.Empty).Distinct().ToArray();
-            var rows = new Dictionary<Guid, (string Kind, Guid? Parent, Guid? Owner)>();
-            await using (var found = new NpgsqlCommand("select id, kind, parent_id, owner_id from entities where id = any($1::uuid[])", connection, transaction))
+            var rows = new Dictionary<Guid, (string Kind, Guid? Parent, Guid? Owner, string? Payload)>();
+            await using (var found = new NpgsqlCommand("select id, kind, parent_id, owner_id, case when kind = 'page' then payload::text end from entities where id = any($1::uuid[])", connection, transaction))
             {
                 found.Parameters.Add(new NpgsqlParameter { Value = named, NpgsqlDbType = NpgsqlDbType.Array | NpgsqlDbType.Uuid });
                 await using var reader = await found.ExecuteReaderAsync(ct);
                 while (await reader.ReadAsync(ct))
                 {
-                    rows[reader.GetGuid(0)] = (reader.GetString(1), reader.IsDBNull(2) ? null : reader.GetGuid(2), reader.IsDBNull(3) ? null : reader.GetGuid(3));
+                    rows[reader.GetGuid(0)] = (reader.GetString(1), reader.IsDBNull(2) ? null : reader.GetGuid(2), reader.IsDBNull(3) ? null : reader.GetGuid(3), reader.IsDBNull(4) ? null : reader.GetString(4));
                 }
             }
 
@@ -377,7 +392,14 @@ namespace JuNotes.Backend.Service
             foreach (var index in candidates.Where(index => changes[index].Kind == EntityKinds.Page))
             {
                 var change = changes[index];
-                if (change.ParentId is not { } notebook || !notebooks.TryGetValue(notebook, out var owner) || NamesAFile(change.Payload))
+                if (change.ParentId is not { } notebook || !notebooks.TryGetValue(notebook, out var owner))
+                {
+                    continue;
+                }
+
+                // A file the page names stays as the owner has it: a new page names none, and a page that exists keeps exactly the files it names (a writer neither adds one nor drops
+                // the PDF or the scan under the page).
+                if (!SameFiles(change.Payload, rows.TryGetValue(change.Id, out var stored) && stored.Kind == EntityKinds.Page ? stored.Payload : null))
                 {
                     continue;
                 }
@@ -410,6 +432,53 @@ namespace JuNotes.Backend.Service
             }
 
             return allowed;
+        }
+
+        // The files a payload names (every assetID anywhere in it, upper or lower case alike), sorted. A page change of a writer has to name the same files as the stored page.
+        internal static bool SameFiles(JsonElement? payload, string? stored)
+        {
+            var wanted = new List<string>();
+            var kept = new List<string>();
+            Collect(payload, wanted);
+            if (stored is not null)
+            {
+                Collect(JsonElement.Parse(stored), kept);
+            }
+
+            return wanted.Order(StringComparer.Ordinal).SequenceEqual(kept.Order(StringComparer.Ordinal));
+
+            static void Collect(JsonElement? node, List<string> into)
+            {
+                if (node is not { } element)
+                {
+                    return;
+                }
+
+                switch (element.ValueKind)
+                {
+                    case JsonValueKind.Object:
+                        foreach (var property in element.EnumerateObject())
+                        {
+                            if (property.Name.Equals("assetID", StringComparison.OrdinalIgnoreCase) && property.Value.ValueKind != JsonValueKind.Null)
+                            {
+                                into.Add(property.Value.ToString().ToLowerInvariant());
+                            }
+                            else
+                            {
+                                Collect(property.Value, into);
+                            }
+                        }
+
+                        break;
+                    case JsonValueKind.Array:
+                        foreach (var item in element.EnumerateArray())
+                        {
+                            Collect(item, into);
+                        }
+
+                        break;
+                }
+            }
         }
 
         // Does the payload name a file anywhere (a picture, a scan, a paper)?

@@ -82,6 +82,7 @@ namespace JuNotes.Frontend.Admin
                     "delete from entities where owner_id = $1",
                     "delete from entity_history where owner_id = $1",
                     "delete from notebook_resets where owner_id = $1",
+                    "delete from page_departures where owner_id = $1",
                     "delete from ai_usage_person where person_id = $1",
                     "delete from assets where owner_id = $1",
                     // What this person shared is taken back, not deleted: the recipients' devices are told the notebooks are gone (PLAN-1.0 H1)

@@ -161,8 +161,9 @@ namespace JuNotes.Frontend.Api
                 return null;
             }
 
+            // not into a notebook the owner deleted or put in the trash (the reader does not list those)
             var owner = libraries.Of(share.OwnerId);
-            return await owner.PageAsync(page, ctx.RequestAborted) is { } found && found.NotebookId == share.NotebookId ? owner : null;
+            return await owner.PageAsync(page, ctx.RequestAborted) is { } found && found.NotebookId == share.NotebookId && await owner.NotebookAsync(share.NotebookId, ctx.RequestAborted) is not null ? owner : null;
         }
 
         // The id a restored stroke gets: the first 16 bytes of the SHA-256 of a label and the old id (the framework's hash; nothing hand-made).
