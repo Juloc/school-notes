@@ -43,6 +43,9 @@ final class AppModel {
     var learnRequest: LearnRequest?
     /// A message for her, shown once: a failed export, a refused sign-in.
     var notice: String?
+    /// Where an export (PDF or ZIP) is, while one runs; shown in the status line. `exportActive` lets only one run at a time.
+    var exportProgress: String?
+    var exportActive = false
     var shareItem: ShareItem?
     var pendingScan: PendingScan?
     /// Counts up when files arrived from the server, so pages that waited for their scan look again.

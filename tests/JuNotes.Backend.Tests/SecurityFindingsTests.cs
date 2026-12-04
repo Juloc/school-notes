@@ -291,7 +291,17 @@ namespace JuNotes.Backend.Tests
 
                 Assert.True(running, "the claim never started");
                 giveUp.Cancel();
-                var owner = await call;
+                try
+                {
+                    _ = await call;
+                }
+                catch (OperationCanceledException)
+                {
+                    // Signing in starts a claim too (WebApi asks EnsureClaimedAsync), so the running claim may be that one while this call still waits before the gate:
+                    // then the call gives up there. The rule is about the claim, not the call: it must finish all the same.
+                }
+
+                var owner = await owners.TokenOwnerAsync(CancellationToken.None);
 
                 Assert.Equal(TokenState.Person, owner.State);
                 Assert.Equal("0", await ScalarAsync(database, "select count(*) from entities where owner_id is null"));
