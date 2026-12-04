@@ -90,12 +90,20 @@ namespace JuNotes.Frontend.Api
                 var restored = new List<object>();
                 if (restore.Count > 0)
                 {
-                    foreach (var (old, payload) in await libraries.Of(person.UserId).DeletedStrokesAsync(id, restore, ctx.RequestAborted))
+                    var mine = libraries.Of(person.UserId);
+                    var live = (await mine.StrokesAsync(id, ctx.RequestAborted)).Select(stroke => stroke.Id).ToHashSet();
+                    foreach (var (old, payload) in await mine.DeletedStrokesAsync(id, restore, ctx.RequestAborted))
                     {
-                        var stroked = Guid.NewGuid();
+                        // the new id comes from the old one, so a retry (the answer was lost, the chunk was written) restores the same stroke and not a second one
+                        var stroked = RestoredId(old);
+                        restored.Add(new { from = old, id = stroked });
+                        if (live.Contains(stroked))
+                        {
+                            continue;
+                        }
+
                         var copy = JsonNode.Parse(payload.GetRawText())!.AsObject();
                         copy["id"] = stroked.ToString().ToUpperInvariant();
-                        restored.Add(new { from = old, id = stroked });
                         changes.Add(new SyncChange(EntityKinds.Stroke, stroked, id, JsonSerializer.SerializeToElement(copy), false));
                     }
                 }
@@ -134,6 +142,9 @@ namespace JuNotes.Frontend.Api
                 return Results.Ok(new { removed = removing.Count });
             });
         }
+
+        // The id a restored stroke gets: the first 16 bytes of the SHA-256 of a label and the old id (the framework's hash; nothing hand-made).
+        internal static Guid RestoredId(Guid old) => new(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes("restore:" + old.ToString("N")))[..16]);
 
         private static bool Valid(StrokeIn stroke) =>
             stroke.Tool is "pen" or "marker" or "pencil"
