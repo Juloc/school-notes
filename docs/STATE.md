@@ -4,6 +4,23 @@ Stand: 24.11.2026. Diese Seite ist für jede Sitzung, die hier weitermacht. Sie 
 `docs/LOCAL.md` (nicht eingecheckt). Ausführlicher Stand der Funktionen: [STATUS.md](STATUS.md). Plan des Umzugs: [PLAN-1.0.md](PLAN-1.0.md) und
 [ARCHITECTURE.md](ARCHITECTURE.md).
 
+## Handover for the move to the new PC (4 Dec 2026, evening)
+
+Everything is pushed; nothing waits only on the old machine except `docs/LOCAL.md` (private, never in the repo: the owner copies it by hand).
+
+- **`dev`:** phases A to F (F merged as PR #18). The move plan to the base: [BASE-MOVE.md](BASE-MOVE.md); the phase table in [PLAN-1.0.md](PLAN-1.0.md).
+- **`build/g-web` (PR #19, against `dev`, tip `caff4a3`):** G1 search and G2 writing in the browser. Re-review done: the seven old findings fixed. The last
+  two commits fix the re-review's new findings (palm after a pause, a repeated restore, a stuck pointer, "Fertig", one notebook by id, a read-only share
+  test, the body-limit test); **they are not tested yet** (the helper was stopped). Also `91ce55f`: the claim test no longer races with the claim that signing in
+  starts. Next: run `WriteTests`, `WebApiTests`, `ApiContractTests` and `node --check`, look at CI, then merge into `dev`.
+- **`build/h-teilen` (PR #20, tip `0a63e82`):** H1 and H2 (shares in the sync, write shares). Not reviewed. H3 waits for the owner. Next after G: review
+  (server, sync, iPad, security only; the web part is rebuilt in the move), then merge.
+- **Then:** the move to the base (BASE-MOVE.md). News of 4 Dec: there is no base 1.5; apps build on base `dev`, a missing part is a marked stopgap sent to
+  the base chief, base releases once as 2.0.0. The owner's new way: build straight to 1.0 on `dev`, UI from the kit without a mockup round, one big
+  question round (collected by the JulOS chief), releases only with the owner's yes.
+- **Open decisions** for the owner: the twelve at the end of BASE-MOVE.md, H3, and the school intranet (decision 8).
+- Old worktrees `fix-a`, `fix-b` and `clever-austin-47c8e5` held only pushed branches; they can go (C-21).
+
 ## Aufräumen: To-do vom 29.11.2026 (noch nicht begonnen)
 
 Vom Eigentümer über die Sitzung „base: Chef“ (Aufräumen aller Repositorys). **Erst bauen, wenn der Eigentümer es freigibt**; es bauen höchstens zwei
