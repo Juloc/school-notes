@@ -44,8 +44,6 @@ namespace JuNotes.Backend.Tests
 
             public HttpClient Bea { get; set; } = null!;
 
-            public Guid BeaId { get; set; }
-
             public string AdaDevice { get; set; } = null!;
 
             public Guid BeaId { get; set; }
@@ -350,6 +348,21 @@ namespace JuNotes.Backend.Tests
             var pulled = (await scene.PullAsync(scene.AdaDevice)).GetRawText();
             Assert.Contains(id.ToString(), pulled, StringComparison.Ordinal);
             Assert.Equal(1, await scene.CountAsync($"select count(*) from entities where id = '{FirstStroke}' and deleted"));
+        }
+
+        [RequiresDatabaseFact]
+        public async Task Nothing_is_written_into_a_shared_notebook_the_owner_has_put_in_the_trash()
+        {
+            await using var scene = await StartAsync();
+            Assert.Equal(HttpStatusCode.OK, (await scene.Ada.SendAsync(Post($"/api/web/v1/notebooks/{Notebook}/shares", $$"""{"recipientId":"{{scene.BeaId}}","mode":"write"}"""))).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await scene.Bea.SendAsync(Post($"/api/web/v1/pages/{Page}/strokes", $$"""{"strokes":[{{Line}}]}"""))).StatusCode);
+
+            var sync = scene.Host.Services.GetRequiredService<SyncService>();
+            var ada = Guid.Parse(await ReadOwner(scene));
+            await sync.PushAsync(new PushRequest([Row("notebook", Notebook, null, """{"title":"Brüche","type":"pages","template":"grid","createdAt":"2026-11-10T08:00:00Z","trashedAt":"2026-11-29T08:00:00Z"}""")]), new SyncOwner(ada, "ada", "test"), null, default);
+
+            Assert.Equal(HttpStatusCode.NotFound, (await scene.Bea.SendAsync(Post($"/api/web/v1/pages/{Page}/strokes", $$"""{"strokes":[{{Line}}]}"""))).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, (await scene.Bea.SendAsync(Post($"/api/web/v1/pages/{Page}/strokes/remove", $$"""{"ids":["{{FirstStroke}}"]}"""))).StatusCode);
         }
     }
 }

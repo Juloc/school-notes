@@ -366,6 +366,59 @@ namespace JuNotes.Backend.Tests
             Assert.Equal(0, await scene.PushAsync(scene.AsCleo, Row("stroke", New(70), PageOne, StrokeJson)));
         }
 
+        [RequiresDatabaseFact]
+        public async Task A_page_that_leaves_a_shared_notebook_is_deleted_on_the_recipients_device_and_the_private_notebook_never_reaches_her()
+        {
+            await using var scene = await Scene.StartAsync();
+            await scene.ShareAsync(Shared, scene.Bea, "read");
+            var cursor = (await scene.PullAllAsync(scene.Bea)).Cursor;
+
+            // Ada moves a page of the shared notebook to her private one
+            await scene.PushAsync(scene.AsAda, Row("page", PageOne, Private, """{"sort":"b","heading":"Seite eins"}"""));
+
+            var pulled = await scene.PullAllAsync(scene.Bea, cursor);
+            var gone = pulled.Changes.Single(record => record.Kind == "page" && record.Id == PageOne);
+            Assert.True(gone.Deleted);
+            Assert.Equal(Shared, gone.ParentId);
+            Assert.DoesNotContain(pulled.Changes, record => record.Id == Private || record.Id == PagePrivate || record.Id == StrokePrivate || record.Id == StrokeOne || record.Id == TextBox);
+            // what she has already is not told again, and Cleo, with no share, hears nothing
+            Assert.DoesNotContain(await scene.PulledAsync(scene.Bea, pulled.Cursor), record => record.Id == PageOne);
+            Assert.Empty(await scene.PulledAsync(scene.Cleo));
+        }
+
+        [RequiresDatabaseFact]
+        public async Task Nothing_is_written_into_a_shared_notebook_the_owner_has_deleted_or_put_in_the_trash()
+        {
+            await using var scene = await Scene.StartAsync();
+            await scene.ShareAsync(Shared, scene.Cleo, "write");
+            Assert.Equal(1, await scene.PushAsync(scene.AsCleo, Row("stroke", New(90), PageOne, StrokeJson)));
+
+            await scene.PushAsync(scene.AsAda, Row("notebook", Shared, Folder, """{"title":"Brüche","type":"pages","template":"ruled","createdAt":"2026-11-01T08:00:00Z","trashedAt":"2026-11-29T08:00:00Z"}"""));
+            Assert.Equal(0, await scene.PushAsync(scene.AsCleo, Row("stroke", New(91), PageOne, StrokeJson), Row("page", New(92), Shared, """{"sort":"y"}"""), Gone("stroke", New(90), PageOne)));
+            Assert.Null(await scene.RowAsync("stroke", New(91)));
+
+            await scene.PushAsync(scene.AsAda, Row("notebook", Shared, Folder, """{"title":"Brüche","type":"pages","template":"ruled","createdAt":"2026-11-01T08:00:00Z"}"""));
+            await scene.PushAsync(scene.AsAda, Gone("notebook", Shared, Folder));
+            Assert.Equal(0, await scene.PushAsync(scene.AsCleo, Row("stroke", New(93), PageOne, StrokeJson)));
+        }
+
+        [RequiresDatabaseFact]
+        public async Task A_writer_keeps_the_file_under_a_page_and_cannot_drop_it_or_swap_it()
+        {
+            await using var scene = await Scene.StartAsync();
+            var pdf = FileCover.ToString().ToUpperInvariant();
+            await scene.PushAsync(scene.AsAda, Row("page", PageTwo, Shared, $$"""{"sort":"b","heading":"Seite zwei","content":{"type":"pdf","assetID":"{{pdf}}"}}"""));
+            await scene.ShareAsync(Shared, scene.Cleo, "write");
+
+            // without the file, with another file, with the file under another name of the key: nothing is taken
+            Assert.Equal(0, await scene.PushAsync(scene.AsCleo, Row("page", PageTwo, Shared, """{"sort":"b","heading":"Ohne"}""")));
+            Assert.Equal(0, await scene.PushAsync(scene.AsCleo, Row("page", PageTwo, Shared, $$"""{"sort":"b","content":{"type":"pdf","assetID":"{{FilePrivate}}"}}""")));
+            Assert.Equal(0, await scene.PushAsync(scene.AsCleo, Row("page", PageTwo, Shared, $$"""{"sort":"b","content":{"type":"pdf","assetID":"{{pdf}}"},"paper":{"assetID":"{{FilePrivate}}"}}""")));
+            // the same file (in any case) with a new heading is taken, and a page of the writer with no file as before
+            Assert.Equal(1, await scene.PushAsync(scene.AsCleo, Row("page", PageTwo, Shared, $$"""{"sort":"b","heading":"Neu","content":{"type":"pdf","assetID":"{{FileCover.ToString().ToLowerInvariant()}}"}}""")));
+            Assert.Equal(1, await scene.PushAsync(scene.AsCleo, Row("page", New(95), Shared, """{"sort":"c"}""")));
+        }
+
         // ---------- files ----------
 
         [RequiresDatabaseFact]
