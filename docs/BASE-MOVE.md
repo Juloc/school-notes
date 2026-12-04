@@ -44,6 +44,12 @@ service (SVC-01). `/api/v1` keeps its paths and answers.
 **New stopgaps** (C-14, tell the base chief): a file answer for sessions (assets, page SVG, ZIP export, covers), the `junotes://` hand-back, the
 person-delete veto, `HubAi` with model, effort and timeout.
 
+The base chief's answer (4 Dec): all four come into base `dev` later; build them now as marked stopgaps and send each one when it works (its shape is
+the base's starting point). Their shape: the file answer checks the owner, sends `nosniff`, a strict CSP and a download name; the delete veto is an app
+service that may refuse with an error and runs inside the delete's transaction (so a replay under `/confirm` runs it too), and device tokens are revoked in
+that same transaction; the app-scheme hand-back goes only to schemes and hosts the app declares (`junotes`), matched exactly, never an open redirect;
+`HubAi` takes model, effort and timeout as optional arguments, the timeout capped by a base maximum. The base stays on .NET 10, also for 2.0.0.
+
 ## Pages
 
 18 own pages, each new or changed, built from the kit. No kit part exists for the page sheet, the writing canvas,
