@@ -25,3 +25,18 @@ overrules is changed here.
     app through connect with the scope `tools`, because every app offers its tools there and reading carries no risk of loss; write tools follow later.
 11. **Pages and endpoints move in the order of [BASE-MOVE.md](BASE-MOVE.md)**, security first: the person-delete veto and a test of every mapped endpoint
     come before any page, because 1.x leaves an unknown path unguarded.
+
+## 4 Dec 2026, about 21:20 (the owner's answers in the big question round, passed on by the JulOS chief)
+
+12. **No own Codex bridge.** AI goes only through the base's `HubAi`: by default over JulOS; without JulOS, the standalone `ai` app is connected to the app
+    directly. The own Codex code goes (no AI-01 deviation); this replaces decision 7's "ohne Hub bleibt die eigene Brücke". The base makes `HubAi` accept the
+    `ai` app directly.
+13. **The AI may do everything through MCP tools**: read and write folders, notebooks, pages, cards and grades, check the timetable and the school intranet.
+    Every AI change goes into a history with undo, a delete goes to a restorable archive, and the person gets a notice (the family rule; the base builds it
+    as the shared "AI changes" part, until then a marked stopgap, C-14). A permission `notes.ai` by role (so a child's role can be limited) and the person's
+    AI switch both gate the tools. This replaces decision 10's "read tools first".
+14. **H3: the server tells open apps about new changes over the base's live connection**, the app then syncs as usual; no live cursors.
+15. **The school intranet is part of 1.0**: School Notes reads it for the person, and the AI may use it. The person types the school login only herself,
+    never a chat (C-07); it is stored as a sealed secret per person like the other outside accounts.
+16. **Timetable: both ways in 1.0**, the iCal link and the text of the QR code; the owner says the school allows it.
+17. **Rehearsal before 1.0: seed data only**, then a backup of the live database right before installing.
