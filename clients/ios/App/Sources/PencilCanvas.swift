@@ -130,6 +130,7 @@ struct PencilCanvas: UIViewRepresentable {
         canvas.drawingGestureRecognizer.isEnabled = !readOnly
         canvas.isScrollEnabled = false
         canvas.contentSize = logicalSize
+        context.coordinator.lastLogicalSize = logicalSize
         canvas.minimumZoomScale = 0.05
         canvas.maximumZoomScale = 8
         canvas.delegate = context.coordinator
@@ -146,7 +147,12 @@ struct PencilCanvas: UIViewRepresentable {
     func updateUIView(_ canvas: PKCanvasView, context: Context) {
         context.coordinator.parent = self
         // the page may have changed its size or turning (PLAN-1.0 C1); the drawing area follows before the scale (review C7)
-        if canvas.contentSize != logicalSize { canvas.contentSize = logicalSize }
+        // contentSize is in zoomed points: only when the logical size changes it is set again, at zoom 1 like in makeUIView, and the scale is applied after
+        if context.coordinator.lastLogicalSize != logicalSize {
+            context.coordinator.lastLogicalSize = logicalSize
+            canvas.zoomScale = 1
+            canvas.contentSize = logicalSize
+        }
         canvas.drawingGestureRecognizer.isEnabled = !readOnly
         applyScale(canvas)
     }
@@ -159,6 +165,8 @@ struct PencilCanvas: UIViewRepresentable {
     @MainActor
     final class Coordinator: NSObject, PKCanvasViewDelegate {
         var parent: PencilCanvas
+        /// The logical size the drawing area was last set to (review C7).
+        var lastLogicalSize: CGSize?
         private var known: [String: UUID] = [:]
         private var writes: Task<Void, Never>?
         private var counter = 0
@@ -464,7 +472,7 @@ struct PencilCanvas: UIViewRepresentable {
                 }
                 try? await store.index(pageID: pageID, notebookID: notebookID, text: text)
                 // the text also goes into the page, to the server, so the web can search what she wrote
-                if (try? await store.syncRecognizedText(pageID: pageID, text: text)) != nil { await MainActor.run { changed() } }
+                if (try? await store.syncRecognizedText(pageID: pageID, text: text)) == true { await MainActor.run { changed() } }
             }
         }
     }

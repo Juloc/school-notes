@@ -32,19 +32,26 @@ extension AppModel {
             notice = "Lege zuerst ein Fach an. Karteikarten gehören zu einem Fach."
             return
         }
-        guard let back = await keepPicture(image) else { return }
+        // The front is taken now, before the await: a cancel that comes in while the back is saved must not delete the picture this card points to.
+        cardFrontImageID = nil
+        guard let back = await keepPicture(image) else {
+            // no card was made: the front waits again for another try (unless a front was set meanwhile)
+            if cardFrontImageID == nil { cardFrontImageID = front } else { await forgetPicture(front) }
+            return
+        }
         let card = Flashcard(subjectID: subject, front: "", back: "", sourcePageID: pageID, frontImageID: front, backImageID: back)
         await write { try await self.store.put(card) }
         cards = (try? await store.cards()) ?? cards
-        cardFrontImageID = nil
         notice = "Die Karteikarte liegt bei „Karteikarten“."
     }
 
     /// Drops the front that waits for its back (a cancel, another page or notebook, another account): its picture leaves this iPad and is not sent (review D5).
     /// Her handwriting stays on the page; only the copy for the card goes.
-    func cancelCardFront() async {
+    /// `announce`: tell her when the drop was not her own cancel (page, notebook or account changed).
+    func cancelCardFront(announce: Bool = false) async {
         guard let id = cardFrontImageID else { return }
         cardFrontImageID = nil
+        if announce { notice = "Die Vorderseite der Karteikarte ist verworfen." }
         await forgetPicture(id)
     }
 

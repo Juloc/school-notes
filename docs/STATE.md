@@ -1,8 +1,53 @@
 # Übergabe: Stand und nächster Schritt
 
 Stand: 24.11.2026. Diese Seite ist für jede Sitzung, die hier weitermacht. Sie enthält keine privaten Angaben; Adressen, Schulname und Servereinträge stehen in
-`docs/LOCAL.md` (nicht eingecheckt). Ausführlicher Stand der Funktionen: [STATUS.md](STATUS.md). Plan des Umzugs: [SCOPE.md](SCOPE.md) und
+`docs/LOCAL.md` (nicht eingecheckt). Ausführlicher Stand der Funktionen: [STATUS.md](STATUS.md). Plan des Umzugs: [PLAN-1.0.md](PLAN-1.0.md) und
 [ARCHITECTURE.md](ARCHITECTURE.md).
+
+## Handover for the move to the new PC (4 Dec 2026, evening)
+
+Everything is pushed; nothing waits only on the old machine except `docs/LOCAL.md` (private, never in the repo: the owner copies it by hand).
+
+- **`dev`:** phases A to F (F merged as PR #18). The move plan to the base: [BASE-MOVE.md](BASE-MOVE.md); the phase table in [PLAN-1.0.md](PLAN-1.0.md).
+- **`build/g-web` (PR #19, against `dev`, tip `caff4a3`):** G1 search and G2 writing in the browser. Re-review done: the seven old findings fixed. The last
+  two commits fix the re-review's new findings (palm after a pause, a repeated restore, a stuck pointer, "Fertig", one notebook by id, a read-only share
+  test, the body-limit test); **they are not tested yet** (the helper was stopped). Also `91ce55f`: the claim test no longer races with the claim that signing in
+  starts. Next: run `WriteTests`, `WebApiTests`, `ApiContractTests` and `node --check`, look at CI, then merge into `dev`.
+- **`build/h-teilen` (PR #20, tip `0a63e82`):** H1 and H2 (shares in the sync, write shares). Not reviewed. H3 waits for the owner. Next after G: review
+  (server, sync, iPad, security only; the web part is rebuilt in the move), then merge.
+- **Then:** the move to the base (BASE-MOVE.md). News of 4 Dec: there is no base 1.5; apps build on base `dev`, a missing part is a marked stopgap sent to
+  the base chief, base releases once as 2.0.0. The owner's new way: build straight to 1.0 on `dev`, UI from the kit without a mockup round, one big
+  question round (collected by the JulOS chief), releases only with the owner's yes.
+- **Open decisions** for the owner: the twelve at the end of BASE-MOVE.md, H3, and the school intranet (decision 8).
+- Old worktrees `fix-a`, `fix-b` and `clever-austin-47c8e5` held only pushed branches; they can go (C-21).
+
+## Aufräumen: To-do vom 29.11.2026 (noch nicht begonnen)
+
+Vom Eigentümer über die Sitzung „base: Chef“ (Aufräumen aller Repositorys). **Erst bauen, wenn der Eigentümer es freigibt**; es bauen höchstens zwei
+Sitzungen gleichzeitig. Der Bau bis 1.0 stand vom 29. bis 30.11. still („Alles anhalten“) und geht seit dem 30.11. auf `dev` weiter (Stand je Phase in
+[PLAN-1.0.md](PLAN-1.0.md)).
+
+Für jedes Projekt:
+- README nach DOC-01 bis DOC-05 (`base/docs/RULES.md`): Produktseite auf Englisch in den Worten der Nutzer; Bildschirmfotos mit erfundenen Daten in
+  `docs/screenshots/`, gemacht von einem Skript (Beispiel: `calendar/dev/screenshots.sh`); Arbeitsnotizen in `docs/`. Bei jedem Release die README neu
+  lesen, Bildschirmfotos erneuern, wenn sich Sichtbares geändert hat, und ein GitHub-Release mit Hinweisen für Nutzer aus `CHANGELOG.md`.
+- Commits nur als `Juloc <25334456+Juloc@users.noreply.github.com>`.
+- Nirgends Privates (Beispiele: `example.com`, `192.0.2.x`).
+- Actions per Commit-Hash festgemacht (OPS-06); Dependabot monatlich, ein gebündelter PR je Art.
+- Neu seit Basis 0.4.12: Compose wirklich minimal (App ohne `environment`; Datenbank nur `POSTGRES_PASSWORD`; eine vorhandene Datenbank behält
+  `BASE_DB`, `TZ` kann weg; die Datenbank bekommt nie einen Port). `base/LESSONS.md` lesen und `docs/LESSONS.md` führen. Namen in kebab-case. Fehlt ein
+  gemeinsamer Teil: Notlösung, der Basis sagen, übergeben. Versionen live nachschlagen. Dem Eigentümer auf Englisch antworten, jede Runde endet mit
+  „Other important / What you need to know / Open questions“.
+
+Für School Notes:
+- Noch nicht durchgegangen.
+- 6 offene Dependabot-PRs: den PR auf Npgsql 11 schließen, nicht mergen (Entscheidung des Eigentümers für die Basis: Npgsql bleibt auf 10, .NET 10 LTS);
+  das Update der JWT-Bibliothek und die Updates der Actions übernehmen.
+- Actions sind nicht per Hash festgemacht (OPS-06), einige sind Hauptversionen zurück (`checkout` v4 statt v7, `download-artifact` v4 statt v8).
+- Die README ist deutsch und beschreibt den Aufbau: nach DOC-01 bis DOC-05 neu schreiben, mit den Bildschirmfotos in `docs/screenshots/` (vorher auf
+  echte Daten prüfen).
+- Die Kopie der Basis ist 0.3.4, zwölf Releases zurück (Basis ist 0.4.12).
+- Der lokale Ordner heißt noch `JuNotes`; nach der neuen Namensregel `school-notes` (umziehen, wenn in dem Ordner keine Sitzung läuft).
 
 ## Phase A des Plans bis 1.0 (28.11.2026, Branch `build/a-verlaesslichkeit`, PR gegen `main`)
 
@@ -31,8 +76,8 @@ H1 und H2 sind gebaut; **H3 (fast live) wartet auf die Entscheidung des Eigentü
 
 Keine Migration. G1 und G2 sind fertig und im Browser gesehen (breit und 390 px, hell und dunkel); **G3 (neues Aussehen) wartet** auf die Basis 0.4.0 und auf die Wahl des Eigentümers. **Die iPad-Änderung von G1 (Text im Abgleich) ist nur übersetzt (CI) und im Kern getestet, nie am iPad.**
 
-- **G1 Handschrift im Abgleich und Suche im Web:** `Page.recognizedText` (neues, additives Feld der Seite im Abgleich, höchstens 30000 Zeichen; `SQLiteStore.syncRecognizedText`, die Texterkennung schreibt den Text in die Seite und meldet die Änderung, `PencilCanvas.scheduleIndexing`). Server: `HandwritingSearch` (ILIKE mit maskiertem Suchwort, **eigene Seiten und Seiten von Heften, die mit der Person geteilt sind**, nie gesperrte oder gelöschte Hefte, Fundstelle mit Worten davor und danach); `GET /api/web/v1/search` liefert zusätzlich `pages`. Web: Treffer mit `<mark>` in der Bibliothek, „geteilt“-Marke. Test `HandwritingSearchTests` (zwei Personen, Teilen und Zurücknehmen). **Grenze:** Seiten, die das iPad noch nicht neu erkannt hat, haben noch keinen Text im Server; er kommt mit der nächsten Erkennung (nach dem nächsten Schreiben auf der Seite).
-- **G2 Im Browser schreiben:** `WriteApi` (Besitzer: die Person der Sitzung, nie ein anderer): `GET /api/web/v1/pages/{id}/strokes`, `POST …/strokes` (höchstens 100 Striche, 2 bis 4000 Punkte, Werkzeug Stift, Textmarker, Bleistift, Farbe `#rrggbb`, Breite 0,5 bis 60, Koordinaten höchstens ±6000), `POST …/strokes/remove` (höchstens 500 Ids, nur Striche **dieser** Seite). Geschrieben wird über denselben Abgleich (`SyncService.PushAsync`, Gerät „Browser“), also kommt der Strich aufs iPad wie jeder andere. Web: `pages/draw.js`, Knopf „Schreiben“ über der Seite (nicht bei geteilten Heften und nicht auf Tafeln), Zeichenfläche mit Pointer Events (Maus, Finger, Stift), Farben, Stift, Textmarker, Radierer, Dicke, „Rückgängig“, „Fertig“. Test `WriteTests` (zwei Personen: weder lesen noch schreiben noch löschen auf fremden Seiten, ungültige Striche werden ganz abgelehnt, ein Strich einer anderen Seite wird nicht entfernt). Service Worker `notes-v6`. **Grenzen:** keine Seiten anlegen im Web, kein Druck und keine Neigung (nur Pointer Events ohne Druckkurve), geteilte Hefte nur lesen (das Schreiben in geteilten kommt mit H2).
+- **G1 Handschrift im Abgleich und Suche im Web:** `Page.recognizedText` (neues, additives Feld der Seite im Abgleich, höchstens 30000 Zeichen; `SQLiteStore.syncRecognizedText`, die Texterkennung schreibt den Text in die Seite und meldet die Änderung, `PencilCanvas.scheduleIndexing`). Server: `HandwritingSearch` (ILIKE mit maskiertem Suchwort, **eigene Seiten und Seiten von Heften, die mit der Person geteilt sind**, nie gesperrte oder gelöschte Hefte, Fundstelle mit Worten davor und danach); `GET /api/web/v1/search` liefert zusätzlich `pages`. Web: Treffer mit `<mark>` in der Bibliothek, „geteilt“-Marke. Test `HandwritingSearchTests` (zwei Personen, Teilen und Zurücknehmen). **Fix nach der Prüfung:** die Suche geht von den eigenen Heften und den Freigaben aus (nicht mehr ILIKE über alle Seiten) und schließt gesperrte Besitzer aus (`users.state = 'active'`); höchstens 120 Fragen pro Minute und Person (`RateLimit` der Basis). **Grenze (Überschreiben):** der erkannte Text wird mit der ganzen Seite gepusht (letzter Schreiber gewinnt); die Seite wird dafür frisch aus dem lokalen Speicher gelesen und nur geschrieben, wenn der Text sich ändert, aber ein anderes Gerät, das dieselbe Seite zwischen dem letzten Abgleich und der Erkennung ändert, kann überschrieben werden (das Web ändert keine Seitenfelder). **Grenze:** Seiten, die das iPad noch nicht neu erkannt hat, haben noch keinen Text im Server; er kommt mit der nächsten Erkennung (nach dem nächsten Schreiben auf der Seite).
+- **G2 Im Browser schreiben:** `WriteApi` (Besitzer: die Person der Sitzung, nie ein anderer): `GET /api/web/v1/pages/{id}/strokes`, `POST …/strokes` (höchstens 100 Striche, 2 bis 4000 Punkte, Werkzeug Stift, Textmarker, Bleistift, Farbe `#rrggbb`, Breite 0,5 bis 60, Koordinaten höchstens ±6000), `POST …/strokes/remove` (höchstens 500 Ids, nur Striche **dieser** Seite). Geschrieben wird über denselben Abgleich (`SyncService.PushAsync`, Gerät „Browser“), also kommt der Strich aufs iPad wie jeder andere. Web: `pages/draw.js`, Knopf „Schreiben“ über der Seite (nicht bei geteilten Heften und nicht auf Tafeln), Zeichenfläche mit Pointer Events (Maus, Finger, Stift), Farben, Stift, Textmarker, Radierer, Dicke, „Rückgängig“, „Fertig“. Test `WriteTests` (zwei Personen: weder lesen noch schreiben noch löschen auf fremden Seiten, ungültige Striche werden ganz abgelehnt, ein Strich einer anderen Seite wird nicht entfernt). **Fix nach der Prüfung:** der Strich enthält jetzt `id` (ohne sie verwarf ihn das iPad); der Browser rundet x, y, t auf zwei Stellen, `POST …/strokes` hat ein eigenes Limit von 512 KB (`WithMaxBody`) und höchstens 12000 Punkte je Anfrage; „Rückgängig“ nach dem Radieren schickt `restore` (Ids, höchstens 20 je Anfrage): der Server schreibt den gespeicherten Strich mit Druck, Neigung und Zeit unter neuer Id zurück, nur für gelöschte Striche **dieser** Seite und **dieser** Person (Einpunkt-Striche eingeschlossen); ein Fehlschlag bleibt nur dann im Rückgängig-Vorrat, wenn ein neuer Versuch klappen kann; „Fertig“ wartet auf laufende Speicherungen; nur der Zeiger, der den Strich begann, schreibt, und sobald auf der Seite ein Stift gesehen wurde, schreibt ein Finger nicht mehr (er scrollt noch; setzt der Stift auf, während ein Finger-Strich läuft, wird dieser verworfen); `pointercancel`/`lostpointercapture` und derselbe Zeiger noch einmal setzen den Zustand zurück; „Fertig“ zeigt „Speichert …“, nimmt keine neuen Striche mehr und meldet nur Speicherungen, die am Ende noch fehlgeschlagen sind; `restore` ist wiederholbar: die neue Id wird aus der alten abgeleitet (SHA-256), ein zweites Mal gibt denselben Strich; die Schreibwege suchen das eine Heft per SQL (Test `WriteTests`: auch eine schreibgeschützt geteilte Seite bleibt für die Empfängerin 404); Schreiben auf Tafeln lehnt der Server ab (400); höchstens 600 Schreibanfragen pro Minute und Person; `null` im Strich oder Punkt ist 400. Service Worker `notes-v7`. **Grenzen:** keine Seiten anlegen im Web, kein Druck und keine Neigung (nur Pointer Events ohne Druckkurve), geteilte Hefte nur lesen (das Schreiben in geteilten kommt mit H2).
 - **G3 Neues Aussehen:** wartet (Basis 0.4.0, drei Entwürfe je Seite zur Wahl des Eigentümers, gebaut wird erst nach seiner Wahl).
 
 ## Phase F des Plans bis 1.0: Export und Tempo (29.11.2026, Branch `build/f-export`, abgezweigt von `build/e-hub`)
@@ -41,6 +86,13 @@ Keine neue Entscheidung nötig; keine Migration. **App-Teile nur übersetzt (CI)
 
 - **F1 PDF-Export (iPad):** `NotebookExporter`: Striche als **Vektorpfade** (geglättet, Dicke = Durchschnitt des Strichs, Textmarker durchscheinend; kein Rasterbild mehr), **unsichtbare Textebene** (`CTLineDraw` im Modus `invisible`) aus dem erkannten Text der Seite, die **Gliederung** (`NotebookOutline`, benannte Lesezeichen und Kapitel importierter PDFs) als **PDF-Lesezeichen** (`PDFOutline`, nach dem Zeichnen mit PDFKit gesetzt), jede Seite in ihrer Größe (C1), alles in einer Datei; **eine Seite oder mehrere teilen** (Kontextmenü der Seite „Seite als PDF teilen“, Seitenraster „Auswählen“, „Als PDF“). **Grenzen:** Die Textebene liegt zeilenweise oben auf der Seite, nicht an der Stelle der Schrift (durchsuchbar, nicht an der Stelle markierbar); die Strichdicke schwankt im PDF nicht mit dem Druck; ob PDFKit beim Setzen der Lesezeichen alles andere unverändert lässt, zeigt erst ein echtes PDF.
 - **F2 Offenes Format:** [OPEN-FORMAT.md](OPEN-FORMAT.md). Web: `GET /api/web/v1/export` (alles) und `GET /api/web/v1/notebooks/{id}/export` (eins) über `OpenFormatExport` (nur die Hefte der Person, Dateien über ihren eigenen Weg: die Datei einer anderen Person, die ein Heft nennt, kommt nicht mit; ZIP erst in eine Temporärdatei, dann gesendet; Knöpfe „Alles mitnehmen“ in den Einstellungen und „Als ZIP herunterladen“ am Heft). iPad: `OpenFormat` im Kern (JSON, SVG, Dateinamen, 100 % Linux-getestet) und `AppModel+Export` (Ordner schreiben, mit ZIPFoundation packen; Menü „Teilen“ im Heft, Einstellungen „Mitnehmen“). Tests: `ExportTests` (zwei Personen), `OpenFormatTests`. **Grenzen:** Das Papier des iPads (Linien, Karos, Punkte, Rand) steht im SVG, Cornell, Checkliste und Wochenplan nicht; Karteikarten, Noten und Stundenplan sind nicht im Export.
+- **Nach der Prüfung (30.11.):**
+  - **SVG-Verweise im Web-Export:** `PageRenderer.Svg` nimmt einen Namensgeber (`fileName`), der Export gibt die Namen aus dem ZIP (`files/<id ohne Bindestriche>.<endung>`); ein Bild ohne Datei im ZIP ist ein graues Feld. Ein Scan oder ein Bild als Papier liegt unter den Strichen (`backdrop`); eine PDF-Seite kann kein `<image>` sein (siehe OPEN-FORMAT.md). Test `ExportTests` öffnet das ZIP und prüft, dass jeder `href` jedes SVG ein Eintrag im ZIP ist.
+  - **PDF-Export zeichnet die Objekte der Seite** in der Reihenfolge der Seite (Fotos, Textfelder, Sticker, Klebeband unter der Schrift; Verweise, Streifen und Aufnahmen darüber). Ein Abdeckstreifen ist nur ein gestrichelter Rahmen (das PDF versteckt nichts), ein Verweis nur eine Marke mit Text, eine Aufnahme eine Marke „Aufnahme“. **Nicht geprüft:** am iPad, die App-Teile sind hier nicht übersetzbar.
+  - **iPad-Export außerhalb des Hauptakteurs:** Lesen, Zeichnen (eigene `PDFDocument` je Export), Dateien kopieren und Packen laufen in einem losgelösten Task; das PDF geht mit `writePDF(to:)` in eine Datei, die Lesezeichen kommen in eine zweite Datei, die die erste ersetzt (nie zwei Kopien im Speicher); Dateien des ZIP werden kopiert, nicht geladen. Fortschritt in der Statuszeile (`AppModel.exportProgress`), nur ein Export zugleich. Ein Fehler der JSON-Dateien bricht den Export mit einem Hinweis ab.
+  - **iPad `notebook.json`:** hat jetzt `cover` (mit `file`), Dateinamen ohne Bindestriche wie im Web; Zahlen und Maße der Objekte wie auf dem Server begrenzt, `num` fällt bei riesigen Werten nicht mehr.
+  - **Web-Download:** eine Person ein Export zugleich (zweiter: 429 mit Satz), das ZIP höchstens 2 GB (`OpenFormatExport.MaxBytes`, danach 413); Steuerzeichen unter U+0020 (außer Zeilenumbruch und Tab) fallen aus dem Text beider SVG-Schreiber.
+
 - **F3 Tempo:** `PerformanceBudgetTests` (Kern, nur wo SQLite da ist, also im Mac-Lauf der CI): ein Heft mit 800 Seiten öffnet (Seitenliste und Striche der ersten Seite) unter 0,5 s, die Suche (auch nach Wortanfang) antwortet unter 0,2 s, ein Strich auf Seite 700 kostet höchstens das Dreifache und unter 20 ms wie auf Seite 1, die Striche der Seite 700 lesen unter 0,1 s. **Nicht gemessen und nicht als Test gebaut:** das Blättern eines PDFs mit 800 Seiten und das Zeichnen einer Seite am Bildschirm (Gerät); dafür sorgen `LazyVStack` und das Zeichnen auf Bedarf (`PDFPages`), die Texterkennung läuft erst sechs Sekunden nach dem letzten Strich und nie im Weg des Strichs. Sind die Grenzen auf dem Runner zu knapp, bitte die Meldung der CI schicken, dann wird nachgestellt.
 - **F4 Deutsche Schrift:** [PRUEFLISTE-DEUTSCHE-SCHRIFT.md](PRUEFLISTE-DEUTSCHE-SCHRIFT.md) für den Eigentümer; das Ergebnis kommt in STATUS.md (Abschnitt „Deutsche Schrift“, heute „Offen“).
 
@@ -76,6 +128,7 @@ Keine neue Entscheidung nötig. **App-Teile nur übersetzt (CI) und im Kern gete
   - **Lernmodus:** Jeder Lernmodus aus „Lernen“ (auch das Abschreiben) schließt zuerst alle Streifen (`AppModel.startLearning`).
   - **Halbe Karte:** Die gemerkte Vorderseite hat einen Knopf „Karteikarte abbrechen“ im Lasso und fällt weg, wenn sie die Seite oder das Heft wechselt oder sich ab- oder anmeldet; ihr Bild wird vom iPad gelöscht und nicht mehr gesendet (`SQLiteStore.forgetAsset`). Beim Löschen einer Karte (auch mit ihrem Fach) gehen ihre Bilder vom iPad. **Offen:** Der Server hat keinen Weg, eine Datei zu löschen; schon hochgeladene Bilder gelöschter Karten bleiben dort liegen (sie gehören der Person und werden nur ihr ausgeliefert), bis es eine Aufräumung gibt.
   - **KI-Schalter:** Die letzte Antwort des Servers liegt je Konto (`aiEnabled|Server|Person`), nicht für alle gleich; im Web springt der Schalter bei jedem Fehler (auch ohne Netz) zurück und sagt es.
+  - **Halbe Karte, Nachtrag:** `finishHandwrittenCard` nimmt die gemerkte Vorderseite (setzt `cardFrontImageID` auf nil) vor dem Speichern der Rückseite; ein Abbrechen in dieser Zeit löscht das Bild nicht mehr, auf das die Karte zeigt. Misslingt das Speichern der Rückseite, wartet die Vorderseite wieder. Wird die Vorderseite verworfen, weil Seite, Heft oder Konto wechseln (nicht beim eigenen Abbrechen), sagt die App kurz „Die Vorderseite der Karteikarte ist verworfen.“ (`cancelCardFront(announce:)`, `notice`). Nicht am iPad geprüft.
 
 ## Phase C des Plans bis 1.0: Seiten, Papier und Ordnung (29.11.2026, Branch `build/c-seiten`, abgezweigt von `build/b-schreiben`)
 
@@ -95,6 +148,7 @@ Keine neue Entscheidung des Eigentümers nötig (der Plan legt alles fest). **Nu
   - **Seite:** Eine andere Vorlage zeigt sich sofort (die Bilder laden auch, wenn sich `customPaper` ändert, nicht nur bei einer neuen Datei); die Zeichenfläche übernimmt eine neue Größe auch im laufenden Blatt (`contentSize` in `updateUIView`). **PDF-Links nehmen den Stift nicht mehr weg:** Ein Tippen mit dem Finger auf die Zeichenfläche (eigene Tipp-Geste nur für Finger, `allowedTouchTypes` direkt) öffnet den Link an dieser Stelle; der Stift schreibt darüber. Die Flächen über der Seite sind nur noch für VoiceOver da. **Am iPad prüfen:** auf einem PDF mit Links mit dem Stift über einen Link schreiben (es entsteht ein Strich) und mit dem Finger auf ihn tippen (er öffnet sich).
   - **Doppelseite:** Die aktuelle Seite ist die, auf der sie schreibt oder tippt (auch die rechte); Blättern macht die erste Seite der Zeile zur aktuellen, außer sie ist schon auf der anderen Seite dieser Zeile. Die Liste scrollt zu Zeilen (`scrolledRowID`), eine rechte Seite als Ziel (Seitenleiste, Raster, Link) führt zu ihrer Zeile; ob zwei Seiten nebeneinander stehen, entscheidet die Einstellung **und** die Breite.
   - **Kleines:** Die Hefte im Baum der Seitenleiste und die Zahlen je Ordner folgen jeder Änderung an Heften (`reloadNotebooks`), nicht nur dem vollen Neuladen; die Miniatur einer Seite mit Vorlage zeigt die Vorlage (bis sie da ist, ein leeres Blatt, nie die Linien, die sie ersetzt); jede Zeile des Inhaltsverzeichnisses hat eine eigene Kennung (`OutlineEntry.position`), auch zwei Kapitel gleichen Namens auf einer Seite.
+  - **Zeichenfläche (Review C7):** Die Größe der Zeichenfläche (`contentSize`, in Punkten des Zooms) wird nur noch gesetzt, wenn sich die logische Seitengröße ändert (dann bei Zoom 1, danach wieder der Maßstab), nicht mehr bei jeder Aktualisierung. **Am iPad prüfen:** in der rechten unteren Ecke einer Seite schreiben, nachdem ihre Größe geändert wurde und nachdem sich die Werkzeugleiste geändert hat (Doppelseite, Auswahl an und aus): der Strich entsteht auch dort, die Fläche ist nicht beschnitten.
 
 ## Phase B des Plans bis 1.0: Schreiben wie in GoodNotes, nur ruhiger (28.11.2026, Branch `build/b-schreiben`, abgezweigt von `build/a-verlaesslichkeit`)
 
@@ -115,8 +169,8 @@ Entscheidungen des Eigentümers vom 28.11.2026: **B4** ein eigenes Lasso, zuerst
 ## Worum es geht
 
 Ein Ersatz für GoodNotes für eine Schülerin der praxisintegrierten Erzieherausbildung: iPad-App (SwiftUI, PencilKit), eigener Server (.NET, PostgreSQL),
-Web-Ansicht, KI-Hilfen über Codex, Noten, Stundenplan, Sicherungen. Der Eigentümer ist zugleich Admin. Das Projekt heißt seit dem 29.11.2026 **School Notes** (vorher JuNotes, geplant war `notes`; was umbenannt ist und was bleibt: SCOPE.md) und zieht schrittweise
-auf die gemeinsame Basis um (Entscheidungen vom 24.11.2026 in SCOPE.md).
+Web-Ansicht, KI-Hilfen über Codex, Noten, Stundenplan, Sicherungen. Der Eigentümer ist zugleich Admin. Das Projekt heißt seit dem 29.11.2026 **School Notes** (vorher JuNotes, geplant war `notes`; was umbenannt ist und was bleibt: PLAN-1.0.md) und zieht schrittweise
+auf die gemeinsame Basis um (Entscheidungen vom 24.11.2026 in PLAN-1.0.md).
 
 ## Was fertig ist
 
@@ -231,7 +285,7 @@ Daten und werden ebenso über das Objektmodell gesetzt; `app.css` hat die eine F
 Geprüft im Browser mit Testdaten: Bibliothek, Ordner, Heft, Seite (mit Strichen, Objekt, Lösung, Ergänzungen), Whiteboard, Scan, Noten, Karten, Suche, bei breit und 390 px, hell und dunkel (das Blatt bleibt hell). Tests: `WebPagesTests` (Texte vollständig und gleich in beiden Sprachen,
 keine Markup-Erzeugung, keine eigene Farbe). **Fehlt dem Baukasten etwas, das auch andere Apps brauchen würden?** Zwei Kleinigkeiten, die ich hier gelöst habe und nenne: ein Kachelraster mit Titelbild (hier `.cover` und `.tile.notebook`) und ein Abschnittstitel (`.section-title`).
 
-**Änderung nach dem Urteil des Orchestrators (25.11.2026):** Der **Stundenplan ist nicht in Meilenstein 2.** Die Wege `timetable` und `news`, die Seite, der Menüpunkt, die Texte, der Test und die Bilder dazu sind wieder entfernt; er kommt mit Meilenstein 4 (SCOPE.md). Die Suchseite sagt in einem Satz, dass der Text in den Seiten noch nicht durchsucht wird.
+**Änderung nach dem Urteil des Orchestrators (25.11.2026):** Der **Stundenplan ist nicht in Meilenstein 2.** Die Wege `timetable` und `news`, die Seite, der Menüpunkt, die Texte, der Test und die Bilder dazu sind wieder entfernt; er kommt mit Meilenstein 4 (PLAN-1.0.md). Die Suchseite sagt in einem Satz, dass der Text in den Seiten noch nicht durchsucht wird.
 Die Verwaltung zeigt, wenn die Zuweisung der alten Hefte gescheitert ist (`claimFailed` in der Übersicht, mit dem Hinweis auf Neustart nach Behebung); die Meldung im Protokoll sagt dasselbe. Test: `SecurityFindingsTests.A_claim_that_fails_…` (503 und Hinweis) und `…A_lock_hits_the_one_address_and_no_other`.
 
 ### Scheibe 2c und 2d: die Verwaltung im Baukasten, keine Razor-Seite mehr (25.11.2026)
@@ -386,7 +440,7 @@ Entwurf: ARCHITECTURE 10.1 („Ablösen des alten Tokens“, „Verwaltung der G
 - Öffentliches Repository ohne persönliche Angaben; Schulname und Adressen nur in `LOCAL.md`; Commits als `Juloc`.
 - Kostenloses Apple-ID-Sideloading, kein Mac, die CI baut.
 - Zugangsdaten tippt immer der Eigentümer selbst.
-- Die Entscheidungen 1 bis 8 vom 24.11.2026 (SCOPE.md).
+- Die Entscheidungen 1 bis 8 vom 24.11.2026 (PLAN-1.0.md).
 - Orchestrator, 24.11.2026: `notes` bleibt auf net11 (wenn die Probe grün ist); `notes` zählt die KI pro Person selbst; Besitzer leer = „erster Administrator“;
   `/api/v1` ist eine eigene Tür; der Hub-Schlüssel wird in der Verwaltung eingetragen, nicht in der Umgebung; Web-App als Seiten der Basis, Razor fällt weg.
 - Orchestrator, 24.11.2026: **`base/` wird mit dem Analyselevel der Basis (`latest`) übersetzt, unser Code bleibt bei `latest-recommended` mit Warnungen als Fehler** (Bedingung auf den Projektpfad in
@@ -537,7 +591,7 @@ Stand 25.11.2026, nach beiden Sicherheitsprüfungen. **Nichts davon ist an der l
 
 **Ohne Änderung der Compose-Datei und der Volumes:** Der Schlüssel der Basis liegt im Volume unter `/data/base` (das Image setzt `BASE_DATA`), die Datenbankverbindung bleibt `ConnectionStrings__JuNotes`, die Werte `Admin__Password`/`Web__Password`/`UNTIS_*` werden nicht mehr gelesen (harmlos).
 
-### Schritt 0: zwei Antworten des Eigentümers (**beantwortet am 25.11.2026: Fall B1 und Ja**, siehe SCOPE.md 9 und 10)
+### Schritt 0: zwei Antworten des Eigentümers (**beantwortet am 25.11.2026: Fall B1 und Ja**, siehe PLAN-1.0.md 9 und 10)
 1. **Wem gehören die Hefte auf dem iPad?** (Fall A: der Person, die die Einrichtung abschließt: weiter. Fall B1: einer anderen Person: **diese** schließt die Einrichtung ab und wird erste Administratorin, der Eigentümer lädt sich danach ein. Fall B2: der Eigentümer schließt ab und gibt später ab: braucht die zurückgestellte Übergabe, **dann nicht einspielen**.) Die Zuweisung der alten Hefte gibt **alle** an die Person, die die Einrichtung abschließt, und ändert sich später nicht.
 2. **Sein Ja** zum Einspielen (Sicherung davor, Wartezeit der App, Rückweg bekannt).
 
@@ -689,7 +743,7 @@ angefasst.** Das ist ein offener Betriebspunkt, kein Auftrag an diese Sitzung.
 - **Nie auf einem iPad gestartet.** Weder Pencil-Gefühl noch Oberfläche sind am Gerät geprüft; die App ist nur übersetzt.
 - **Sideloading:** Die Anmeldung in SideStore 0.6.x scheitert (503, ADI −45063); die Alpha 0.7.0 ist geladen, das Ergebnis offen.
 - **Stundenplan:** Es gibt keine Quelle. Kein Kalender-Link hinterlegt; der WebUntis-Client ist ungeprüft gegen die echte Schule und widerspricht den
-  Schulregeln (SCOPE.md).
+  Schulregeln (PLAN-1.0.md).
 - **Sicherungsziel** (`BACKUP_COPY_TO`) ist nicht gesetzt: Sicherungen liegen nur im Volume des Servers.
 - **Alte Geschichte bei GitHub:** Der alte Commit ist über seine Prüfsumme weiter lesbar, und `refs/pull/1…6/head` zeigen auf alte Stände. Das entfernt nur
   der GitHub-Support. Ein Spiegel der alten Geschichte liegt im Arbeitsordner der Sitzung (Zwischenspeicher) und ist zu löschen, sobald der Eigentümer

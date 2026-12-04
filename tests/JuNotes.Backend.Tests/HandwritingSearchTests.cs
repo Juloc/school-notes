@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using Base.Accounts;
 using JuNotes.Backend.Data.Sync;
 using JuNotes.Backend.Service;
 using Microsoft.Extensions.DependencyInjection;
@@ -139,6 +140,24 @@ namespace JuNotes.Backend.Tests
             revoke.Headers.Add("Origin", "http://localhost");
             Assert.Equal(HttpStatusCode.NoContent, (await scene.AdaClient.SendAsync(revoke)).StatusCode);
             Assert.Empty(await SearchAsync(scene.BeaClient, "Nenner"));
+        }
+
+        [RequiresDatabaseFact]
+        public async Task The_handwriting_of_a_blocked_owner_is_not_found_through_a_share_and_is_found_again_when_she_is_unblocked()
+        {
+            await using var scene = await StartAsync();
+            var share = new HttpRequestMessage(HttpMethod.Post, new Uri($"/api/web/v1/notebooks/{Notebook}/shares", UriKind.Relative)) { Content = new StringContent($$"""{"recipientId":"{{scene.Bea}}"}""", Encoding.UTF8, "application/json") };
+            share.Headers.Add("X-Base", "1");
+            share.Headers.Add("Origin", "http://localhost");
+            Assert.Equal(HttpStatusCode.OK, (await scene.AdaClient.SendAsync(share)).StatusCode);
+            Assert.Single(await SearchAsync(scene.BeaClient, "Nenner"));
+
+            var users = scene.Host.Services.GetRequiredService<UserStore>();
+            await users.SetStateAsync(scene.Ada, PersonState.Blocked);
+            Assert.Empty(await SearchAsync(scene.BeaClient, "Nenner"));
+
+            await users.SetStateAsync(scene.Ada, PersonState.Active);
+            Assert.Single(await SearchAsync(scene.BeaClient, "Nenner"));
         }
     }
 }
