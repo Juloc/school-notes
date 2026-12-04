@@ -249,6 +249,15 @@ public actor SQLiteStore: SyncStore {
     }
 
     /// What text recognition found on a page, nil if it has not run yet.
+    /// Puts the recognised text into the page itself (PLAN-1.0 G1), so it goes to the server with the page and the web can search it. Nothing is written when it is as it was.
+    /// True when the page changed (and so goes to the server), false when the text was as it was.
+    @discardableResult
+    public func syncRecognizedText(pageID: UUID, text: String) throws -> Bool {
+        guard let page = try page(id: pageID), let changed = page.settingRecognizedText(text) else { return false }
+        try put(changed)
+        return true
+    }
+
     public func indexedText(pageID: UUID) throws -> String? {
         try database.query("select body from page_text where page_id = ?", [.text(pageID.uuidString)]) { $0.text(0) }.first.flatMap { $0 }
     }

@@ -293,3 +293,21 @@ struct HandwrittenCardTests {
         #expect(strip.width == 240 && strip.height == 44)
     }
 }
+
+struct RecognizedTextTests {
+    @Test func theRecognisedTextTravelsInThePageAndOnlyAChangeIsAChange() throws {
+        let page = Page(notebookID: UUID(), sort: "a")
+        #expect(page.settingRecognizedText("   ") == nil)                       // nothing there, nothing read: no change
+        let read = try #require(page.settingRecognizedText("  Zähler und Nenner \n"))
+        #expect(read.recognizedText == "Zähler und Nenner")
+        #expect(read.settingRecognizedText("Zähler und Nenner") == nil)           // the same again: nothing to send
+        #expect(read.settingRecognizedText("")?.recognizedText == nil)            // the page was erased: the text goes too
+        let record = SyncRecord(kind: .page, id: read.id, parentID: read.notebookID, payload: try read.change().payload, deleted: false, seq: 1)
+        #expect(try Page.decode(record).recognizedText == "Zähler und Nenner")
+    }
+
+    @Test func aLongTextIsCut() {
+        let page = Page(notebookID: UUID(), sort: "a")
+        #expect(page.settingRecognizedText(String(repeating: "a", count: 50_000))?.recognizedText?.count == Page.maximumRecognizedText)
+    }
+}

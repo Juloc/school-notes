@@ -395,11 +395,13 @@ public struct Page: SyncEntity {
     public var customPaper: CustomPaper?
     /// A name for the bookmark of this page, shown in the outline of the notebook (PLAN-1.0 C5).
     public var bookmarkTitle: String?
+    /// The text the iPad read from her handwriting on this page, kept so the server can search it (PLAN-1.0 G1). Only the iPad writes it; at most `maximumRecognizedText` characters.
+    public var recognizedText: String?
 
     public var unknownFields: [String: JSONValue] = [:]
     public var parentID: UUID? { notebookID }
 
-    public init(id: UUID = UUID(), notebookID: UUID, sort: String, template: PageTemplate? = nil, content: PageContent = .drawing, autoCreated: Bool = false, heading: String? = nil, printedText: String? = nil, solution: String? = nil, additions: [String] = [], trashedAt: Date? = nil, bookmarked: Bool = false, pageSize: PageSizeKind? = nil, landscape: Bool? = nil, customPaper: CustomPaper? = nil, bookmarkTitle: String? = nil) {
+    public init(id: UUID = UUID(), notebookID: UUID, sort: String, template: PageTemplate? = nil, content: PageContent = .drawing, autoCreated: Bool = false, heading: String? = nil, printedText: String? = nil, solution: String? = nil, additions: [String] = [], trashedAt: Date? = nil, bookmarked: Bool = false, pageSize: PageSizeKind? = nil, landscape: Bool? = nil, customPaper: CustomPaper? = nil, bookmarkTitle: String? = nil, recognizedText: String? = nil) {
         self.id = id
         self.notebookID = notebookID
         self.sort = sort
@@ -416,9 +418,10 @@ public struct Page: SyncEntity {
         self.landscape = landscape
         self.customPaper = customPaper
         self.bookmarkTitle = bookmarkTitle
+        self.recognizedText = recognizedText
     }
 
-    enum CodingKeys: String, CodingKey, CaseIterable { case sort, template, content, autoCreated, heading, printedText, solution, additions, trashedAt, bookmarked, pageSize, landscape, customPaper = "paper", bookmarkTitle }
+    enum CodingKeys: String, CodingKey, CaseIterable { case sort, template, content, autoCreated, heading, printedText, solution, additions, trashedAt, bookmarked, pageSize, landscape, customPaper = "paper", bookmarkTitle, recognizedText }
     public static let knownKeys = Set(CodingKeys.allCases.map(\.stringValue))
 
     public init(from decoder: any Decoder) throws {
@@ -439,6 +442,7 @@ public struct Page: SyncEntity {
         landscape = try values.decodeIfPresent(Bool.self, forKey: .landscape)
         customPaper = (try? values.decodeIfPresent(CustomPaper.self, forKey: .customPaper)) ?? nil
         bookmarkTitle = try values.decodeIfPresent(String.self, forKey: .bookmarkTitle)
+        recognizedText = try values.decodeIfPresent(String.self, forKey: .recognizedText)
     }
 
     public static func decode(_ record: SyncRecord) throws -> Page {
@@ -476,6 +480,18 @@ extension Stroke {
 }
 
 extension Page {
+    public static let maximumRecognizedText = 30_000
+
+    /// The page with this recognised text, or nil when that changes nothing (the text is the same, or empty and there was none). Empty text clears it; a long text is cut.
+    public func settingRecognizedText(_ text: String) -> Page? {
+        let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let value: String? = clean.isEmpty ? nil : String(clean.prefix(Self.maximumRecognizedText))
+        guard value != recognizedText else { return nil }
+        var copy = self
+        copy.recognizedText = value
+        return copy
+    }
+
     /// The files this page needs on a device: its scan or PDF and the file of a template of her own used as the paper (PLAN-1.0 C3).
     public var assetIDs: [UUID] {
         var ids: [UUID] = []

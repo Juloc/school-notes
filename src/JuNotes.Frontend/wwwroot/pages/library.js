@@ -4,6 +4,7 @@ import { h, icon, api, field, emptyState, badge, notice } from '/base/base.js';
 import { API, listAll, coverEl, dotEl, pictureEl } from './util.js';
 import { shareDialog } from './shares.js';
 import { resetDialog } from './history.js';
+import { writeButton } from './draw.js';
 
 const folderIcon = (folder) => (folder.isSubject ? 'file' : 'folder');
 
@@ -121,6 +122,8 @@ async function showPage(id, shared) {
     if (page.printedText) sheet.append(h('div', { class: 'printed', text: page.printedText }));
   }
   const body = h('div', { class: 'page stack' }, sheet);
+  // writing on the page (PLAN-1.0 G2): only on her own pages, not on a shared one and not on a whiteboard
+  if (!shared && !board) body.prepend(h('div', { class: 'cluster' }, writeButton({ sheet, layer, view, page })));
   if (!board && page.solution) body.append(h('details', { class: 'card' }, h('summary', { text: t('lib.solution') }), h('p', { class: 'pre', text: page.solution })));
   if (!board && page.additions.length) body.append(h('section', { class: 'card stack s' }, h('h2', { class: 'card-title', text: t('lib.additions') }), page.additions.map((a) => h('p', { class: 'pre', text: a }))));
   const link = (target, label, ic) => (target
@@ -135,9 +138,18 @@ export async function searchPage({ q }) {
   const result = await api('GET', `${API}/search?q=${encodeURIComponent(term)}`);
   const body = h('div', { class: 'page stack l' }, searchField());
   body.querySelector('input').value = term;
-  if (!result.folders.length && !result.notebooks.length) body.append(emptyState({ icon: 'search', title: t('lib.noHits.title'), text: t('lib.noHits.text') }));
+  const hits = result.pages || [];
+  if (!result.folders.length && !result.notebooks.length && !hits.length) body.append(emptyState({ icon: 'search', title: t('lib.noHits.title'), text: t('lib.noHits.text') }));
   if (result.folders.length) body.append(h('section', { class: 'stack s' }, h('h2', { class: 'section-title', text: t('lib.folders') }), h('div', { class: 'tiles' }, result.folders.map(folderTile))));
   if (result.notebooks.length) body.append(h('section', { class: 'stack s' }, h('h2', { class: 'section-title', text: t('lib.notebooks') }), h('div', { class: 'tiles' }, result.notebooks.map((n) => notebookTile(n)))));
+  // pages whose handwriting holds the words, with the words around the find (PLAN-1.0 G1)
+  if (hits.length) {
+    body.append(h('section', { class: 'stack s' }, h('h2', { class: 'section-title', text: t('lib.pagesFound') }), h('div', { class: 'list' }, hits.map((hit) => h('a', { class: 'row', href: `#/${hit.shared ? 'shared/' : ''}page/${hit.pageId}` },
+      h('span', { class: 'row-main' },
+        h('span', { class: 'row-title', text: hit.notebookTitle }),
+        h('span', { class: 'row-sub' }, hit.before, hit.match ? h('mark', { text: hit.match }) : null, hit.after)),
+      h('span', { class: 'row-end' }, hit.shared ? badge(t('lib.sharedBadge')) : null, icon('right')))))));
+  }
   body.append(notice(t('lib.searchNote')));
   return { title: t('lib.searchTitle', { q: term }), back: '#/', body };
 }
