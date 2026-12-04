@@ -19,7 +19,12 @@ final class PDFPages {
 
     /// The page as an image `width` points wide, sharp enough for a retina screen. PDFKit takes care of the page's own rotation.
     func image(assetID: UUID, pageIndex: Int, width: CGFloat) -> UIImage? {
-        guard let page = document(assetID)?.page(at: pageIndex) else { return nil }
+        document(assetID).flatMap { Self.image(in: $0, pageIndex: pageIndex, width: width) }
+    }
+
+    /// The same for a document that is not the shared one, so a task off the main actor (the export) can draw with a document of its own.
+    nonisolated static func image(in document: PDFDocument, pageIndex: Int, width: CGFloat) -> UIImage? {
+        guard let page = document.page(at: pageIndex) else { return nil }
         let box = page.bounds(for: .cropBox)
         guard box.width > 0, box.height > 0 else { return nil }
         let pixels = CGSize(width: width * 2, height: width * 2 * box.height / box.width)
@@ -28,7 +33,11 @@ final class PDFPages {
 
     /// The table of contents of a PDF, flattened, with the level of each chapter (PLAN-1.0 C4).
     func outline(_ assetID: UUID) -> [PDFOutlineItem] {
-        guard let document = document(assetID), let root = document.outlineRoot else { return [] }
+        document(assetID).map { Self.outline(of: $0) } ?? []
+    }
+
+    nonisolated static func outline(of document: PDFDocument) -> [PDFOutlineItem] {
+        guard let root = document.outlineRoot else { return [] }
         var items: [PDFOutlineItem] = []
         func walk(_ node: PDFOutline, level: Int) {
             for index in 0..<node.numberOfChildren {

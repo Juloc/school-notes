@@ -45,6 +45,15 @@ struct SettingsView: View {
                 }
 
                 Section {
+                    Button("Alle Hefte als ZIP", systemImage: "doc.zipper") { Task { working = true; if let url = await model.exportOpenFormat() { model.shareItem = ShareItem(url: url) }; working = false } }
+                        .disabled(working)
+                } header: {
+                    Text("Mitnehmen")
+                } footer: {
+                    Text("Eine Datei mit allen Heften: je Heft eine Beschreibung, jede Seite als Bild (SVG) und die Dateien dazu. Du brauchst kein Programm von uns, um sie zu lesen. Gesperrte Hefte fehlen.")
+                }
+
+                Section {
                     Toggle("Formen begradigen", isOn: $snapShapes)
                     Toggle("Seitenleiste beim Schreiben ausblenden", isOn: $hideSidebarWhileWriting)
                 } header: {

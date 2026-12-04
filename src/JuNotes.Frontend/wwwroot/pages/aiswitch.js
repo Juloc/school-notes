@@ -32,3 +32,9 @@ export function aiCard() {
   }).catch(() => state.replaceChildren());
   return card;
 }
+
+/* The open format (PLAN-1.0 F2): everything of this person as a ZIP anybody can read without the app. */
+export function exportCard() {
+  return h('section', { class: 'card stack s' }, h('h2', { class: 'card-title', text: t('export.title') }), h('p', { class: 'muted', text: t('export.text') }),
+    h('div', { class: 'cluster' }, h('a', { class: 'btn outline', href: `${API}/export`, download: '' }, t('export.all'))));
+}

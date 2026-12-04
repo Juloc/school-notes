@@ -90,17 +90,16 @@ extension AppModel {
 
     /// The notebook as a PDF file in the temporary folder, for the share sheet.
     func exportPDF(_ notebook: Notebook, only pageIDs: Set<UUID>? = nil) async -> URL? {
-        guard let data = try? await NotebookExporter.pdf(for: notebook, store: store, only: pageIDs) else {
-            notice = "Das PDF konnte nicht erstellt werden."
-            return nil
-        }
+        guard beginExport("PDF wird vorbereitet") else { return nil }
+        defer { endExport() }
         let name = notebook.title.map { $0.isLetter || $0.isNumber || $0 == " " || $0 == "-" ? $0 : Character("_") }
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(String(name.prefix(80)) + ".pdf")
+        let progress: @Sendable (String) -> Void = { [weak self] text in Task { @MainActor in self?.reportExport(text) } }
         do {
-            try data.write(to: url, options: .atomic)
+            try await NotebookExporter.pdf(for: notebook, store: store, only: pageIDs, to: url, progress: progress)
             return url
         } catch {
-            notice = "Das PDF konnte nicht gespeichert werden."
+            notice = "Das PDF konnte nicht erstellt werden."
             return nil
         }
     }
