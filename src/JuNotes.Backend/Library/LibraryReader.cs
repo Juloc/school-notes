@@ -66,10 +66,12 @@ namespace JuNotes.Backend.Library
             return result.OrderBy(subject => subject.Sort).ThenBy(subject => subject.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
         }
 
-        public async Task<IReadOnlyList<NotebookInfo>> NotebooksAsync(CancellationToken ct)
+        public Task<IReadOnlyList<NotebookInfo>> NotebooksAsync(CancellationToken ct) => NotebooksAsync(null, ct);
+
+        private async Task<IReadOnlyList<NotebookInfo>> NotebooksAsync(Guid? only, CancellationToken ct)
         {
             var result = new List<NotebookInfo>();
-            foreach (var (id, parent, payload) in await ReadAsync("notebook", null, ct))
+            foreach (var (id, parent, payload) in await ReadAsync("notebook", null, ct, only))
             {
                 if (IsTrashed(payload))
                 {
@@ -89,7 +91,7 @@ namespace JuNotes.Backend.Library
             return result.OrderBy(notebook => notebook.CreatedAt).ThenBy(notebook => notebook.Title, StringComparer.CurrentCultureIgnoreCase).ToList();
         }
 
-        public async Task<NotebookInfo?> NotebookAsync(Guid id, CancellationToken ct) => (await NotebooksAsync(ct)).FirstOrDefault(notebook => notebook.Id == id);
+        public async Task<NotebookInfo?> NotebookAsync(Guid id, CancellationToken ct) => (await NotebooksAsync(id, ct)).FirstOrDefault(notebook => notebook.Id == id);
 
         public async Task<IReadOnlyList<PageInfo>> PagesAsync(Guid notebookId, CancellationToken ct)
         {

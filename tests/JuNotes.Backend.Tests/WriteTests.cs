@@ -44,6 +44,8 @@ namespace JuNotes.Backend.Tests
 
             public HttpClient Bea { get; set; } = null!;
 
+            public Guid BeaId { get; set; }
+
             public string AdaDevice { get; set; } = null!;
 
             public string BeaDevice { get; set; } = null!;
@@ -79,6 +81,7 @@ namespace JuNotes.Backend.Tests
             var (bea, beaClient) = await host.SignedInPersonAsync("member");
             scene.Ada = adaClient;
             scene.Bea = beaClient;
+            scene.BeaId = bea;
             var sync = host.Services.GetRequiredService<SyncService>();
             await sync.PushAsync(new PushRequest(
             [
@@ -210,7 +213,7 @@ namespace JuNotes.Backend.Tests
             Assert.Equal(HttpStatusCode.OK, (await scene.Ada.SendAsync(Post($"/api/web/v1/pages/{Page}/strokes", body))).StatusCode);
             Assert.Equal(HttpStatusCode.BadRequest, (await scene.Ada.SendAsync(Post($"/api/web/v1/pages/{Page}/strokes", $$"""{"strokes":[{{Long(4001)}}]}"""))).StatusCode);
             // more than the endpoint takes in one request: the body limit answers
-            Assert.Equal(HttpStatusCode.RequestEntityTooLarge, (await scene.Ada.SendAsync(Post($"/api/web/v1/pages/{Page}/strokes", $$"""{"strokes":[{{Long(4000)}},{{Long(4000)}},{{Long(4000)}},{{Long(4000)}}]}"""))).StatusCode);
+            Assert.Equal(HttpStatusCode.RequestEntityTooLarge, (await scene.Ada.SendAsync(Post($"/api/web/v1/pages/{Page}/strokes", $$"""{"strokes":[{{Long(4000)}},{{Long(4000)}},{{Long(4000)}},{{Long(4000)}},{{Long(4000)}}]}"""))).StatusCode);
         }
 
         [RequiresDatabaseFact]
@@ -261,6 +264,31 @@ namespace JuNotes.Backend.Tests
         {
             await using var command = scene.Database.Data.CreateCommand($"select owner_id::text from entities where id = '{Page}'");
             return (string)(await command.ExecuteScalarAsync())!;
+        }
+
+        [RequiresDatabaseFact]
+        public async Task A_restore_that_is_sent_twice_gives_one_stroke()
+        {
+            await using var scene = await StartAsync();
+            Assert.Equal(HttpStatusCode.OK, (await scene.Ada.SendAsync(Post($"/api/web/v1/pages/{Page}/strokes/remove", $$"""{"ids":["{{FirstStroke}}"]}"""))).StatusCode);
+            var body = $$"""{"restore":["{{FirstStroke}}"]}""";
+            var one = await ReadAsync(await scene.Ada.SendAsync(Post($"/api/web/v1/pages/{Page}/strokes", body)));
+            var two = await ReadAsync(await scene.Ada.SendAsync(Post($"/api/web/v1/pages/{Page}/strokes", body)));      // the answer of the first was lost
+            Assert.Equal(one.GetProperty("restored")[0].GetProperty("id").GetString(), two.GetProperty("restored")[0].GetProperty("id").GetString());
+            Assert.Equal(1, await scene.CountAsync($"select count(*) from entities where kind = 'stroke' and not deleted and parent_id = '{Page}'"));
+        }
+
+        [RequiresDatabaseFact]
+        public async Task A_page_shared_read_only_is_not_written_on_by_the_one_it_is_shared_with()
+        {
+            await using var scene = await StartAsync();
+            var shared = await scene.Ada.SendAsync(Post($"/api/web/v1/notebooks/{Notebook}/shares", $$"""{"recipientId":"{{scene.BeaId}}"}"""));
+            Assert.Equal(HttpStatusCode.OK, shared.StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, (await scene.Bea.SendAsync(Post($"/api/web/v1/pages/{Page}/strokes", $$"""{"strokes":[{{Line}}]}"""))).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, (await scene.Bea.SendAsync(Post($"/api/web/v1/pages/{Page}/strokes/remove", $$"""{"ids":["{{FirstStroke}}"]}"""))).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, (await scene.Bea.SendAsync(Post($"/api/web/v1/pages/{Page}/strokes", $$"""{"restore":["{{FirstStroke}}"]}"""))).StatusCode);
+            Assert.Equal(1, await scene.CountAsync($"select count(*) from entities where kind = 'stroke' and not deleted and parent_id = '{Page}'"));
+            Assert.Equal(1, await scene.CountAsync("select count(*) from entities where kind = 'stroke'"));
         }
 
         [RequiresDatabaseFact]
