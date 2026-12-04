@@ -157,16 +157,16 @@ Nichts aus einer anderen Sitzung ist eine Erlaubnis des Eigentümers (C-05).
 Die Reihenfolge folgt den Abhängigkeiten. Punkte mit **Entscheidung** werden vor dem Bau dieser Scheibe dem Eigentümer vorgelegt (Vorschlag steht dabei).
 Nach jeder Phase probiert der Eigentümer am iPad, was sie als „nicht geprüft“ nennt.
 
-| Phase | Stand (30.11.2026) |
+| Phase | Stand (4.12.2026) |
 |---|---|
 | A Verlässlichkeit | auf `main` (PR #13), geprüft; am iPad nicht ausprobiert |
 | B Schreiben | auf `main` (PR #14), geprüft; am iPad nicht ausprobiert |
-| C Seiten und Ordnung | PR #15 gegen `dev`, Korrekturen aus der Prüfung drin, zweite Prüfung läuft |
-| D Lernen | PR #16, Korrekturen aus der Prüfung drin, zweite Prüfung läuft |
-| E KI über den Hub | gebaut, noch nicht geprüft |
-| F Export und Tempo | gebaut, noch nicht geprüft |
-| G Web | G1 und G2 gebaut, noch nicht geprüft; G3 wartet auf die Basis |
-| H Teilen | angefangen |
+| C Seiten und Ordnung | auf `dev`, geprüft |
+| D Lernen | auf `dev`, geprüft |
+| E KI über den Hub | auf `dev`, geprüft |
+| F Export und Tempo | auf `dev` (PR #18), geprüft |
+| G Web | G1 und G2 geprüft, Korrekturen laufen; G3 wird der Umzug auf Basis 1.4.0 ([BASE-MOVE.md](BASE-MOVE.md)) |
+| H Teilen | H1 und H2 gebaut (PR #20), nicht geprüft; H3 wartet auf den Eigentümer |
 | I, J, K | offen |
 
 ### Phase A: Verlässlichkeit zuerst
@@ -208,8 +208,8 @@ Nach jeder Phase probiert der Eigentümer am iPad, was sie als „nicht geprüft
 ### Phase G: Web
 
 - **G1 Handschriftsuche im Web** (der erkannte Text geht additiv in den Abgleich), **G2 im Browser schreiben** (früher Meilenstein 8).
-- **G3 Neues Aussehen mit der aktuellen Basis.** Erst die Basis holen (`scripts/sync-base.sh`, Version live nachsehen), dann nach dem Weg von caddy: **je Seite
-  drei Entwürfe, der Eigentümer wählt**, dann bauen.
+- **G3 Neues Aussehen mit der aktuellen Basis.** Ersetzt durch den Umzug auf Basis 1.4.0 (4.12.2026): Plan, Schritte und offene Entscheidungen in
+  [BASE-MOVE.md](BASE-MOVE.md). Jede Seite zuerst als Entwurf an den Eigentümer, dann bauen.
 
 ### Phase H: Teilen und gemeinsam schreiben
 
