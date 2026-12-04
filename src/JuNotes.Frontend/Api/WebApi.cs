@@ -87,6 +87,13 @@ namespace JuNotes.Frontend.Api
 
             api.MapAiUsageForPerson();
 
+            // The open format (PLAN-1.0 F2): all notebooks of this person, or one, as a ZIP anybody can read; only her own (somebody else's notebook is a 404).
+            api.MapGet("/export", async (HttpContext ctx, OpenFormatExport export, TimeProvider time) => await Download(ctx, export, null, OpenFormatExport.FileName(null, time.GetUtcNow())));
+            api.MapGet("/notebooks/{id:guid}/export", async (Guid id, HttpContext ctx, OpenFormatExport export, Libraries libraries) =>
+                await Mine(ctx, libraries).NotebookAsync(id, ctx.RequestAborted) is { } notebook
+                    ? await Download(ctx, export, id, OpenFormatExport.FileName(notebook.Title, DateTimeOffset.UtcNow))
+                    : Error.NotFound().ToHttp());
+
             // Resetting a notebook to an earlier state (PLAN-1.0 A6): the moments to choose from, and the reset itself. Only the owner's own notebook; a shared one is not reset
             // by its reader.
             api.MapGet("/notebooks/{id:guid}/history", async (Guid id, HttpContext ctx, NotebookHistory history) =>
@@ -177,6 +184,54 @@ namespace JuNotes.Frontend.Api
         private static FolderDto Folder(SubjectInfo folder) => new(folder.Id, folder.Name, folder.Color, folder.Symbol, folder.Sort, folder.ParentId, folder.IsSubject);
 
         internal static NotebookDto Notebook(NotebookInfo notebook) => new(notebook.Id, notebook.SubjectId, notebook.Title, notebook.Type, notebook.Template, notebook.CreatedAt, notebook.Cover);
+
+        // Writes the ZIP straight into the answer, a file at a time, so a big library is not held in memory.
+        // One export per person at a time (a ZIP of a whole library costs a temporary file and a lot of reading); a second one while the first runs is refused. Another person is
+        // not held up by it.
+        internal static readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, bool> Exporting = new();
+
+        private static async Task<IResult> Download(HttpContext ctx, OpenFormatExport export, Guid? only, string fileName)
+        {
+            var person = ctx.Person().UserId;
+            if (!Exporting.TryAdd(person, true))
+            {
+                return Results.Problem("Es läuft schon ein Export. Warte, bis er fertig ist.", statusCode: 429);
+            }
+
+            try
+            {
+                return await DownloadAsync(ctx, export, person, only, fileName);
+            }
+            finally
+            {
+                Exporting.TryRemove(person, out _);
+            }
+        }
+
+        private static async Task<IResult> DownloadAsync(HttpContext ctx, OpenFormatExport export, Guid person, Guid? only, string fileName)
+        {
+            // The ZIP is written to a temporary file first (the writer of ZIP files works synchronously, which the server does not allow on the answer), then sent; the file
+            // is gone as soon as it is closed.
+            await using var temporary = new FileStream(Path.GetTempFileName(), FileMode.Create, FileAccess.ReadWrite, FileShare.None, 81920, FileOptions.DeleteOnClose);
+            try
+            {
+                if (!await export.WriteAsync(temporary, person, only, ctx.RequestAborted))
+                {
+                    return Error.NotFound().ToHttp();
+                }
+            }
+            catch (ExportTooLargeException)
+            {
+                return Results.Problem("Der Export ist zu groß für einen Download (über 2 GB). Lade einzelne Hefte herunter.", statusCode: 413);
+            }
+
+            temporary.Position = 0;
+            ctx.Response.ContentType = "application/zip";
+            ctx.Response.ContentLength = temporary.Length;
+            ctx.Response.Headers.ContentDisposition = $"attachment; filename=\"{fileName}\"";
+            await temporary.CopyToAsync(ctx.Response.Body, ctx.RequestAborted);
+            return Results.Empty;
+        }
 
         internal static PageDto Page(PageInfo page) => new(page.Id, page.NotebookId, page.Sort, page.ContentType, page.AssetId, page.PdfPageIndex, page.Heading, page.PrintedText, page.Solution, page.Additions, page.PaperAssetId, page.PaperAssetId is null ? null : page.PaperIsPdf ? "pdf" : "image");
 

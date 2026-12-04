@@ -45,4 +45,17 @@ struct StrokeTests {
         #expect(stroke.svgPath == "M0 0 L10.13 5.5 L20 0")
         #expect(Stroke(points: []).svgPath == "")
     }
+
+    @Test func theDirectPayloadDecodeGivesTheSameStrokeAsTheJSONValuePath() throws {
+        let points = (0..<60).map { StrokePoint(x: Double($0) * 1.5, y: Double($0) / 3, pressure: 0.4) }
+        let original = Stroke(id: UUID(), tool: .marker, color: "#ffcc00", width: 3, points: points)
+        let data = try JSONEncoder().encode(try EntityCoding.payload(original))
+        let id = UUID()
+        let viaTree = try Stroke.decode(SyncRecord(kind: .stroke, id: id, parentID: page, payload: try JSONDecoder().decode(JSONValue.self, from: data), seq: 0)).stroke
+        let direct = try Stroke.decodePayload(data, id: id)
+        #expect(direct == viaTree)
+        #expect(direct.id == id)
+        #expect(direct.points.count == 60)
+        #expect(throws: (any Error).self) { try Stroke.decodePayload(Data("{}".utf8), id: id) }
+    }
 }
