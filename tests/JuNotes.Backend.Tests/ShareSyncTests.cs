@@ -407,15 +407,15 @@ namespace JuNotes.Backend.Tests
         {
             await using var scene = await Scene.StartAsync();
             var pdf = FileCover.ToString().ToUpperInvariant();
-            await scene.PushAsync(scene.AsAda, Row("page", PageTwo, Shared, $$"""{"sort":"b","heading":"Seite zwei","content":{"type":"pdf","assetID":"{{pdf}}"}}"""));
+            await scene.PushAsync(scene.AsAda, Row("page", PageTwo, Shared, $$$"""{"sort":"b","heading":"Seite zwei","content":{"type":"pdf","assetID":"{{{pdf}}}"}}"""));
             await scene.ShareAsync(Shared, scene.Cleo, "write");
 
             // without the file, with another file, with the file under another name of the key: nothing is taken
             Assert.Equal(0, await scene.PushAsync(scene.AsCleo, Row("page", PageTwo, Shared, """{"sort":"b","heading":"Ohne"}""")));
-            Assert.Equal(0, await scene.PushAsync(scene.AsCleo, Row("page", PageTwo, Shared, $$"""{"sort":"b","content":{"type":"pdf","assetID":"{{FilePrivate}}"}}""")));
-            Assert.Equal(0, await scene.PushAsync(scene.AsCleo, Row("page", PageTwo, Shared, $$"""{"sort":"b","content":{"type":"pdf","assetID":"{{pdf}}"},"paper":{"assetID":"{{FilePrivate}}"}}""")));
+            Assert.Equal(0, await scene.PushAsync(scene.AsCleo, Row("page", PageTwo, Shared, $$$"""{"sort":"b","content":{"type":"pdf","assetID":"{{{FilePrivate}}}"}}""")));
+            Assert.Equal(0, await scene.PushAsync(scene.AsCleo, Row("page", PageTwo, Shared, $$$"""{"sort":"b","content":{"type":"pdf","assetID":"{{{pdf}}}"},"paper":{"assetID":"{{{FilePrivate}}}"}}""")));
             // the same file (in any case) with a new heading is taken, and a page of the writer with no file as before
-            Assert.Equal(1, await scene.PushAsync(scene.AsCleo, Row("page", PageTwo, Shared, $$"""{"sort":"b","heading":"Neu","content":{"type":"pdf","assetID":"{{FileCover.ToString().ToLowerInvariant()}}"}}""")));
+            Assert.Equal(1, await scene.PushAsync(scene.AsCleo, Row("page", PageTwo, Shared, $$$"""{"sort":"b","heading":"Neu","content":{"type":"pdf","assetID":"{{{FileCover.ToString().ToLowerInvariant()}}}"}}""")));
             Assert.Equal(1, await scene.PushAsync(scene.AsCleo, Row("page", New(95), Shared, """{"sort":"c"}""")));
         }
 
