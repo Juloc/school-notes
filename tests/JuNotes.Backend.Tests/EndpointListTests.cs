@@ -16,12 +16,11 @@ namespace JuNotes.Backend.Tests
         // What this app maps by itself beside the base. A new entry needs a reason a reviewer can weigh; a guarded one belongs in a service of the base's kind instead.
         private static readonly IReadOnlyDictionary<string, string> AllowedOutsideTheBase = new Dictionary<string, string>(StringComparer.Ordinal)
         {
-            ["GET /Notes"] = "address of the 1.x web app: a plain redirect to /#/, no data, no session",
-            ["GET /Admin"] = "address of the 1.x web app: a plain redirect to /#/admin, no data, no session",
-            ["GET /Admin/Codex"] = "address of the 1.x web app: a plain redirect, no data, no session",
-            ["GET /Admin/Profiles"] = "address of the 1.x web app: a plain redirect, no data, no session",
-            ["GET /Admin/Backups"] = "address of the 1.x web app: a plain redirect, no data, no session",
-            ["GET /Notes/{id:guid}"] = "address of a notebook in the 1.x web app: a plain redirect to /#/notebook/{id}, reads nothing",
+            ["GET /Notes"] = "address of the 1.x web app: a plain redirect to /, no data, no session",
+            ["GET /Admin"] = "address of the 1.x web app: a plain redirect to /admin, no data, no session",
+            ["GET /Admin/Profiles"] = "address of the 1.x web app: a plain redirect to /admin, no data, no session",
+            ["GET /Admin/Backups"] = "address of the 1.x web app: a plain redirect to /admin, no data, no session",
+            ["GET /Notes/{id:guid}"] = "address of a notebook in the 1.x web app: a plain redirect to /, reads nothing",
             ["GET /health/live"] = "liveness of the container (Dockerfile, Compose): answers 200 and nothing else",
             ["GET /health/ready"] = "readiness of the container: answers 200 or 503 from the database check, no data",
         };
@@ -65,6 +64,15 @@ namespace JuNotes.Backend.Tests
                 Assert.True(entry.Value.Length >= 20, $"{entry.Key} needs a reason");
                 Assert.DoesNotContain("{**", entry.Key, StringComparison.Ordinal);   // no catch-all: it would hide a whole tree of endpoints
             });
+        }
+
+        // The start loads the texts of the kit, the base and the app together and stops when a key is twice or a language lacks one (I18N-01). This runs without a database, so a clash is found before the host starts.
+        [Fact]
+        public void The_texts_of_the_kit_the_base_and_the_app_load_together_without_a_clash()
+        {
+            var sets = Texts.Load(typeof(Page).Assembly, typeof(BaseApp).Assembly, typeof(JuNotes.Frontend.Perm).Assembly);
+
+            Assert.True(sets.ContainsKey("de") && sets.ContainsKey("en"));
         }
 
         [RequiresDatabaseFact]
