@@ -23,14 +23,14 @@ namespace JuNotes.Backend.Library
              limit $3
             """;
 
-        // Shared: a live share for reading to this person, by an owner who is still active, for a notebook and pages of that owner (SHARE rules as in ShareStore).
+        // Shared: a live share (reading or writing along) to this person, by an owner who is still active, for a notebook and pages of that owner (SHARE rules as in ShareStore).
         private const string Shared = """
             select p.id, p.parent_id, n.payload->>'title', p.payload->>'recognizedText', true
               from shares s
               join users u on u.id = s.owner_id and u.state = 'active'
               join entities n on n.kind = 'notebook' and n.id = s.notebook_id and n.owner_id = s.owner_id
               join entities p on p.kind = 'page' and p.parent_id = n.id and p.owner_id = s.owner_id
-             where s.recipient_id = $1 and s.revoked_at is null and s.mode = 'read' and s.owner_id <> $1 and {FILTER}
+             where s.recipient_id = $1 and s.revoked_at is null and s.owner_id <> $1 and {FILTER}
              order by p.seq desc
              limit $3
             """;
@@ -52,7 +52,7 @@ namespace JuNotes.Backend.Library
             var pattern = "%" + clean.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("%", "\\%", StringComparison.Ordinal).Replace("_", "\\_", StringComparison.Ordinal) + "%";
             var hits = new List<PageHit>();
             await Collect(Own.Replace("{FILTER}", Filter, StringComparison.Ordinal), person, pattern, clean, hits, ct);
-            // the shared ones: a live share for reading to this person, by the person who owns the pages
+            // the shared ones: a live share (reading or writing along) to this person, by the person who owns the pages
             await Collect(Shared.Replace("{FILTER}", Filter, StringComparison.Ordinal), person, pattern, clean, hits, ct);
             return hits.Take(MaxHits).ToList();
         }

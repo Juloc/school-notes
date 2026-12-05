@@ -10,11 +10,11 @@ namespace JuNotes.Frontend.Api
 {
     public sealed record PersonDto(Guid Id, string Name);
 
-    public sealed record ShareRequest(Guid? RecipientId);
+    public sealed record ShareRequest(Guid? RecipientId, string? Mode);
 
-    public sealed record ShareDto(Guid Id, Guid RecipientId, string RecipientName, DateTimeOffset CreatedAt);
+    public sealed record ShareDto(Guid Id, Guid RecipientId, string RecipientName, DateTimeOffset CreatedAt, string Mode);
 
-    public sealed record SharedNotebookDto(Guid Id, string Title, string Type, string Template, DateTimeOffset? CreatedAt, CoverInfo? Cover, string OwnerName);
+    public sealed record SharedNotebookDto(Guid Id, string Title, string Type, string Template, DateTimeOffset? CreatedAt, CoverInfo? Cover, string OwnerName, string Mode);
 
     public sealed record SharedNotebookDetail(SharedNotebookDto Notebook, int PageCount);
 
@@ -49,7 +49,12 @@ namespace JuNotes.Frontend.Api
                     return new Error(ErrorKind.Invalid, "input", "A person is needed.", new Dictionary<string, string> { ["recipientId"] = "required" }).ToHttp();
                 }
 
-                var (outcome, share) = await shares.CreateAsync(who.UserId, id, recipient, ctx.RequestAborted);
+                if (body.Mode is not null && !ShareModes.Valid(body.Mode))
+                {
+                    return new Error(ErrorKind.Invalid, "input", "A share is for reading or for writing.", new Dictionary<string, string> { ["mode"] = "read or write" }).ToHttp();
+                }
+
+                var (outcome, share) = await shares.CreateAsync(who.UserId, id, recipient, body.Mode ?? ShareModes.Read, ctx.RequestAborted);
                 switch (outcome)
                 {
                     case ShareOutcome.Self:
@@ -59,7 +64,10 @@ namespace JuNotes.Frontend.Api
                     case ShareOutcome.RecipientNotFound:
                         return Error.NotFound("share.person", "That person is not there.").ToHttp();
                     case ShareOutcome.Created:
-                        await audit.AddAsync(who.UserName, "share.created", ctx.ClientIp(), $"notebook {id} with {share!.RecipientName}", ctx.RequestAborted);
+                        await audit.AddAsync(who.UserName, "share.created", ctx.ClientIp(), $"notebook {id} with {share!.RecipientName} ({share.Mode})", ctx.RequestAborted);
+                        return Results.Ok(Dto(share));
+                    case ShareOutcome.ModeChanged:
+                        await audit.AddAsync(who.UserName, "share.mode_changed", ctx.ClientIp(), $"notebook {id} with {share!.RecipientName} ({share.Mode})", ctx.RequestAborted);
                         return Results.Ok(Dto(share));
                     default:
                         return Results.Ok(Dto(share!));
@@ -90,12 +98,12 @@ namespace JuNotes.Frontend.Api
                 foreach (var owner in live.GroupBy(share => share.OwnerId))
                 {
                     // Through the reader of the owner: a notebook that is deleted or in the trash is not in it, so it is not in the list either.
-                    var ids = owner.ToDictionary(share => share.NotebookId, share => share.OwnerName);
+                    var ids = owner.ToDictionary(share => share.NotebookId);
                     foreach (var notebook in await libraries.Of(owner.Key).NotebooksAsync(ctx.RequestAborted))
                     {
-                        if (ids.TryGetValue(notebook.Id, out var ownerName))
+                        if (ids.TryGetValue(notebook.Id, out var found))
                         {
-                            list.Add(Shared(notebook, ownerName));
+                            list.Add(Shared(notebook, found));
                         }
                     }
                 }
@@ -110,7 +118,7 @@ namespace JuNotes.Frontend.Api
                     return Error.NotFound().ToHttp();
                 }
 
-                return Results.Ok(new SharedNotebookDetail(Shared(notebook, share.OwnerName), (await reader.PagesAsync(id, ctx.RequestAborted)).Count));
+                return Results.Ok(new SharedNotebookDetail(Shared(notebook, share), (await reader.PagesAsync(id, ctx.RequestAborted)).Count));
             });
 
             shared.MapGet("/notebooks/{id:guid}/pages", async (Guid id, int? limit, string? cursor, HttpContext ctx, Libraries libraries, ShareStore shares) =>
@@ -173,8 +181,8 @@ namespace JuNotes.Frontend.Api
             return await reader.NotebookAsync(notebook, ctx.RequestAborted) is { } found ? (share, reader, found) : null;
         }
 
-        private static ShareDto Dto(ShareRecipient share) => new(share.Id, share.RecipientId, share.RecipientName, share.CreatedAt);
+        private static ShareDto Dto(ShareRecipient share) => new(share.Id, share.RecipientId, share.RecipientName, share.CreatedAt, share.Mode);
 
-        private static SharedNotebookDto Shared(NotebookInfo notebook, string ownerName) => new(notebook.Id, notebook.Title, notebook.Type, notebook.Template, notebook.CreatedAt, notebook.Cover, ownerName);
+        private static SharedNotebookDto Shared(NotebookInfo notebook, Share share) => new(notebook.Id, notebook.Title, notebook.Type, notebook.Template, notebook.CreatedAt, notebook.Cover, share.OwnerName, share.Mode);
     }
 }

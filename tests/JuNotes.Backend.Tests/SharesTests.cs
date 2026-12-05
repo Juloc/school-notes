@@ -9,7 +9,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace JuNotes.Backend.Tests
 {
-    // Sharing one notebook, read only (milestone 3, slice 3c). Three people: Ada owns the notebooks and shares, Bea is the person the notebook is shared with, Cleo is somebody
+    // Sharing one notebook (milestone 3, slice 3c; PLAN-1.0 H). Three people: Ada owns the notebooks and shares, Bea is the person the notebook is shared with, Cleo is somebody
     // else (and owns one file and one stray row that Ada's notebook must never make readable). Every path is asked of the one who must not get in as well.
     public class SharesTests
     {
@@ -413,7 +413,7 @@ namespace JuNotes.Backend.Tests
             var list = await ReadAsync(await Get(scene.AdaClient, $"/notebooks/{Shared}/shares"));
 
             Assert.Equal(2, list.GetProperty("items").GetArrayLength());
-            Assert.All(list.GetProperty("items").EnumerateArray(), item => Assert.Equal(["id", "recipientId", "recipientName", "createdAt"], item.EnumerateObject().Select(property => property.Name).ToArray()));
+            Assert.All(list.GetProperty("items").EnumerateArray(), item => Assert.Equal(["id", "recipientId", "recipientName", "createdAt", "mode"], item.EnumerateObject().Select(property => property.Name).ToArray()));
             Assert.Equal(HttpStatusCode.NotFound, (await Get(scene.BeaClient, $"/notebooks/{Shared}/shares")).StatusCode);
         }
 
@@ -442,13 +442,15 @@ namespace JuNotes.Backend.Tests
         // ---------- what a share does not change ----------
 
         [RequiresDatabaseFact]
-        public async Task The_sync_of_the_recipient_does_not_carry_the_shared_notebook_and_does_not_let_her_change_it()
+        public async Task The_sync_of_the_recipient_carries_only_the_shared_notebook_and_does_not_let_her_change_it()
         {
             await using var scene = await Scene.StartAsync();
             await scene.ShareAsync(Shared, scene.Bea);
 
+            // the shared notebook, its two pages and what lies on them: nothing of the notebook that is not shared (see ShareSyncTests for the sync in full)
             var pull = await scene.Sync.PullAsync(0, 500, scene.Bea, default);
-            Assert.Empty(pull.Changes);
+            Assert.DoesNotContain(pull.Changes, record => record.Id is var id && (id == Other || id == PageOther || id == ObjectOther || id == Subject));
+            Assert.Contains(pull.Changes, record => record.Id == Shared);
 
             var attempt = await scene.Sync.PushAsync(new PushRequest([Row("notebook", Shared, Subject, """{"title":"Umgetauft","type":"pages","template":"ruled"}"""), Row("page", PageDrawn, Shared, """{"sort":"a","heading":"Überschrieben"}""")]), new SyncOwner(scene.Bea, "bea", "test"), null, default);
 
@@ -458,10 +460,10 @@ namespace JuNotes.Backend.Tests
         }
 
         [RequiresDatabaseFact]
-        public async Task A_share_can_only_read_and_the_table_does_not_know_any_other_mode()
+        public async Task Through_the_shared_paths_there_is_only_reading_and_the_table_knows_no_mode_but_read_and_write()
         {
             await using var scene = await Scene.StartAsync();
-            await using var write = scene.Database.Data.CreateCommand($"insert into shares (id, notebook_id, owner_id, recipient_id, mode) values (gen_random_uuid(), '{Shared}', '{scene.Ada}', '{scene.Bea}', 'write')");
+            await using var write = scene.Database.Data.CreateCommand($"insert into shares (id, notebook_id, owner_id, recipient_id, mode) values (gen_random_uuid(), '{Shared}', '{scene.Ada}', '{scene.Bea}', 'admin')");
 
             await Assert.ThrowsAnyAsync<Npgsql.PostgresException>(() => write.ExecuteNonQueryAsync());
             // And there is no way to write through the shared paths: only GET exists there.
@@ -504,7 +506,7 @@ namespace JuNotes.Backend.Tests
 
             var made = Assert.Single(log, entry => entry.Event == "share.created");
             Assert.Equal(ada, made.UserName);
-            Assert.Equal($"notebook {Shared} with {bea}", made.Detail);
+            Assert.Equal($"notebook {Shared} with {bea} (read)", made.Detail);
             var taken = Assert.Single(log, entry => entry.Event == "share.revoked");
             Assert.Equal(ada, taken.UserName);
             Assert.Equal($"notebook {Shared} with {bea}", taken.Detail);

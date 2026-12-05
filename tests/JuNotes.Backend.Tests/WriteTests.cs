@@ -9,7 +9,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace JuNotes.Backend.Tests
 {
-    // Writing in the browser (PLAN-1.0 G2): strokes of her own pages through the sync, nothing on the pages of somebody else.
+    // Writing in the browser (PLAN-1.0 G2): strokes of her own pages through the sync, nothing on the pages of somebody else unless it was shared with her for writing (H2).
     public sealed class WriteTests
     {
         private static readonly Guid Notebook = Guid.Parse("80000000-0000-0000-0000-000000000001");
@@ -44,9 +44,9 @@ namespace JuNotes.Backend.Tests
 
             public HttpClient Bea { get; set; } = null!;
 
-            public Guid BeaId { get; set; }
-
             public string AdaDevice { get; set; } = null!;
+
+            public Guid BeaId { get; set; }
 
             public string BeaDevice { get; set; } = null!;
 
@@ -321,6 +321,48 @@ namespace JuNotes.Backend.Tests
         private static class WriteApiLimits
         {
             public const int Points = 4000;
+        }
+
+        [RequiresDatabaseFact]
+        public async Task On_a_page_shared_for_writing_she_writes_and_erases_in_the_browser_and_on_one_shared_for_reading_she_does_not()
+        {
+            await using var scene = await StartAsync();
+            Assert.Equal(HttpStatusCode.OK, (await scene.Ada.SendAsync(Post($"/api/web/v1/notebooks/{Notebook}/shares", $$"""{"recipientId":"{{scene.BeaId}}","mode":"read"}"""))).StatusCode);
+
+            Assert.Equal(HttpStatusCode.NotFound, (await scene.Bea.SendAsync(Post($"/api/web/v1/pages/{Page}/strokes", $$"""{"strokes":[{{Line}}]}"""))).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, (await scene.Bea.SendAsync(Post($"/api/web/v1/pages/{Page}/strokes/remove", $$"""{"ids":["{{FirstStroke}}"]}"""))).StatusCode);
+
+            var changed = await scene.Ada.SendAsync(Post($"/api/web/v1/notebooks/{Notebook}/shares", $$"""{"recipientId":"{{scene.BeaId}}","mode":"write"}"""));
+            Assert.Equal("write", (await ReadAsync(changed)).GetProperty("mode").GetString());
+            Assert.Equal(HttpStatusCode.BadRequest, (await scene.Ada.SendAsync(Post($"/api/web/v1/notebooks/{Notebook}/shares", $$"""{"recipientId":"{{scene.BeaId}}","mode":"admin"}"""))).StatusCode);
+
+            var written = await scene.Bea.SendAsync(Post($"/api/web/v1/pages/{Page}/strokes", $$"""{"strokes":[{{Line}}]}"""));
+            Assert.Equal(HttpStatusCode.OK, written.StatusCode);
+            var id = Guid.Parse((await ReadAsync(written)).GetProperty("ids")[0].GetString()!);
+            Assert.Equal(1, await scene.CountAsync($"select count(*) from entities where id = '{id}' and owner_id = (select owner_id from entities where id = '{Page}') and changed_by = '{scene.BeaId}'"));
+            Assert.Equal(2, (await ReadAsync(await scene.Bea.GetAsync(new Uri($"/api/web/v1/pages/{Page}/strokes", UriKind.Relative)))).GetProperty("strokes").GetArrayLength());
+
+            var removed = await ReadAsync(await scene.Bea.SendAsync(Post($"/api/web/v1/pages/{Page}/strokes/remove", $$"""{"ids":["{{FirstStroke}}"]}""")));
+            Assert.Equal(1, removed.GetProperty("removed").GetInt32());
+            // Ada's device gets Bea's stroke and the deletion, as rows of Ada's
+            var pulled = (await scene.PullAsync(scene.AdaDevice)).GetRawText();
+            Assert.Contains(id.ToString(), pulled, StringComparison.Ordinal);
+            Assert.Equal(1, await scene.CountAsync($"select count(*) from entities where id = '{FirstStroke}' and deleted"));
+        }
+
+        [RequiresDatabaseFact]
+        public async Task Nothing_is_written_into_a_shared_notebook_the_owner_has_put_in_the_trash()
+        {
+            await using var scene = await StartAsync();
+            Assert.Equal(HttpStatusCode.OK, (await scene.Ada.SendAsync(Post($"/api/web/v1/notebooks/{Notebook}/shares", $$"""{"recipientId":"{{scene.BeaId}}","mode":"write"}"""))).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await scene.Bea.SendAsync(Post($"/api/web/v1/pages/{Page}/strokes", $$"""{"strokes":[{{Line}}]}"""))).StatusCode);
+
+            var sync = scene.Host.Services.GetRequiredService<SyncService>();
+            var ada = Guid.Parse(await ReadOwner(scene));
+            await sync.PushAsync(new PushRequest([Row("notebook", Notebook, null, """{"title":"Brüche","type":"pages","template":"grid","createdAt":"2026-11-10T08:00:00Z","trashedAt":"2026-11-29T08:00:00Z"}""")]), new SyncOwner(ada, "ada", "test"), null, default);
+
+            Assert.Equal(HttpStatusCode.NotFound, (await scene.Bea.SendAsync(Post($"/api/web/v1/pages/{Page}/strokes", $$"""{"strokes":[{{Line}}]}"""))).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, (await scene.Bea.SendAsync(Post($"/api/web/v1/pages/{Page}/strokes/remove", $$"""{"ids":["{{FirstStroke}}"]}"""))).StatusCode);
         }
     }
 }
