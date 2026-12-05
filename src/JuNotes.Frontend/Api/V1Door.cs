@@ -4,6 +4,7 @@ using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Http.Json;
 using Microsoft.Extensions.Options;
 using Base.Accounts;
+using Base.Web.Auth;
 using JuNotes.Backend.Ai;
 using JuNotes.Backend.Assets;
 using JuNotes.Backend.Backup;
@@ -22,6 +23,9 @@ namespace JuNotes.Frontend.Api
     // instance token, and the token opens nothing else; a session opens nothing here. Only /status is open.
     public static class V1Door
     {
+        // Moved here from WebApi.cs, which is not compiled until slice 6 (BASE-MOVE.md).
+        public sealed record ResetRequest(DateTimeOffset? At);
+
         public const string Prefix = "/api/v1";
 
         // The largest body of a request at this door: what Kestrel allowed before (a scan or a PDF is at most 20 MB, a batch of changes less).
@@ -40,7 +44,7 @@ namespace JuNotes.Frontend.Api
             }
 
             var services = context.RequestServices;
-            var address = Base.Web.Auth.RequestIdentity.ClientIp(context);
+            var address = context.ClientIp();
             var header = context.Request.Headers.Authorization.ToString();
             if (header.StartsWith(DeviceBearer, StringComparison.Ordinal))
             {
@@ -138,7 +142,7 @@ namespace JuNotes.Frontend.Api
         // already used, a request over http, a body that is not ours. After three wrong codes from an address even a right one is refused for the rest of the minute (429).
         private static async Task<IResult> PairAsync(HttpContext context, DeviceStore devices, TokenBrake brake, AuditStore audit, CancellationToken ct)
         {
-            var address = Base.Web.Auth.RequestIdentity.ClientIp(context);
+            var address = context.ClientIp();
             if (brake.PairWait(address) is > 0 and var wait)
             {
                 context.Response.Headers.RetryAfter = wait.ToString(System.Globalization.CultureInfo.InvariantCulture);
@@ -229,7 +233,7 @@ namespace JuNotes.Frontend.Api
                     return Results.NotFound();
                 }
 
-                await audit.AddAsync(removed.Person, "device.signed_out", Base.Web.Auth.RequestIdentity.ClientIp(context), "device " + removed.Device, ct);
+                await audit.AddAsync(removed.Person, "device.signed_out", context.ClientIp(), "device " + removed.Device, ct);
                 return Results.NoContent();
             });
 
@@ -265,7 +269,7 @@ namespace JuNotes.Frontend.Api
                     return refusal == ResetRefusal.NotFound ? Results.NotFound() : Results.Problem("Only the last thirty days, and not before the notebook existed.", statusCode: 409);
                 }
 
-                await audit.AddAsync(OwnerOf(context).Person?.Name ?? "app", "notebook.reset", Base.Web.Auth.RequestIdentity.ClientIp(context), $"notebook {id} to {at:u}: {result.Restored} restored, {result.Removed} removed", ct);
+                await audit.AddAsync(OwnerOf(context).Person?.Name ?? "app", "notebook.reset", context.ClientIp(), $"notebook {id} to {at:u}: {result.Restored} restored, {result.Removed} removed", ct);
                 return Json(result);
             });
 
@@ -329,7 +333,7 @@ namespace JuNotes.Frontend.Api
                 }
 
                 await ai.SetAsync(person, enabled, ct);
-                await audit.AddAsync(OwnerOf(context).Person?.Name ?? "app", enabled ? "ai.switched_on" : "ai.switched_off", Base.Web.Auth.RequestIdentity.ClientIp(context), null, ct);
+                await audit.AddAsync(OwnerOf(context).Person?.Name ?? "app", enabled ? "ai.switched_on" : "ai.switched_off", context.ClientIp(), null, ct);
                 return Json(new { enabled });
             });
 

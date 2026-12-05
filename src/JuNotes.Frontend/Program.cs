@@ -57,8 +57,6 @@ builder.AddBase(new BaseAppOptions("notes", "School Notes", typeof(Program).Asse
     MigrationTable = "base_migrations",
     // The contract with the iPad app: the instance token, no session (SEC-07).
     Doors = [new ApiDoor(V1Door.Prefix, V1Door.CheckAsync, V1Door.MaxBodyBytes)],
-    // Google's way back after "Mit Google verbinden" (backups): it protects itself with the state of a sign-in an administrator started (BackupSettingsApi).
-    PublicPaths = [BackupSettingsApi.CallbackPath],
 });
 builder.Services.AddSingleton<CodexLoginSession>();
 // A connection of its own without a time limit for what may take long on a big table (the schema upgrade and the giving of old rows to their owner).
@@ -127,13 +125,13 @@ foreach (var (from, to) in oldAddresses)
 app.MapGet("/Notes/{id:guid}", (Guid id) => Results.Redirect($"/#/notebook/{id}"));
 app.MapBase();
 app.MapV1();
-app.MapWebApi();
-app.MapDevicesApi();
-app.MapSharesApi();
-app.MapDevicesAdminApi();
-app.MapAdminApi();
-app.MapBackupSettingsApi();
-app.MapAiHubApi();
+// app.MapWebApi(); // becomes a service in slice 6 (BASE-MOVE.md): unmapped for now; in 1.x an unmapped door is safe, a mapped one is unguarded.
+// app.MapDevicesApi(); // becomes a service in slice 6 (BASE-MOVE.md): unmapped for now; in 1.x an unmapped door is safe, a mapped one is unguarded.
+// app.MapSharesApi(); // becomes a service in slice 6 (BASE-MOVE.md): unmapped for now; in 1.x an unmapped door is safe, a mapped one is unguarded.
+// app.MapDevicesAdminApi(); // becomes a service in slice 6 (BASE-MOVE.md): unmapped for now; in 1.x an unmapped door is safe, a mapped one is unguarded.
+// app.MapAdminApi(); // becomes a service in slice 6 (BASE-MOVE.md): unmapped for now; in 1.x an unmapped door is safe, a mapped one is unguarded.
+// app.MapBackupSettingsApi(); // becomes a service in slice 6 (BASE-MOVE.md): unmapped for now; in 1.x an unmapped door is safe, a mapped one is unguarded.
+// app.MapAiHubApi(); // becomes a service in slice 6 (BASE-MOVE.md): unmapped for now; in 1.x an unmapped door is safe, a mapped one is unguarded.
 app.MapGet("/health/live", () => Results.Ok());
 app.MapGet("/health/ready", async (HealthService health, CancellationToken ct) => await health.IsReadyAsync(ct) ? Results.Ok() : Results.StatusCode(503));
 
