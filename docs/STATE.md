@@ -12,6 +12,22 @@ old web app deleted), 4 (file answer stopgap), 5 (tests on base 1.x). GitHub: th
 endpoints that slice 6 maps again. **Next:** slice 6, the web endpoints as base services with their kit pages, one area at a time (library and search,
 shares, devices and pairing, admin, writing in the browser), then step-up, AI on HubAi, the iPad sign-in window, Google Drive, MCP tools (BASE-MOVE.md).
 
+**Handover of 5 Dec 2026 (the owner moves the work back to the Debian machine).** Everything is pushed; no WIP branch exists.
+
+- **In `dev`:** phases A to H of PLAN-1.0, the move plan (BASE-MOVE.md) and all decisions (DECISIONS.md 1 to 17; 18 and 19 are on `migrate-1.0`).
+- **`migrate-1.0` (draft PR #22, tip `cf82191`, `dev` merged in):** slices 1 to 5 done and pushed; also `X-Frame-Options: DENY` on the file answer
+  (base chief's answer). On GitHub: `/api/v1` contract, endpoint list, person-delete veto and file answer tests green; 101 tests red, all of them web
+  endpoints that slice 6 maps again. Nothing of it is in `dev`; it goes in when the whole move is done and checked.
+- **Next step:** slice 6 on `migrate-1.0`, one area at a time with its kit pages: library and search first. Check the weekly limit before each slice.
+- **Stopgaps sent to the base chief** (both on base's 2.0.0 list): the person-delete veto (a trigger, migration 0017) and the file answer. Still to build:
+  the `junotes://` hand-back, HubAi with model, effort and timeout.
+- **Open for the owner:** move the tests to xunit.v3 like the base (a package change; recommended: after 1.0). The intranet goes live only after he
+  confirms the school allows it (decision 15); until then only against a stand-in.
+- **Windows notes:** the PC has only .NET 10 (the app is on 10 from slice 1 on; `dev` still says 11 and builds only on GitHub there). `bash` in
+  PowerShell is WSL; run `.sh` files from Git Bash (`E:/git/agent-rules/tools/heavy.sh <cmd>` gates heavy jobs). No local test database: the database
+  tests run on GitHub (PR #22). The base's migrate-1.0.sh needed `--force` (CRLF) and ran 25 minutes; the base chief fixed both on base dev.
+  `[IO.File]` in PowerShell writes relative to the process folder, not the shell's: use full paths.
+
 ## Handover for the move to the new PC (4 Dec 2026, evening)
 
 Everything is pushed; nothing waits only on the old machine except `docs/LOCAL.md` (private, never in the repo: the owner copies it by hand).
