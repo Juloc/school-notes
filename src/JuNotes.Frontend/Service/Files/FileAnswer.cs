@@ -126,6 +126,8 @@ namespace JuNotes.Frontend.Files
             headers.XContentTypeOptions = Nosniff;
             headers.ContentSecurityPolicy = Csp;
             headers.CacheControl = Cache;
+            // set here, not left to the base: the base leaves it out in an app that may be embedded, and a file is never framed (base chief, 5 Dec)
+            headers.XFrameOptions = "DENY";
         }
 
         // The headers of a good answer. False when the type is not on the allow list: nothing is written and the caller answers 404.
