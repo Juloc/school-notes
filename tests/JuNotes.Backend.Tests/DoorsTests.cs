@@ -27,13 +27,31 @@ namespace JuNotes.Backend.Tests
                 using var client = host.Browser();
                 client.DefaultRequestHeaders.Authorization = new("Bearer", AdminHost.Token);
 
-                // Everything of the base that needs a session, and a path under /api/web/v1 that does not exist yet but will: the token is not a key to any of them.
-                foreach (var path in new[] { "/api/people", "/api/settings", "/api/web/v1/library", "/api/web/v1/me", "/api/auth/sessions" })
+                // A path under /api/web/v1 (comes back in slice 6; until then it is unmapped and this test is red, which is expected): the token is not a key to it.
+                foreach (var path in new[] { "/api/web/v1/library", "/api/web/v1/me" })
                 {
                     var response = await client.GetAsync(Url(path));
                     Assert.True(response.StatusCode == HttpStatusCode.Unauthorized, $"{path}: {(int)response.StatusCode}");
                 }
+            }
+        }
 
+        [RequiresDatabaseFact]
+        public async Task The_instance_token_opens_no_page_of_the_base()
+        {
+            var (host, database) = await StartAsync();
+            await using (database)
+            using (host)
+            {
+                using var client = host.Browser();
+                client.DefaultRequestHeaders.Authorization = new("Bearer", AdminHost.Token);
+
+                // The pages of the base that need a session (1.x: pages, not /api paths): the token is not a key to any of them (no 2xx).
+                foreach (var path in new[] { "/people", "/account", "/settings/installation", "/files/export" })
+                {
+                    var response = await client.GetAsync(Url(path));
+                    Assert.True(!response.IsSuccessStatusCode, $"{path}: {(int)response.StatusCode}");
+                }
             }
         }
 
@@ -94,9 +112,9 @@ namespace JuNotes.Backend.Tests
                 var push = await app.PostAsync(Url("/api/v1/sync/push"), new StringContent("""{"changes":[{"kind":"subject","id":"00000000-0000-0000-0000-000000000009","parentId":null,"payload":{"name":"x"},"deleted":false}]}""", System.Text.Encoding.UTF8, "application/json"));
                 Assert.Equal(HttpStatusCode.OK, push.StatusCode);
 
-                // A change under the rest of /api without the header is refused by the guard of the base, even for a signed-in person.
+                // A change of the base without its header is refused by the guard of the base, even for a signed-in person (1.x: the sign-out page, a post with no form token).
                 var admin = await host.SignedInAsync();
-                var refused = await admin.PostAsync(Url("/api/auth/logout"), new StringContent("{}"));
+                var refused = await admin.PostAsync(Url("/sign-out"), new StringContent("{}"));
                 Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
             }
         }
@@ -117,8 +135,10 @@ namespace JuNotes.Backend.Tests
                 Assert.Equal("notes", about.RootElement.GetProperty("id").GetString());
                 Assert.Equal(75, about.RootElement.GetProperty("accentHue").GetInt32());
 
-                using var setup = JsonDocument.Parse(await client.GetStringAsync(Url("/api/setup/status")));
-                Assert.Contains(JsonValueKind.True, setup.RootElement.EnumerateObject().Select(property => property.Value.ValueKind));
+                // 1.x: no /api/setup/status; the sign-in page leads to the setup while no account exists.
+                var signIn = await client.GetAsync(Url("/sign-in"));
+                Assert.InRange((int)signIn.StatusCode, 300, 399);
+                Assert.Equal("/setup", signIn.Headers.Location?.OriginalString);
             }
         }
 
