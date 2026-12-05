@@ -70,6 +70,12 @@ namespace JuNotes.Backend.Tests
 
                 // Deleted: the same.
                 await users.SetStateAsync(first, PersonState.Active);
+                // Since 1.x a person who still owns notes is not deleted (JN001 person.has_notes, DECISIONS 18): her notes go first, then she can.
+                await using (var purge = database.Data.CreateCommand($"delete from entities where owner_id = '{first}'"))
+                {
+                    await purge.ExecuteNonQueryAsync();
+                }
+
                 await users.DeleteAsync(first);
                 Assert.Equal(HttpStatusCode.Unauthorized, (await app.GetAsync(Url("/api/v1/sync/pull"))).StatusCode);
                 Assert.Equal(first.ToString(), await ScalarAsync(database, "select value from app_instance_settings where key = 'token_owner'"));
