@@ -4,6 +4,14 @@ Stand: 24.11.2026. Diese Seite ist für jede Sitzung, die hier weitermacht. Sie 
 `docs/LOCAL.md` (nicht eingecheckt). Ausführlicher Stand der Funktionen: [STATUS.md](STATUS.md). Plan des Umzugs: [PLAN-1.0.md](PLAN-1.0.md) und
 [ARCHITECTURE.md](ARCHITECTURE.md).
 
+## The move to the base (5 Dec 2026, parked at 92 % of the weekly limit)
+
+The move runs on branch `migrate-1.0` (draft PR #22, worktree `.claude/worktrees/migrate`); its own `docs/STATE.md` has the slices. Done there: slice 1
+(migrate-1.0.sh, .NET 10, web JSON unmapped, `/api/v1` unchanged), 2 (person-delete veto, endpoint-list test), 3 (roles incl. "child", texts, app.css,
+old web app deleted), 4 (file answer stopgap), 5 (tests on base 1.x). GitHub: the `/api/v1` contract tests are green; 101 tests fail, all of them web
+endpoints that slice 6 maps again. **Next:** slice 6, the web endpoints as base services with their kit pages, one area at a time (library and search,
+shares, devices and pairing, admin, writing in the browser), then step-up, AI on HubAi, the iPad sign-in window, Google Drive, MCP tools (BASE-MOVE.md).
+
 ## Handover for the move to the new PC (4 Dec 2026, evening)
 
 Everything is pushed; nothing waits only on the old machine except `docs/LOCAL.md` (private, never in the repo: the owner copies it by hand).
