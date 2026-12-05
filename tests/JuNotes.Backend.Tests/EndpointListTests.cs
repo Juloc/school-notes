@@ -14,7 +14,7 @@ namespace JuNotes.Backend.Tests
     public sealed class EndpointListTests
     {
         // What this app maps by itself beside the base. A new entry needs a reason a reviewer can weigh; a guarded one belongs in a service of the base's kind instead.
-        private static readonly IReadOnlyDictionary<string, string> AllowedOutsideTheBase = new Dictionary<string, string>(StringComparer.Ordinal)
+        internal static readonly IReadOnlyDictionary<string, string> AllowedOutsideTheBase = new Dictionary<string, string>(StringComparer.Ordinal)
         {
             ["GET /Notes"] = "address of the 1.x web app: a plain redirect to /, no data, no session",
             ["GET /Admin"] = "address of the 1.x web app: a plain redirect to /admin, no data, no session",
@@ -23,6 +23,13 @@ namespace JuNotes.Backend.Tests
             ["GET /Notes/{id:guid}"] = "address of a notebook in the 1.x web app: a plain redirect to /, reads nothing",
             ["GET /health/live"] = "liveness of the container (Dockerfile, Compose): answers 200 and nothing else",
             ["GET /health/ready"] = "readiness of the container: answers 200 or 503 from the database check, no data",
+            // STOPGAP for base file answer (C-14, BASE-MOVE.md): five GETs mapped by FileAnswer.MapFile. The base has no non-JSON answer behind the session, and a path outside every door is not guarded in 1.x,
+            // so FileAnswer reads the session with the base's own RequestScope and asks scope.Allows("notes.read") before any reader runs; the reader checks the owner (another person's file is a 404).
+            ["GET /files/assets/{id:guid}"] = "file answer (stopgap): a file of a page, own or shared to the person; session and notes.read in FileAnswer, owner check in the reader, 404 for another person's",
+            ["GET /files/pages/{id:guid}"] = "file answer (stopgap): the picture of a page as an SVG that loads nothing; session and notes.read in FileAnswer, own page or shared notebook only",
+            ["GET /files/notebooks/{id:guid}/cover"] = "file answer (stopgap): the cover picture of a notebook, own or shared; session and notes.read in FileAnswer, owner check in the reader",
+            ["GET /files/notebooks/{id:guid}/export"] = "file answer (stopgap): the ZIP of one own notebook; session and notes.read in FileAnswer, one export per person at a time, 2 GB cap",
+            ["GET /files/export"] = "file answer (stopgap): the ZIP of the person's own notebooks; session and notes.read in FileAnswer, one export per person at a time, 2 GB cap",
         };
 
         // The files of the kit the base maps itself (Pwa.MapPwa, Assets.Map, MapAccent): plain files, nothing private.
