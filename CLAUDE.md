@@ -1,6 +1,6 @@
 # School Notes (formerly JuNotes): working rules
 
-Built on the shared base of the app family. base version: **0.3.4** (the copy in `base/`). This repository is public.
+Built on the shared base of the app family. base version: **2.0.0-dev.1** (the copy in `base/`). This repository is public.
 
 1. **Plan first.** Read [docs/PLAN-1.0.md](docs/PLAN-1.0.md) (the one plan: what this project becomes, the owner's decisions, what stays out, the phases), then [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (the draft), and keep [docs/STATE.md](docs/STATE.md) current: it is the hand-over page (what is done, the next step, how to start, test and publish, what is not verified). Build only the phase the lead chat has started.
 2. **The rulebook is [base/RULES.md](base/RULES.md).** Every rule there applies here; cite the numbers (`AUTH-03`) in comments and reviews. A deviation is written down with its reason in `docs/STATE.md` ("Known deviations"); today: `OPS-01`/`OPS-02` (the Compose file with variables, until the installation moves).
