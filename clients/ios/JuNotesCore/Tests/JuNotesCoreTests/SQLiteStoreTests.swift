@@ -292,7 +292,7 @@ struct SQLiteStoreTests {
         [
             sharedRoot(mode),
             SyncRecord(kind: .page, id: uuid(41), parentID: uuid(40), payload: .object(["sort": .string("a")]), seq: 2),
-            SyncRecord(kind: .stroke, id: uuid(42), parentID: uuid(41), payload: .object(["tool": .string("pen"), "color": .string("#000000"), "width": .number(2), "points": .array([])]), seq: 3),
+            SyncRecord(kind: .stroke, id: uuid(42), parentID: uuid(41), payload: .object(["id": .string(uuid(42).uuidString), "tool": .string("pen"), "color": .string("#000000"), "width": .number(2), "points": .array([])]), seq: 3),
         ]
     }
 
