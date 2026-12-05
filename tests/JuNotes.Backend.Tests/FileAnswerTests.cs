@@ -182,6 +182,7 @@ namespace JuNotes.Backend.Tests
             Assert.Equal("nosniff", string.Join(',', response.Headers.GetValues("X-Content-Type-Options")));
             Assert.Equal(FileAnswer.Csp, string.Join(',', response.Headers.GetValues("Content-Security-Policy")));
             Assert.Equal("private, no-store", string.Join(',', response.Headers.NonValidated["Cache-Control"]));
+            Assert.Equal("DENY", string.Join(',', response.Headers.GetValues("X-Frame-Options")));
         }
 
         [Fact]
@@ -225,6 +226,7 @@ namespace JuNotes.Backend.Tests
             Assert.Equal("nosniff", string.Join(',', response.Headers.GetValues("X-Content-Type-Options")));
             Assert.Equal(FileAnswer.Csp, string.Join(',', response.Headers.GetValues("Content-Security-Policy")));
             Assert.Equal("private, no-store", string.Join(',', response.Headers.NonValidated["Cache-Control"]));
+            Assert.Equal("DENY", string.Join(',', response.Headers.GetValues("X-Frame-Options")));
             Assert.Equal("inline; filename=\"x.png\"", string.Join(',', response.Content.Headers.GetValues("Content-Disposition")));
             Assert.Equal(Png, await response.Content.ReadAsByteArrayAsync());
             Assert.Contains(response.Headers.GetValues("Set-Cookie"), cookie => cookie.StartsWith("notes_sid=renewed-token", StringComparison.Ordinal) && cookie.Contains("httponly", StringComparison.OrdinalIgnoreCase));
