@@ -4,6 +4,15 @@ Stand: 24.11.2026. Diese Seite ist für jede Sitzung, die hier weitermacht. Sie 
 `docs/LOCAL.md` (nicht eingecheckt). Ausführlicher Stand der Funktionen: [STATUS.md](STATUS.md). Plan des Umzugs: [PLAN-1.0.md](PLAN-1.0.md) und
 [ARCHITECTURE.md](ARCHITECTURE.md).
 
+## Umzug auf die Basis, Scheibe 5: Testhelfer (5.12.2026, Branch `migrate-1.0`)
+
+Ziel: Die Datenbanktests richten Konten ein, melden an und verwalten Personen über die Basis 1.x; sie scheitern nur dort, wo ein Endpunkt noch nicht eingehängt ist (Scheibe 6).
+
+- **Befund:** Die Helfer waren schon auf 1.x umgestellt (`AdminHost.SignedInPersonAsync` legt die Person mit `UserStore` und die Sitzung mit `SessionStore` an und setzt das Cookie `notes_sid`; `PersonDeleteTests` löscht über `/people/{id}/delete` und `/confirm` mit Formular-Token). Von den 104 Fehlern des GitHub-Laufs 47517939879 kamen fast alle von den **nicht eingehängten Web-Endpunkten** (404 statt 200/401/403), nicht von den Helfern.
+- **Getan:** `SecurityFindingsTests.The_person_behind_the_token...` löscht zuerst die Hefte der Person (Veto `JN001 person.has_notes`, DECISIONS 18), dann die Person. `DoorsTests`: `/api/setup/status` gibt es nicht mehr, die Prüfung geht über `/sign-in` (leitet auf `/setup`); der Test ohne Kopfzeile nimmt die Seite `/sign-out` statt `/api/auth/logout`; die Prüfung "Token öffnet keine Seite der Basis" läuft jetzt auf echten 1.x-Seiten (`/people`, `/account`, `/settings/installation`, `/files/export`) als eigener Test, der Rest bleibt auf `/api/web/v1/...`.
+- **Noch rot (erwartet, Scheibe 6):** alle Tests, die `/api/web/v1/...` (WebApi, WriteApi, SharesApi, DevicesApi/Koppeln, DevicesAdminApi, AdminApi, BackupSettingsApi, AiHubApi) aufrufen: `WebApiTests`, `WriteTests`, `SharesTests`, `DeviceTests`, `DevicesAdminTests`, `AdminApiTests`, `BackupSettingsTests`, `AiHubTests`, `AiSwitchTests`, `NotebookHistoryTests`, `HandwritingSearchTests`, `OwnerTests` (Web-Teile), `PersonDeleteTests` (Teile mit `/api/web/v1/admin/people/...`), `SecurityFindingsTests` (Anspruch über `/api/web/v1/folders`), `DoorsTests.The_instance_token_opens_nothing_outside_api_v1`. Sie bleiben rot und werden nicht übersprungen; sie werden grün, wenn Scheibe 6 die Dienste bringt.
+- **Nicht geprüft:** Die Änderungen an `DoorsTests` (die genaue Antwort der Basis auf einen Post ohne Token an `/sign-out`, und die Seiten ohne Sitzung) laufen erst im GitHub-Lauf, hier gibt es keine Datenbank.
+
 ## Umzug auf die Basis, Scheibe 1 (5.12.2026, Branch `migrate-1.0`)
 
 Scheibe 3 der Reihenfolge in [BASE-MOVE.md](BASE-MOVE.md). Nichts gemergt, nichts auf dem Server.
