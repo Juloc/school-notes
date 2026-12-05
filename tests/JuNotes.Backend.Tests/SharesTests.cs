@@ -513,13 +513,11 @@ namespace JuNotes.Backend.Tests
             Assert.DoesNotContain(log, entry => (entry.Detail ?? string.Empty).Contains("Brüche", StringComparison.Ordinal));
         }
 
-        // ---------- the page ----------
+        // ---------- the allow list of the server (the page script that repeated it is gone) ----------
 
         [Fact]
-        public void The_page_lets_the_shared_path_of_the_files_through_as_the_server_does()
+        public void The_server_lets_the_shared_path_of_the_files_through()
         {
-            var text = File.ReadAllText(Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../src/JuNotes.Frontend/wwwroot/pages/util.js")));
-            Assert.Contains("(?:\\\\/shared)?\\\\/assets\\\\/", text, StringComparison.Ordinal);
             Assert.Contains("href=\"/api/web/v1/shared/assets/60000000-0000-0000-0000-000000000001\"", JuNotes.Backend.Library.SvgAllowList.Clean(JuNotes.Backend.Library.PageRenderer.Svg("pages", "blank", [], [new JuNotes.Backend.Library.ObjectInfo(Guid.NewGuid(), "image", 0, 0, 10, 10, 0, null, Guid.Parse("60000000-0000-0000-0000-000000000001"), null, 16, 0)], "/api/web/v1/shared/assets/")), StringComparison.Ordinal);
             Assert.DoesNotContain("href", JuNotes.Backend.Library.SvgAllowList.Clean(JuNotes.Backend.Library.PageRenderer.Svg("pages", "blank", [], [new JuNotes.Backend.Library.ObjectInfo(Guid.NewGuid(), "image", 0, 0, 10, 10, 0, null, Guid.Parse("60000000-0000-0000-0000-000000000001"), null, 16, 0)], "/api/web/v1/shared/../folders?x=")), StringComparison.Ordinal);
         }

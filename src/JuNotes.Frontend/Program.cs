@@ -49,7 +49,7 @@ builder.AddBase(new BaseAppOptions("notes", "School Notes", typeof(Program).Asse
 {
     Description = new Localized("Notebooks for school and everyday life, written by hand or typed.", "Hefte für Schule und Alltag, von Hand geschrieben oder getippt."),
     Icon = "file",
-    AccentHue = 75,                                   // the same number as --accent-hue in wwwroot/app.css
+    AccentHue = 75,                                   // the same number as --accent-hue in Assets/app.css
     Start = "/",
     // The menu (SEC-03: a place shows only for a role that holds its permission). The pages behind the places are built in slice 6 (BASE-MOVE.md); "/settings" is the base's own page.
     Places =
@@ -126,21 +126,20 @@ await app.Services.GetRequiredService<OwnerDirectory>().EnsureClaimedAsync(stopp
 app.UseBase();
 // STOPGAP for base BeforeDeletePerson (C-14, BASE-MOVE.md): the check itself is a trigger on the delete of a person (migration 0017); this turns its refusal into 409.
 app.UseMiddleware<PersonDeleteVetoRefusal>();
-// The addresses of the old pages lead to the new ones, so bookmarks keep working.
+// The addresses of the old pages lead to the places of the app (the pages behind them are built in slice 6), so bookmarks keep working.
 var oldAddresses = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
 {
-    ["/Notes"] = "/#/",
-    ["/Admin"] = "/#/admin",
-    ["/Admin/Codex"] = "/#/admin/codex",
-    ["/Admin/Profiles"] = "/#/admin/profiles",
-    ["/Admin/Backups"] = "/#/admin/backups",
+    ["/Notes"] = "/",
+    ["/Admin"] = "/admin",
+    ["/Admin/Profiles"] = "/admin",
+    ["/Admin/Backups"] = "/admin",
 };
 foreach (var (from, to) in oldAddresses)
 {
     app.MapGet(from, () => Results.Redirect(to));
 }
 
-app.MapGet("/Notes/{id:guid}", (Guid id) => Results.Redirect($"/#/notebook/{id}"));
+app.MapGet("/Notes/{id:guid}", (Guid id) => Results.Redirect("/"));
 app.MapBase();
 app.MapV1();
 // app.MapWebApi(); // becomes a service in slice 6 (BASE-MOVE.md): unmapped for now; in 1.x an unmapped door is safe, a mapped one is unguarded.
