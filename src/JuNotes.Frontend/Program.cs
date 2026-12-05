@@ -1,7 +1,10 @@
 using JuNotes.Backend.Ai;
 using Base.Accounts;
 using Base.Core;
+using Base.Service;
+using Base.Ui;
 using Base.Web;
+using JuNotes.Frontend;
 using JuNotes.Frontend.Admin;
 using JuNotes.Frontend.Api;
 using JuNotes.Backend.Assets;
@@ -46,19 +49,30 @@ builder.AddBase(new BaseAppOptions("notes", "School Notes", typeof(Program).Asse
 {
     Description = new Localized("Notebooks for school and everyday life, written by hand or typed.", "Hefte für Schule und Alltag, von Hand geschrieben oder getippt."),
     Icon = "file",
-    AccentHue = 75,                                   // the same number as --accent-hue in wwwroot/app.css
+    AccentHue = 75,                                   // the same number as --accent-hue in Assets/app.css
     Start = "/",
+    // The menu (SEC-03: a place shows only for a role that holds its permission). The pages behind the places are built in slice 6 (BASE-MOVE.md); "/settings" is the base's own page.
+    Places =
+    [
+        new("/", "nav.library", "book", Perm.Read),
+        new("/search", "nav.search", "search", Perm.Read),
+        new("/cards", "nav.cards", "bookmark", Perm.Read),
+        new("/grades", "nav.grades", "activity", Perm.Read),
+        new("/admin", "nav.admin", "shield", Perm.Admin),
+        new("/settings", "settings.title", "sliders", Permissions.Session, Foot: true),
+    ],
+    // The one table of roles and permissions (SEC-03). "admin" holds every permission and names none. A child's role has no notes.ai, so the owner can keep the AI away (DECISIONS 13).
+    // The ids "admin" and "member" are kept, so people keep their role.
     Roles =
     [
-        new AppRole("admin", new Localized("Administrator", "Administration")),
-        new AppRole("member", new Localized("Member", "Mitglied")),
+        new(Roles.Admin, new Localized("Administrator", "Administration")),
+        new("member", new Localized("Member", "Mitglied"), [Perm.Read, Perm.Write, Perm.Ai]),
+        new("child", new Localized("Child", "Kind"), [Perm.Read, Perm.Write]),
     ],
     // Our own table of numbered migrations is called schema_migrations; the base keeps its own under another name and leaves ours alone (DATA-04).
     MigrationTable = "base_migrations",
     // The contract with the iPad app: the instance token, no session (SEC-07).
     Doors = [new ApiDoor(V1Door.Prefix, V1Door.CheckAsync, V1Door.MaxBodyBytes)],
-    // Google's way back after "Mit Google verbinden" (backups): it protects itself with the state of a sign-in an administrator started (BackupSettingsApi).
-    PublicPaths = [BackupSettingsApi.CallbackPath],
 });
 builder.Services.AddSingleton<CodexLoginSession>();
 // A connection of its own without a time limit for what may take long on a big table (the schema upgrade and the giving of old rows to their owner).
@@ -103,37 +117,38 @@ if (backups.Options.BeforeMigration && await AnythingToUpgradeAsync(data, migrat
 await DatabaseUpgrade.RenameLegacyTableAsync(maintenance.Source, stopping);
 await app.StartBaseAsync();
 await DatabaseUpgrade.RunAsync(maintenance.Source, migrations, DatabaseUpgrade.ReadBaseline(backend), stopping);
+// The stopgap veto on the delete of a person must be there (fail closed, BASE-MOVE.md).
+await PersonDeleteVeto.EnsureInstalledAsync(maintenance.Source, stopping);
 
 await app.Services.GetRequiredService<AiProfileStore>().EnsureDefaultsAsync(stopping);
 await app.Services.GetRequiredService<OwnerDirectory>().EnsureClaimedAsync(stopping);
 
 app.UseBase();
-// Before the base deletes a person: never while she has notes here (ARCHITECTURE 10.3). After the guard of the base, so only an administrator reaches it.
-app.UseMiddleware<PersonDeleteGuard>();
-// The addresses of the old pages lead to the new ones, so bookmarks keep working.
+// STOPGAP for base BeforeDeletePerson (C-14, BASE-MOVE.md): the check itself is a trigger on the delete of a person (migration 0017); this turns its refusal into 409.
+app.UseMiddleware<PersonDeleteVetoRefusal>();
+// The addresses of the old pages lead to the places of the app (the pages behind them are built in slice 6), so bookmarks keep working.
 var oldAddresses = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
 {
-    ["/Notes"] = "/#/",
-    ["/Admin"] = "/#/admin",
-    ["/Admin/Codex"] = "/#/admin/codex",
-    ["/Admin/Profiles"] = "/#/admin/profiles",
-    ["/Admin/Backups"] = "/#/admin/backups",
+    ["/Notes"] = "/",
+    ["/Admin"] = "/admin",
+    ["/Admin/Profiles"] = "/admin",
+    ["/Admin/Backups"] = "/admin",
 };
 foreach (var (from, to) in oldAddresses)
 {
     app.MapGet(from, () => Results.Redirect(to));
 }
 
-app.MapGet("/Notes/{id:guid}", (Guid id) => Results.Redirect($"/#/notebook/{id}"));
+app.MapGet("/Notes/{id:guid}", (Guid id) => Results.Redirect("/"));
 app.MapBase();
 app.MapV1();
-app.MapWebApi();
-app.MapDevicesApi();
-app.MapSharesApi();
-app.MapDevicesAdminApi();
-app.MapAdminApi();
-app.MapBackupSettingsApi();
-app.MapAiHubApi();
+// app.MapWebApi(); // becomes a service in slice 6 (BASE-MOVE.md): unmapped for now; in 1.x an unmapped door is safe, a mapped one is unguarded.
+// app.MapDevicesApi(); // becomes a service in slice 6 (BASE-MOVE.md): unmapped for now; in 1.x an unmapped door is safe, a mapped one is unguarded.
+// app.MapSharesApi(); // becomes a service in slice 6 (BASE-MOVE.md): unmapped for now; in 1.x an unmapped door is safe, a mapped one is unguarded.
+// app.MapDevicesAdminApi(); // becomes a service in slice 6 (BASE-MOVE.md): unmapped for now; in 1.x an unmapped door is safe, a mapped one is unguarded.
+// app.MapAdminApi(); // becomes a service in slice 6 (BASE-MOVE.md): unmapped for now; in 1.x an unmapped door is safe, a mapped one is unguarded.
+// app.MapBackupSettingsApi(); // becomes a service in slice 6 (BASE-MOVE.md): unmapped for now; in 1.x an unmapped door is safe, a mapped one is unguarded.
+// app.MapAiHubApi(); // becomes a service in slice 6 (BASE-MOVE.md): unmapped for now; in 1.x an unmapped door is safe, a mapped one is unguarded.
 app.MapGet("/health/live", () => Results.Ok());
 app.MapGet("/health/ready", async (HealthService health, CancellationToken ct) => await health.IsReadyAsync(ct) ? Results.Ok() : Results.StatusCode(503));
 

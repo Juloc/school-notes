@@ -13,7 +13,7 @@ namespace JuNotes.Frontend.Admin
         public bool IsEmpty => LiveRows == 0 && DeletedRows == 0 && Files == 0 && Devices == 0 && Shares == 0;
     }
 
-    // Deleting a person never leaves notes behind (ARCHITECTURE 10.3, PLAN-1.0 A5). While a person has rows, files or devices, the base may not delete her (PersonDeleteGuard);
+    // Deleting a person never leaves notes behind (ARCHITECTURE 10.3, PLAN-1.0 A5). While a person has rows or files, the base may not delete her (PersonDeleteVeto, a trigger on the delete; her devices are revoked by it);
     // the administrator either only blocks her, or deletes her notes for good here first. There is no handing over to another person in 1.0.
     public sealed class PersonNotes(NpgsqlDataSource data, AssetService assets)
     {
@@ -115,14 +115,6 @@ namespace JuNotes.Frontend.Admin
 
             return before;
         }
-
-        public async Task<bool> HasAnyAsync(Guid person, CancellationToken ct) =>
-            await ScalarAsync(
-                """
-                select (select count(*) from (select 1 from entities where owner_id = $1 limit 1) r)
-                     + (select count(*) from (select 1 from assets where owner_id = $1 limit 1) a)
-                     + (select count(*) from (select 1 from device_tokens where person_id = $1 and revoked_at is null limit 1) d)
-                """, person, ct) > 0;
 
         private async Task<long> ScalarAsync(string sql, Guid person, CancellationToken ct)
         {

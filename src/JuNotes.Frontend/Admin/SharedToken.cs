@@ -1,3 +1,4 @@
+using Base.Web.Auth;
 using System.Collections.Concurrent;
 using Base.Accounts;
 using Npgsql;
@@ -90,21 +91,21 @@ namespace JuNotes.Frontend.Admin
         }
     }
 
+    // The caller passes the person's id (1.x has no ctx.Person()); replaced by the step-up of the base (AUTH-15) in slice 8 (BASE-MOVE.md).
     // A fresh code of the person's own second factor, asked before something that opens or closes a door. The code is spent (it works once), wrong ones count for the account
     // and the address with the limiter of the base (the same count as the sign-in), and a person without a second factor of their own gets a clear answer.
     public sealed class FreshSecondFactor(UserStore users, LoginLimiter limiter, TimeProvider time)
     {
-        public async Task<Base.Core.Error?> CheckAsync(HttpContext ctx, string? code)
+        public async Task<Base.Core.Error?> CheckAsync(HttpContext ctx, Guid personId, string? code)
         {
-            var who = Base.Web.Auth.RequestIdentity.Person(ctx);
-            var address = Base.Web.Auth.RequestIdentity.ClientIp(ctx);
-            string[] keys = ["acct:" + who.UserId, "ip:" + address];
+            var address = ctx.ClientIp();
+            string[] keys = ["acct:" + personId, "ip:" + address];
             if (limiter.WaitSeconds(keys) is > 0 and var wait)
             {
                 return Base.Core.Error.TooMany(wait);
             }
 
-            var user = await users.FindByIdAsync(who.UserId, ctx.RequestAborted);
+            var user = await users.FindByIdAsync(personId, ctx.RequestAborted);
             if (user is null || user.State != PersonState.Active)
             {
                 return Base.Core.Error.Unauthorized();

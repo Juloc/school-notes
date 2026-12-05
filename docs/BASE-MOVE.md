@@ -19,9 +19,8 @@ service (SVC-01). `/api/v1` keeps its paths and answers.
   return address), `RequireRole("admin")` (four admin APIs).
 - **About 64 web endpoints** become services. Security trap: in 1.x a path outside every door is not guarded, so a test lists every mapped endpoint and
   fails on anything outside pages, services, the `/api/v1` door and a named allow list.
-- **Person delete (high risk):** `PersonDeleteGuard` matches `DELETE /api/people/{id}`, which no longer exists (1.x: a post to `/people/{id}/delete` with a
-  step-up, run again under `/confirm`). Without a replacement, notes lose their owner and device tokens of a deleted person keep working. The base has no
-  veto hook yet.
+- **Person delete (high risk):** the old `PersonDeleteGuard` matched `DELETE /api/people/{id}`, which no longer exists (1.x: a post to `/people/{id}/delete` with a
+  step-up, run again under `/confirm`). Replaced in slice 2 by a stopgap veto (below); the base has no `BeforeDeletePerson` hook yet.
 - **Step-up:** `FreshSecondFactor` is replaced by the base's AUTH-15 step-up.
 - **Look:** `tokens.css` + `kit.css`; renamed classes; our `.sheet`, `.chips`, `.pre`, `.cluster`, `.tile`, `.code` clash with the kit and are renamed.
   The HTML writer refuses `style=` and foreign link schemes: cover colours and the `junotes://paired` hand-back need a way.
@@ -49,6 +48,29 @@ the base's starting point). Their shape: the file answer checks the owner, sends
 service that may refuse with an error and runs inside the delete's transaction (so a replay under `/confirm` runs it too), and device tokens are revoked in
 that same transaction; the app-scheme hand-back goes only to schemes and hosts the app declares (`junotes`), matched exactly, never an open redirect;
 `HubAi` takes model, effort and timeout as optional arguments, the timeout capped by a base maximum. The base stays on .NET 10, also for 2.0.0.
+
+### The person-delete veto as built (slice 2), for the base chief
+
+Marked in the code as "STOPGAP for base BeforeDeletePerson (C-14)". What the base's delete offers as a place to hook: nothing. `DeletePerson` and `PeopleService` are
+sealed, `PersonDeletePage` takes `DeletePerson` by its type, `DeletePerson` is an `Op.Execute` service (so `WriteHooks.Before` of `RequestScope.NextWrite`, which only
+a write service run by the tool door uses, does not apply), `UserStore.DeleteAsync` is one plain `delete from users where id = $1` without a transaction around it,
+and the post that meets a missing step-up is run again inside `POST /confirm` with the request's path and route values replaced (`PageRunner.RunPostAsync`), where
+no middleware that looks at the path of the first post sees it. So the check sits where every one of those paths ends: the delete of the row.
+
+- **Where:** migration `0017_person_delete_veto.sql`: a `before delete` row trigger `junotes_before_delete_person` on `users` (the base's table, made by the base's
+  own migrations, which run first). The start (`PersonDeleteVeto.EnsureInstalledAsync`) stops when the trigger is missing, so a server never runs without it.
+- **How it decides:** the person owns notes when any row of `entities` (deleted ones too) or any row of `assets` has `owner_id = old.id`. Then the trigger raises
+  SQLSTATE `JN001` (`person.has_notes`), the delete statement fails, nothing changes, and no `person.deleted` entry is written. Shares and devices do not block: a person
+  who owns notes owns them in `entities`.
+- **What it revokes:** for any other person, in the same statement (so the same transaction as the delete, also on a `/confirm` replay): `device_tokens` of the person get
+  `revoked_at = now()`, and their `pairing_codes` are deleted. The door of the iPad app (`/api/v1`) already joined `users`, so a deleted person's token was refused
+  anyway; the revoke makes it explicit and does not depend on that join.
+- **What the person sees:** the refusal is an exception inside the page's post. The middleware `PersonDeleteVetoRefusal` (after `UseBase()`, so inside the base's
+  error boundary) turns it into `409` with `{"error":"person.has_notes"}`, not the base's 500 page. No page text yet (no UI in slice 2).
+- **What the base should offer instead:** `BeforeDeletePerson(Guid person, SqlTx tx, ...) -> Error?` run inside the delete's transaction, which also covers the
+  replay. Then this trigger, its function, `PersonDeleteVeto` and the middleware go (a new migration drops the trigger).
+- **Tests:** `PersonDeleteTests` (database): refused with notes or files, also deleted rows only; refused under the `/confirm` replay; a person without notes is deleted
+  and the device is revoked and refused at `/api/v1`; another person's device keeps working; the start check.
 
 ## Pages
 
