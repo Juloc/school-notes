@@ -2,7 +2,6 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 using JuNotes.Frontend.Admin;
-using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace JuNotes.Backend.Tests
@@ -244,52 +243,11 @@ namespace JuNotes.Backend.Tests
             Assert.Equal(HttpStatusCode.NotFound, (await scene.AdaClient.SendAsync(Change(HttpMethod.Get, $"/api/web/v1/admin/people/{Guid.NewGuid()}/notes"))).StatusCode);
         }
 
-        // No way of the base removes a person past the guard: the only endpoint that deletes a person is the one the guard watches, and the base removes rows of users in
-        // exactly two places: that one, and the leftovers of an unfinished first setup (never confirmed, so never signed in, so no notes).
-        [RequiresDatabaseFact]
-        public async Task The_guard_watches_the_only_way_of_the_base_that_deletes_a_person()
-        {
-            await using var scene = await StartAsync();
-            var endpoints = scene.Host.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
-                .Where(endpoint => endpoint.Metadata.GetMetadata<Microsoft.AspNetCore.Routing.HttpMethodMetadata>()?.HttpMethods.Contains("DELETE") == true)
-                .Select(endpoint => endpoint.RoutePattern.RawText!)
-                .Where(pattern => pattern.StartsWith("/api/people", StringComparison.OrdinalIgnoreCase))
-                .ToList();
-            Assert.Equal([PersonDeleteGuard.Pattern], endpoints);
-
-            var baseSource = Path.Combine(RepositoryRoot(), "base", "src");
-            var deletes = Directory.EnumerateFiles(baseSource, "*.cs", SearchOption.AllDirectories)
-                .SelectMany(file => File.ReadAllLines(file).Select(line => (File: Path.GetFileName(file), Line: line)))
-                .Where(item => item.Line.Contains("delete from users", StringComparison.OrdinalIgnoreCase))
-                .ToList();
-            Assert.Equal(2, deletes.Count);
-            Assert.All(deletes, item => Assert.Equal("UserStore.cs", item.File));
-            Assert.Single(deletes, item => item.Line.Contains("where id = $1", StringComparison.Ordinal));
-            Assert.Single(deletes, item => item.Line.Contains("not totp_confirmed", StringComparison.Ordinal));
-
-            var callers = Directory.EnumerateFiles(baseSource, "*.cs", SearchOption.AllDirectories)
-                .Where(file => File.ReadAllText(file).Contains("users.DeleteAsync(", StringComparison.Ordinal))
-                .Select(Path.GetFileName)
-                .ToList();
-            Assert.Equal(["PeopleService.cs"], callers);
-        }
-
         private static async Task<HttpStatusCode> PullAsync(Scene scene, string token)
         {
             var request = new HttpRequestMessage(HttpMethod.Get, new Uri("/api/v1/sync/pull", UriKind.Relative));
             request.Headers.Authorization = new("Bearer", token);
             return (await scene.Host.Browser().SendAsync(request)).StatusCode;
-        }
-
-        private static string RepositoryRoot()
-        {
-            var folder = new DirectoryInfo(AppContext.BaseDirectory);
-            while (folder is not null && !File.Exists(Path.Combine(folder.FullName, "JuNotes.slnx")))
-            {
-                folder = folder.Parent;
-            }
-
-            return folder?.FullName ?? throw new InvalidOperationException("The repository was not found.");
         }
     }
 }

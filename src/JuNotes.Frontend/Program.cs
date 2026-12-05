@@ -101,13 +101,15 @@ if (backups.Options.BeforeMigration && await AnythingToUpgradeAsync(data, migrat
 await DatabaseUpgrade.RenameLegacyTableAsync(maintenance.Source, stopping);
 await app.StartBaseAsync();
 await DatabaseUpgrade.RunAsync(maintenance.Source, migrations, DatabaseUpgrade.ReadBaseline(backend), stopping);
+// The stopgap veto on the delete of a person must be there (fail closed, BASE-MOVE.md).
+await PersonDeleteVeto.EnsureInstalledAsync(maintenance.Source, stopping);
 
 await app.Services.GetRequiredService<AiProfileStore>().EnsureDefaultsAsync(stopping);
 await app.Services.GetRequiredService<OwnerDirectory>().EnsureClaimedAsync(stopping);
 
 app.UseBase();
-// Before the base deletes a person: never while she has notes here (ARCHITECTURE 10.3). After the guard of the base, so only an administrator reaches it.
-app.UseMiddleware<PersonDeleteGuard>();
+// STOPGAP for base BeforeDeletePerson (C-14, BASE-MOVE.md): the check itself is a trigger on the delete of a person (migration 0017); this turns its refusal into 409.
+app.UseMiddleware<PersonDeleteVetoRefusal>();
 // The addresses of the old pages lead to the new ones, so bookmarks keep working.
 var oldAddresses = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
 {
