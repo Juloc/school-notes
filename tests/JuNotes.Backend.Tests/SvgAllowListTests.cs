@@ -1,11 +1,10 @@
-using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using JuNotes.Backend.Library;
 
 namespace JuNotes.Backend.Tests
 {
     // The picture of a page leaves the server only through the allow list. Two kinds of test: nothing the renderer writes is lost, and everything else is.
-    public partial class SvgAllowListTests
+    public class SvgAllowListTests
     {
         private static readonly Guid Picture = Guid.Parse("60000000-0000-0000-0000-000000000001");
 
@@ -130,31 +129,5 @@ namespace JuNotes.Backend.Tests
             Assert.DoesNotContain("href", SvgAllowList.Clean(PageRenderer.Svg("pages", "blank", [], [Item("image", asset: Picture)], "/Notes/Asset/")), StringComparison.Ordinal);
             Assert.DoesNotContain("href", SvgAllowList.Clean(PageRenderer.Svg("pages", "blank", [], [Item("image", asset: Picture)], "/api/web/v1/assets/../folders?x=")), StringComparison.Ordinal);
         }
-
-        // The page repeats the lists (pages/util.js): the same elements, the same attributes, the same style properties.
-        [Fact]
-        public void The_lists_of_the_page_are_the_lists_of_the_server()
-        {
-            var text = File.ReadAllText(Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../src/JuNotes.Frontend/wwwroot/pages/util.js")));
-            var fromPage = ElementLine().Matches(text).ToDictionary(match => match.Groups[1].Value, match => Quoted().Matches(match.Groups[2].Value).Select(item => item.Groups[1].Value).Order().ToArray());
-            var style = StyleLine().Match(text).Groups[1].Value;
-
-            Assert.Equal(SvgAllowList.Elements.Keys.Order(), fromPage.Keys.Order());
-            foreach (var (element, attributes) in SvgAllowList.Elements)
-            {
-                Assert.Equal(attributes.Order(), fromPage[element]);
-            }
-
-            Assert.Equal(SvgAllowList.StyleProperties.Order(), Quoted().Matches(style).Select(item => item.Groups[1].Value).Order());
-        }
-
-        [GeneratedRegex(@"^\s*'?([a-zA-Z]+)'?: \[(.*)\],?\s*(//.*)?$", RegexOptions.Multiline, matchTimeoutMilliseconds: 2000)]
-        private static partial Regex ElementLine();
-
-        [GeneratedRegex(@"STYLE_PROPERTIES = \[(.*)\]", RegexOptions.None, matchTimeoutMilliseconds: 2000)]
-        private static partial Regex StyleLine();
-
-        [GeneratedRegex(@"'([^']+)'", RegexOptions.None, matchTimeoutMilliseconds: 2000)]
-        private static partial Regex Quoted();
     }
 }

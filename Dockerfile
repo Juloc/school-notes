@@ -1,4 +1,4 @@
-FROM mcr.microsoft.com/dotnet/sdk:11.0 AS build
+FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
 COPY global.json Directory.Build.props Directory.Packages.props ./
 COPY base/ base/
@@ -8,7 +8,7 @@ COPY database/ database/
 ARG COMMIT=
 RUN dotnet publish src/JuNotes.Frontend/JuNotes.Frontend.csproj -c Release -o /app -p:SourceRevisionId=${COMMIT}
 
-FROM mcr.microsoft.com/dotnet/aspnet:11.0
+FROM mcr.microsoft.com/dotnet/aspnet:10.0
 # pg_dump has to be at least as new as the database, so the client comes from the PostgreSQL project's own repository.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates curl \

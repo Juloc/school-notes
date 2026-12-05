@@ -40,3 +40,9 @@ overrules is changed here.
     never a chat (C-07); it is stored as a sealed secret per person like the other outside accounts.
 16. **Timetable: both ways in 1.0**, the iCal link and the text of the QR code; the owner says the school allows it.
 17. **Rehearsal before 1.0: seed data only**, then a backup of the live database right before installing.
+
+## 5 Dec 2026 (lead, during the move)
+
+18. **A person is refused deletion only when they own notes or files; their devices alone do not block it** and are revoked in the same step, because a
+    device without notes protects nothing and a refused delete would keep a gone person's token alive.
+19. **Tests stay on xunit 2 until the owner decides** (moving to xunit.v3 like the base is a package change); `global.json` has no test runner line.
