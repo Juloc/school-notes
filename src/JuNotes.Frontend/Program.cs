@@ -1,7 +1,10 @@
 using JuNotes.Backend.Ai;
 using Base.Accounts;
 using Base.Core;
+using Base.Service;
+using Base.Ui;
 using Base.Web;
+using JuNotes.Frontend;
 using JuNotes.Frontend.Admin;
 using JuNotes.Frontend.Api;
 using JuNotes.Backend.Assets;
@@ -48,10 +51,23 @@ builder.AddBase(new BaseAppOptions("notes", "School Notes", typeof(Program).Asse
     Icon = "file",
     AccentHue = 75,                                   // the same number as --accent-hue in wwwroot/app.css
     Start = "/",
+    // The menu (SEC-03: a place shows only for a role that holds its permission). The pages behind the places are built in slice 6 (BASE-MOVE.md); "/settings" is the base's own page.
+    Places =
+    [
+        new("/", "nav.library", "book", Perm.Read),
+        new("/search", "nav.search", "search", Perm.Read),
+        new("/cards", "nav.cards", "bookmark", Perm.Read),
+        new("/grades", "nav.grades", "activity", Perm.Read),
+        new("/admin", "nav.admin", "shield", Perm.Admin),
+        new("/settings", "settings.title", "sliders", Permissions.Session, Foot: true),
+    ],
+    // The one table of roles and permissions (SEC-03). "admin" holds every permission and names none. A child's role has no notes.ai, so the owner can keep the AI away (DECISIONS 13).
+    // The ids "admin" and "member" are kept, so people keep their role.
     Roles =
     [
-        new AppRole("admin", new Localized("Administrator", "Administration")),
-        new AppRole("member", new Localized("Member", "Mitglied")),
+        new(Roles.Admin, new Localized("Administrator", "Administration")),
+        new("member", new Localized("Member", "Mitglied"), [Perm.Read, Perm.Write, Perm.Ai]),
+        new("child", new Localized("Child", "Kind"), [Perm.Read, Perm.Write]),
     ],
     // Our own table of numbered migrations is called schema_migrations; the base keeps its own under another name and leaves ours alone (DATA-04).
     MigrationTable = "base_migrations",
