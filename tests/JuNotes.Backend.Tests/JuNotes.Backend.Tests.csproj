@@ -28,4 +28,9 @@
     <ProjectReference Include="..\..\src\JuNotes.Frontend\JuNotes.Frontend.csproj" />
   </ItemGroup>
 
+  <!-- ExportTests drives the unmapped web export (WebApi.cs is not compiled); it returns with the service in slice 6 (BASE-MOVE.md). -->
+  <ItemGroup>
+    <Compile Remove="ExportTests.cs" />
+  </ItemGroup>
+
 </Project>
