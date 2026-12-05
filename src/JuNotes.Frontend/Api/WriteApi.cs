@@ -17,7 +17,8 @@ namespace JuNotes.Frontend.Api
 
     public sealed record IdsIn(List<Guid>? Ids);
 
-    // Writing in the browser (PLAN-1.0 G2): strokes of the person's own pages, in the format of the app, through the same sync as the iPad's. The writing goes through
+    // Writing in the browser (PLAN-1.0 G2): strokes of the person's own pages, and of pages in a notebook shared with her for writing (PLAN-1.0 H2), in the format of the
+    // app, through the same sync as the iPad's. The writing goes through
     // SyncService with the person as the owner, so the rules of the sync (only own rows, only under own pages) hold here as they do for a device. Strokes are only added or
     // deleted, as everywhere. Mouse, finger and pen without pressure and tilt; the page is a drawing, a scan or an imported PDF page, all of which she may write on.
     internal static class WriteApi
@@ -32,37 +33,38 @@ namespace JuNotes.Frontend.Api
         public const long MaxBodyBytes = 512 * 1024;
         private const int WritesPerMinute = 600;
 
-        // The page and the person: her own page in a notebook that is not in the trash and not a whiteboard (the web does not write on a whiteboard, as the button says).
-        private static async Task<IResult?> RefuseAsync(Guid id, HttpContext ctx, Libraries libraries, RateLimit limit, bool writing)
+        // The page and the person: her own page, or a page of a notebook shared with her for writing, in a notebook that is not in the trash and not a whiteboard (the web does not
+        // write on a whiteboard, as the button says). The reader returned is the one of the page's owner.
+        private static async Task<(IResult? Refused, LibraryReader? Owner)> RefuseAsync(Guid id, HttpContext ctx, Libraries libraries, ShareStore shares, RateLimit limit, bool writing)
         {
             var person = ctx.Person();
             if (writing && !limit.Allow("web-write", person.UserId.ToString(), WritesPerMinute, out var wait))
             {
-                return Error.TooMany(wait).ToHttp();
+                return (Error.TooMany(wait).ToHttp(), null);
             }
 
-            var mine = libraries.Of(person.UserId);
-            if (await mine.PageAsync(id, ctx.RequestAborted) is not { } page || await mine.NotebookAsync(page.NotebookId, ctx.RequestAborted) is not { } notebook)
+            if (await WritableAsync(ctx, id, libraries, shares) is not { } owner
+                || await owner.PageAsync(id, ctx.RequestAborted) is not { } page || await owner.NotebookAsync(page.NotebookId, ctx.RequestAborted) is not { } notebook)
             {
-                return Error.NotFound().ToHttp();
+                return (Error.NotFound().ToHttp(), null);
             }
 
-            return writing && notebook.Type == "whiteboard" ? Error.Invalid("write.board", "The web does not write on a whiteboard.").ToHttp() : null;
+            return writing && notebook.Type == "whiteboard" ? (Error.Invalid("write.board", "The web does not write on a whiteboard.").ToHttp(), null) : (null, owner);
         }
 
         public static void MapWriteApi(this RouteGroupBuilder api)
         {
             // every stroke of one of her own pages, for the eraser and for drawing the page anew while she writes
-            api.MapGet("/pages/{id:guid}/strokes", async (Guid id, HttpContext ctx, Libraries libraries) =>
+            api.MapGet("/pages/{id:guid}/strokes", async (Guid id, HttpContext ctx, Libraries libraries, ShareStore shares) =>
             {
-                var mine = libraries.Of(ctx.Person().UserId);
-                return await mine.PageAsync(id, ctx.RequestAborted) is null
+                var mine = await WritableAsync(ctx, id, libraries, shares);
+                return mine is null
                     ? Error.NotFound().ToHttp()
                     : Results.Ok(new { strokes = (await mine.StrokesAsync(id, ctx.RequestAborted)).Select(stroke => new { id = stroke.Id, tool = stroke.Tool, color = stroke.Color, width = stroke.Width, points = stroke.Points.Select(point => new { x = point.X, y = point.Y }) }) });
             });
 
             // new strokes, or "restore": strokes of this page that were taken away, written back exactly as they were (pressure, tilt, time) under a new id. Only this person's, only this page's.
-            api.MapPost("/pages/{id:guid}/strokes", async (Guid id, StrokesIn body, HttpContext ctx, Libraries libraries, SyncService sync, ISecurityLog log, RateLimit limit) =>
+            api.MapPost("/pages/{id:guid}/strokes", async (Guid id, StrokesIn body, HttpContext ctx, Libraries libraries, ShareStore shares, SyncService sync, ISecurityLog log, RateLimit limit) =>
             {
                 var strokes = body.Strokes ?? [];
                 var restore = body.Restore?.Distinct().ToList() ?? [];
@@ -72,7 +74,8 @@ namespace JuNotes.Frontend.Api
                     return Error.Invalid("write.invalid", "Strokes must be a list of up to 100, each with a tool, a colour, a width and 2 to 4000 points.").ToHttp();
                 }
 
-                if (await RefuseAsync(id, ctx, libraries, limit, true) is { } refused)
+                var (refused, owner) = await RefuseAsync(id, ctx, libraries, shares, limit, true);
+                if (refused is not null)
                 {
                     return refused;
                 }
@@ -90,9 +93,8 @@ namespace JuNotes.Frontend.Api
                 var restored = new List<object>();
                 if (restore.Count > 0)
                 {
-                    var mine = libraries.Of(person.UserId);
-                    var live = (await mine.StrokesAsync(id, ctx.RequestAborted)).Select(stroke => stroke.Id).ToHashSet();
-                    foreach (var (old, payload) in await mine.DeletedStrokesAsync(id, restore, ctx.RequestAborted))
+                    var live = (await owner!.StrokesAsync(id, ctx.RequestAborted)).Select(stroke => stroke.Id).ToHashSet();
+                    foreach (var (old, payload) in await owner.DeletedStrokesAsync(id, restore, ctx.RequestAborted))
                     {
                         // the new id comes from the old one, so a retry (the answer was lost, the chunk was written) restores the same stroke and not a second one
                         var stroked = RestoredId(old);
@@ -117,22 +119,22 @@ namespace JuNotes.Frontend.Api
                 return answer.Accepted == changes.Count ? Results.Ok(new { ids, restored }) : Error.NotFound().ToHttp();
             }).WithMaxBody(MaxBodyBytes);
 
-            // takes strokes away (an undo, the eraser): only strokes of this page and of this person
-            api.MapPost("/pages/{id:guid}/strokes/remove", async (Guid id, IdsIn body, HttpContext ctx, Libraries libraries, SyncService sync, ISecurityLog log, RateLimit limit) =>
+            // takes strokes away (an undo, the eraser): only strokes of this page that she may write on
+            api.MapPost("/pages/{id:guid}/strokes/remove", async (Guid id, IdsIn body, HttpContext ctx, Libraries libraries, ShareStore shares, SyncService sync, ISecurityLog log, RateLimit limit) =>
             {
                 if (body.Ids is not { Count: > 0 and <= 500 } wanted)
                 {
                     return Error.Invalid("write.invalid", "Name up to 500 strokes.").ToHttp();
                 }
 
-                if (await RefuseAsync(id, ctx, libraries, limit, true) is { } refused)
+                var (refused, mine) = await RefuseAsync(id, ctx, libraries, shares, limit, true);
+                if (refused is not null)
                 {
                     return refused;
                 }
 
                 var person = ctx.Person();
-                var mine = libraries.Of(person.UserId);
-                var onPage = (await mine.StrokesAsync(id, ctx.RequestAborted)).Select(stroke => stroke.Id).ToHashSet();
+                var onPage = (await mine!.StrokesAsync(id, ctx.RequestAborted)).Select(stroke => stroke.Id).ToHashSet();
                 var removing = wanted.Distinct().Where(onPage.Contains).Select(stroke => new SyncChange(EntityKinds.Stroke, stroke, id, null, true)).ToList();
                 if (removing.Count > 0)
                 {
@@ -141,6 +143,27 @@ namespace JuNotes.Frontend.Api
 
                 return Results.Ok(new { removed = removing.Count });
             });
+        }
+
+        // The reader of the page's owner when this person may write on it: her own page, or a page of a notebook shared with her for writing (asked of the table each time).
+        // The push itself goes as her and the sync checks the share again; this only decides the 404.
+        private static async Task<LibraryReader?> WritableAsync(HttpContext ctx, Guid page, Libraries libraries, ShareStore shares)
+        {
+            var me = ctx.Person().UserId;
+            var mine = libraries.Of(me);
+            if (await mine.PageAsync(page, ctx.RequestAborted) is not null)
+            {
+                return mine;
+            }
+
+            if (await shares.FindForPageAsync(me, page, ctx.RequestAborted) is not { CanWrite: true } share)
+            {
+                return null;
+            }
+
+            // not into a notebook the owner deleted or put in the trash (the reader does not list those)
+            var owner = libraries.Of(share.OwnerId);
+            return await owner.PageAsync(page, ctx.RequestAborted) is { } found && found.NotebookId == share.NotebookId && await owner.NotebookAsync(share.NotebookId, ctx.RequestAborted) is not null ? owner : null;
         }
 
         // The id a restored stroke gets: the first 16 bytes of the SHA-256 of a label and the old id (the framework's hash; nothing hand-made).

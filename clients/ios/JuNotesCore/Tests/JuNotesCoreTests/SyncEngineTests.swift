@@ -150,4 +150,33 @@ struct SyncEngineTests {
         #expect(results.contains(.alreadyRunning))
         #expect(results.contains { if case .synced = $0 { true } else { false } })
     }
+
+    /// A server that takes all but the last change of every batch, as the real one does with a change to a row that is not hers (PLAN-1.0 H1).
+    actor RefusingLast: SyncTransport {
+        let base: InMemoryServer
+        init(_ base: InMemoryServer) { self.base = base }
+        func push(_ changes: [SyncChange]) async throws -> PushResponse {
+            let taken = try await base.push(Array(changes.dropLast()))
+            return PushResponse(accepted: taken.accepted, seq: taken.seq)
+        }
+        func pull(since: Int64, limit: Int) async throws -> PullResponse { try await base.pull(since: since, limit: limit) }
+    }
+
+    @Test func whatTheServerDidNotTakeIsCountedAndNotSentAgain() async {
+        let ipad = InMemoryDevice()
+        let sync = engine(ipad, transport: RefusingLast(server))
+        await ipad.write(stroke(1))
+        await ipad.write(stroke(2))
+
+        _ = await sync.sync()
+        #expect(await sync.refused == 1)
+        #expect(await server.pushCalls == 1)
+
+        _ = await sync.sync()
+        #expect(await sync.refused == 1)
+        #expect(await server.pushCalls == 1)
+
+        await sync.clearRefused()
+        #expect(await sync.refused == 0)
+    }
 }

@@ -115,6 +115,8 @@ struct PencilCanvas: UIViewRepresentable {
     /// A tap with a finger, at a point given as a share of the page's width and height (0 to 1). The Pencil never reaches it, so a
     /// link of a PDF answers a finger and the Pencil writes over it (review C6).
     var onFingerTap: ((CGPoint) -> Void)?
+    /// A notebook somebody shared with her only for reading (PLAN-1.0 H1): the Pencil draws nothing; a finger still scrolls and taps links.
+    var readOnly = false
 
     func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
 
@@ -125,6 +127,7 @@ struct PencilCanvas: UIViewRepresentable {
         // The paper stays white and the ink dark, in dark mode too.
         canvas.overrideUserInterfaceStyle = .light
         canvas.drawingPolicy = .pencilOnly
+        canvas.drawingGestureRecognizer.isEnabled = !readOnly
         canvas.isScrollEnabled = false
         canvas.contentSize = logicalSize
         context.coordinator.lastLogicalSize = logicalSize
@@ -150,6 +153,7 @@ struct PencilCanvas: UIViewRepresentable {
             canvas.zoomScale = 1
             canvas.contentSize = logicalSize
         }
+        canvas.drawingGestureRecognizer.isEnabled = !readOnly
         applyScale(canvas)
     }
 

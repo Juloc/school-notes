@@ -56,6 +56,11 @@ final class AppModel {
     /// The notebook that is open. When one notebook replaces another, SwiftUI may show the new one before the old one is gone; only the one that is open here may
     /// end `writing` when it goes.
     var openNotebookID: UUID?
+    /// Changes the server did not take (a change to a notebook somebody else shared, which the share does not allow; PLAN-1.0 H1). They are not sent again; the status line
+    /// says how many and offers "Neu vom Server laden". Kept over a restart.
+    var refusedChanges = UserDefaults.standard.integer(forKey: "refusedChanges") {
+        didSet { UserDefaults.standard.set(refusedChanges, forKey: "refusedChanges") }
+    }
     /// Locked notebooks she opened since the app was last in the background.
     var unlocked: Set<UUID> = []
     /// Notebooks with data about children that she allowed to go to the AI since the app was last in the background.
@@ -326,7 +331,10 @@ final class AppModel {
         }
 
         let transport = URLSessionTransport(baseURL: url, token: settings.token.trimmingCharacters(in: .whitespacesAndNewlines))
-        let result = await SyncEngine(transport: transport, store: store).sync()
+        let engine = SyncEngine(transport: transport, store: store)
+        let result = await engine.sync()
+        let refused = await engine.refused
+        if refused > 0 { refusedChanges += refused }
         snapshot.record(result, pending: (try? await store.pendingCount()) ?? pending)
         if case .synced = result {
             if let info = try? await transport.info() { snapshot.lastBackupAt = info.lastBackupAt }
@@ -336,6 +344,19 @@ final class AppModel {
             await reload()
         }
         await refreshReminders()
+    }
+
+    /// "Neu vom Server laden" (PLAN-1.0 H1): only after her yes. Everything on the iPad goes, also what has not been sent, and the state of the server comes back.
+    func reloadFromServer() async {
+        do {
+            try await store.reloadFromServer()
+        } catch {
+            storeFailed()
+            return
+        }
+        refusedChanges = 0
+        await reload()
+        await syncNow()
     }
 
     func apply(_ new: ServerSettings) async {
