@@ -56,6 +56,13 @@ Die Antwort mit Dateien (Schritt 7 der Reihenfolge in [BASE-MOVE.md](BASE-MOVE.m
 - **Tests:** `FileAnswerTests` (rein, ohne Datenbank): Namen, genaue Kopfwerte je Typ, Typ außerhalb der Liste, der Wächter auf einem kleinen Host mit dem echten `RequestScope` und einem falschen Sitzungsleser (ohne Sitzung `401` und der Leser läuft nicht, ohne `notes.read` `403`, mit `200` und erneuertem Cookie, ein fremder Name erreicht den Kopf nicht), Seitenbild lädt nichts. `FileAnswerDatabaseTests` (Datenbank, zwei Menschen und ein dritter): eigene Datei 200 mit den Köpfen; geteilte Datei 200 für Bea, 404 nach dem Zurücknehmen; Adas private Datei und eine Datei, die ein geteiltes Heft nennt, die aber Cleo gehört, 404 für Bea; ohne Anmeldung 401; Seitenbild ohne Skript und ohne fremde Adresse, Bilder innen; Cover; Export (Bea bekommt nichts von Ada), ein Export zugleich.
 - **Ergebnis:** `dotnet test --filter "FileAnswer|EndpointList|SvgAllowList"` mit `heavy.sh`: 88 grün, 0 rot, 10 Datenbanktests übersprungen (9 in `FileAnswerDatabaseTests`, 1 in `EndpointListTests`).
 - **Nicht geprüft:** die Datenbanktests sind geschrieben und kompiliert, aber **nicht gelaufen** (kein `JUNOTES_TEST_DB` hier). Kein Browser: dass ein `<img src>` das SVG mit seinen `data:`-Bildern und die Cover-Datei in der echten Seite zeigt, ist ungeprüft (es gibt noch keine Seite). Die Grenze von 2 GB und der Abbruch mitten im Export sind nicht getestet (es braucht eine große Datei). Die Texte `err.export.running` und `err.export.too_large` fehlen noch (die Seite, die den Export anstößt, ergänzt sie). Fragen an die Basis: `no-store` und `frame-ancestors` (siehe BASE-MOVE.md).
+## The move to the base (5 Dec 2026, parked at 92 % of the weekly limit)
+
+The move runs on branch `migrate-1.0` (draft PR #22, worktree `.claude/worktrees/migrate`); its own `docs/STATE.md` has the slices. Done there: slice 1
+(migrate-1.0.sh, .NET 10, web JSON unmapped, `/api/v1` unchanged), 2 (person-delete veto, endpoint-list test), 3 (roles incl. "child", texts, app.css,
+old web app deleted), 4 (file answer stopgap), 5 (tests on base 1.x). GitHub: the `/api/v1` contract tests are green; 101 tests fail, all of them web
+endpoints that slice 6 maps again. **Next:** slice 6, the web endpoints as base services with their kit pages, one area at a time (library and search,
+shares, devices and pairing, admin, writing in the browser), then step-up, AI on HubAi, the iPad sign-in window, Google Drive, MCP tools (BASE-MOVE.md).
 
 ## Handover for the move to the new PC (4 Dec 2026, evening)
 
