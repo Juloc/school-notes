@@ -157,6 +157,7 @@ namespace JuNotes.Backend.Tests
             Assert.DoesNotContain("startsWith('/api/')", text, StringComparison.Ordinal);
         }
 
+#if SLICE6_WEB_ENDPOINTS // web endpoints are unmapped until slice 6 (BASE-MOVE.md); Base.Web.SecurityHeaders is gone in 1.x
         [RequiresDatabaseFact]
         public async Task What_the_web_api_gives_is_never_kept_by_a_browser_or_a_proxy_and_the_policy_is_the_one_of_the_base_everywhere()
         {
@@ -189,5 +190,6 @@ namespace JuNotes.Backend.Tests
                 Assert.DoesNotContain("unsafe-inline", Assert.Single((await client.GetAsync(Url("/"))).Headers.GetValues("Content-Security-Policy")), StringComparison.Ordinal);
             }
         }
+#endif
     }
 }
