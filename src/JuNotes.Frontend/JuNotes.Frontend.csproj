@@ -14,4 +14,15 @@
     <!-- the files beside a page of the app (Pages/Items/ItemsPage.css, ItemsPage.js): linked exactly when that page is shown -->
     <EmbeddedResource Include="Pages\**\*.css;Pages\**\*.js" LogicalName="assets/p/%(Filename)%(Extension)" />
   </ItemGroup>
+  <!-- The web JSON endpoints are not compiled for now: they use ApiGuard, RequireRole and ctx.Person(), which 1.x removed. The code stays on disk and becomes services in slice 6 (BASE-MOVE.md). -->
+  <ItemGroup>
+    <Compile Remove="Api\AdminApi.cs" />
+    <Compile Remove="Api\AiHubApi.cs" />
+    <Compile Remove="Api\BackupSettingsApi.cs" />
+    <Compile Remove="Api\DevicesAdminApi.cs" />
+    <Compile Remove="Api\DevicesApi.cs" />
+    <Compile Remove="Api\SharesApi.cs" />
+    <Compile Remove="Api\WebApi.cs" />
+    <Compile Remove="Api\WriteApi.cs" />
+  </ItemGroup>
 </Project>
