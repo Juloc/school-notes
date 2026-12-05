@@ -4,6 +4,16 @@ Stand: 24.11.2026. Diese Seite ist für jede Sitzung, die hier weitermacht. Sie 
 `docs/LOCAL.md` (nicht eingecheckt). Ausführlicher Stand der Funktionen: [STATUS.md](STATUS.md). Plan des Umzugs: [PLAN-1.0.md](PLAN-1.0.md) und
 [ARCHITECTURE.md](ARCHITECTURE.md).
 
+## Umzug auf die Basis, Scheibe 1 (5.12.2026, Branch `migrate-1.0`)
+
+Scheibe 3 der Reihenfolge in [BASE-MOVE.md](BASE-MOVE.md). Nichts gemergt, nichts auf dem Server.
+
+- **Getan:** `base/` ist eine Kopie von base `dev` (2.0.0-dev.1, Schicht-Layout 1.x), gemacht mit `scripts/migrate-1.0.sh --head --force` (`--force`, weil `autocrlf` die Zeilenenden der Kopie ändert; der Inhalt ist gleich geprüft). Bericht: [migration-1.0.md](migration-1.0.md). .NET 10 überall (`Directory.Build.props`, Testprojekt, Dockerfile; die Workflows lesen `global.json`). `/api/v1` (V1Door) ist wie zuvor eingehängt; dort und in `SharedToken.cs` gilt `ctx.ClientIp()`.
+- **Nicht eingehängt und nicht kompiliert:** `WebApi`, `WriteApi`, `DevicesApi`, `SharesApi`, `DevicesAdminApi`, `AdminApi`, `BackupSettingsApi`, `AiHubApi` (`Api/*.cs`, per `Compile Remove` in `JuNotes.Frontend.csproj`; der Code bleibt auf der Platte und wird in Scheibe 6 zum Dienst). Sie brauchen `ApiGuard`, `RequireRole`, `ctx.Person()`, die es in 1.x nicht mehr gibt. In 1.x ist eine nicht eingehängte Tür sicher, eine eingehängte ohne Wächter nicht. Auch `PublicPaths` (Google-Rückweg) ist weg; `FreshSecondFactor.CheckAsync` nimmt die Personen-ID als Parameter (ersetzt in Scheibe 8).
+- **Tests:** `ExportTests.cs` (per `Compile Remove`) und ein Test in `DoorsTests.cs` (`#if SLICE6_WEB_ENDPOINTS`) sind ausgeschlossen, weil sie die ausgehängten Web-Endpunkte oder `Base.Web.SecurityHeaders` brauchen. Weitere Datenbanktests, die `/api/web/v1` aufrufen, kompilieren, schlagen aber mit Datenbank fehl; sie sind nicht geprüft.
+- **Offen / nächste Schritte:** Scheibe 4 (Rollen, Texte, `app.css`, altes Web löschen), 5 (Sicherheit zuerst: `PersonDeleteGuard` prüft einen Pfad, den es nicht mehr gibt; Test aller eingehängten Endpunkte), danach 6 ff. `dotnet test` läuft nicht: `global.json` verlangt Microsoft.Testing.Platform (xunit.v3), das Testprojekt nutzt noch xunit 2 (Umstellung ist ein Paketwechsel, braucht ein Ja); bis dahin `dotnet vstest <dll>`.
+- **Fund für die Basis:** `migrate-1.0.sh` erwartet `..\..ase\...` mit Backslashes in der Projektdatei; mit Schrägstrichen bricht es ab (hier vorab umgestellt). Es lief rund 25 Minuten unter Windows.
+
 ## Handover for the move to the new PC (4 Dec 2026, evening)
 
 Everything is pushed; nothing waits only on the old machine except `docs/LOCAL.md` (private, never in the repo: the owner copies it by hand).
