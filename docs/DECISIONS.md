@@ -40,3 +40,4 @@ overrules is changed here.
     never a chat (C-07); it is stored as a sealed secret per person like the other outside accounts.
 16. **Timetable: both ways in 1.0**, the iCal link and the text of the QR code; the owner says the school allows it.
 17. **Rehearsal before 1.0: seed data only**, then a backup of the live database right before installing.
+18. **Store image and install block (2026-12-11):** the store installs it from `ghcr.io/juloc/school-notes` with the install block in `store/install.json`; a GitHub workflow builds and pushes that image on every version tag, dev tags (`-dev.N`) included. Reason: the docker app's store runs the image by digest, and the owner decided on 2026-12-11 that GitHub builds public images.
