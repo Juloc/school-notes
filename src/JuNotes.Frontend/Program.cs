@@ -44,7 +44,9 @@ if (args is ["decrypt-backup", var encrypted, var plain])
 
 var builder = WebApplication.CreateBuilder(args);
 // The base reaches the same database as the rest of the server; an installation made before the base arrived keeps its ConnectionStrings__JuNotes.
+// A new installation (the store, the walkthrough) gives only BASE_DB, like every app of the family; both names then mean the same database.
 builder.Configuration["BASE_DB"] ??= builder.Configuration.GetConnectionString("JuNotes");
+builder.Configuration["ConnectionStrings:JuNotes"] ??= builder.Configuration["BASE_DB"];
 // The one place where the app says what it is (read by /api/about, the sign-in pages and the people management).
 builder.AddBase(new BaseAppOptions("notes", "School Notes", typeof(Program).Assembly)
 {
