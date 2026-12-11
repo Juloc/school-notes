@@ -19,9 +19,8 @@ service (SVC-01). `/api/v1` keeps its paths and answers.
   return address), `RequireRole("admin")` (four admin APIs).
 - **About 64 web endpoints** become services. Security trap: in 1.x a path outside every door is not guarded, so a test lists every mapped endpoint and
   fails on anything outside pages, services, the `/api/v1` door and a named allow list.
-- **Person delete (high risk):** `PersonDeleteGuard` matches `DELETE /api/people/{id}`, which no longer exists (1.x: a post to `/people/{id}/delete` with a
-  step-up, run again under `/confirm`). Without a replacement, notes lose their owner and device tokens of a deleted person keep working. The base has no
-  veto hook yet.
+- **Person delete (high risk):** the old `PersonDeleteGuard` matched `DELETE /api/people/{id}`, which no longer exists (1.x: a post to `/people/{id}/delete` with a
+  step-up, run again under `/confirm`). Replaced in slice 2 by a stopgap veto (below); the base has no `BeforeDeletePerson` hook yet.
 - **Step-up:** `FreshSecondFactor` is replaced by the base's AUTH-15 step-up.
 - **Look:** `tokens.css` + `kit.css`; renamed classes; our `.sheet`, `.chips`, `.pre`, `.cluster`, `.tile`, `.code` clash with the kit and are renamed.
   The HTML writer refuses `style=` and foreign link schemes: cover colours and the `junotes://paired` hand-back need a way.
@@ -49,6 +48,53 @@ the base's starting point). Their shape: the file answer checks the owner, sends
 service that may refuse with an error and runs inside the delete's transaction (so a replay under `/confirm` runs it too), and device tokens are revoked in
 that same transaction; the app-scheme hand-back goes only to schemes and hosts the app declares (`junotes`), matched exactly, never an open redirect;
 `HubAi` takes model, effort and timeout as optional arguments, the timeout capped by a base maximum. The base stays on .NET 10, also for 2.0.0.
+
+### The person-delete veto as built (slice 2), for the base chief
+
+Marked in the code as "STOPGAP for base BeforeDeletePerson (C-14)". What the base's delete offers as a place to hook: nothing. `DeletePerson` and `PeopleService` are
+sealed, `PersonDeletePage` takes `DeletePerson` by its type, `DeletePerson` is an `Op.Execute` service (so `WriteHooks.Before` of `RequestScope.NextWrite`, which only
+a write service run by the tool door uses, does not apply), `UserStore.DeleteAsync` is one plain `delete from users where id = $1` without a transaction around it,
+and the post that meets a missing step-up is run again inside `POST /confirm` with the request's path and route values replaced (`PageRunner.RunPostAsync`), where
+no middleware that looks at the path of the first post sees it. So the check sits where every one of those paths ends: the delete of the row.
+
+- **Where:** migration `0017_person_delete_veto.sql`: a `before delete` row trigger `junotes_before_delete_person` on `users` (the base's table, made by the base's
+  own migrations, which run first). The start (`PersonDeleteVeto.EnsureInstalledAsync`) stops when the trigger is missing, so a server never runs without it.
+- **How it decides:** the person owns notes when any row of `entities` (deleted ones too) or any row of `assets` has `owner_id = old.id`. Then the trigger raises
+  SQLSTATE `JN001` (`person.has_notes`), the delete statement fails, nothing changes, and no `person.deleted` entry is written. Shares and devices do not block: a person
+  who owns notes owns them in `entities`.
+- **What it revokes:** for any other person, in the same statement (so the same transaction as the delete, also on a `/confirm` replay): `device_tokens` of the person get
+  `revoked_at = now()`, and their `pairing_codes` are deleted. The door of the iPad app (`/api/v1`) already joined `users`, so a deleted person's token was refused
+  anyway; the revoke makes it explicit and does not depend on that join.
+- **What the person sees:** the refusal is an exception inside the page's post. The middleware `PersonDeleteVetoRefusal` (after `UseBase()`, so inside the base's
+  error boundary) turns it into `409` with `{"error":"person.has_notes"}`, not the base's 500 page. No page text yet (no UI in slice 2).
+- **What the base should offer instead:** `BeforeDeletePerson(Guid person, SqlTx tx, ...) -> Error?` run inside the delete's transaction, which also covers the
+  replay. Then this trigger, its function, `PersonDeleteVeto` and the middleware go (a new migration drops the trigger).
+- **Tests:** `PersonDeleteTests` (database): refused with notes or files, also deleted rows only; refused under the `/confirm` replay; a person without notes is deleted
+  and the device is revoked and refused at `/api/v1`; another person's device keeps working; the start check.
+
+### The file answer as built (slice 4), for the base chief
+
+Marked in the code as "STOPGAP for base file answer (C-14)": `src/JuNotes.Frontend/Service/Files/FileAnswer.cs` is the whole part (one file); `FileEndpoints.cs` and `PagePicture.cs` are the app's use of it.
+What the base offers for a non-HTML answer behind a session: nothing. `[ServiceEndpoint]` answers JSON only (`ServiceEndpoints.Handler` writes `application/json`), a path that is no page, service or door is not guarded in 1.x, and
+the base's own file maps (`/a/{id}/{**path}`, the icons) are public files. So the part maps a plain `GET` itself and does what the service endpoint does for a GET, in the same order, with the base's own pieces.
+
+- **Guard, in this order, before any reader runs:** `RequestScope` from the request's services, `Enter()` and `SetClient()`; the session cookie by `Cookies.SessionName(AppId, https)` through `ResolveCallerAsync` (the renewed cookie is
+  sent on, AUTH-12 stays inside the base); no session is `401` (JSON, never a redirect); `scope.Allows(permission)` (the app's table; today `notes.read`) is `403`; then `scope.Sql.ReleaseAsync()` (a ZIP takes minutes, PERF-02); then the reader.
+  The `Origin` / `X-Base` checks of a changing request do not apply to a GET; the cookie is `SameSite=Strict`, so a foreign page cannot make the browser send it, and `Cross-Origin-Resource-Policy: same-origin` (the base's) keeps the answer off other sites.
+- **The owner check is the reader's**, not the part's: the reader is given the `Caller` and answers `Error.NotFound` for a file that is another person's, not shared to them, or not there; the part never looks at an id.
+  Same answer for all three, so a person cannot tell them apart (DATA-03). The app's readers are the existing `Libraries.Of(person)`, `ShareStore` and `AssetService.OpenAsync(id, owner)`.
+- **What leaves, for every answer (a refusal too):** `X-Content-Type-Options: nosniff`; `Content-Security-Policy: default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'` (SVG:
+  `default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; sandbox`; the inline style is the one the SVG allow list lets a text box have);
+  `Cache-Control: private, no-store`; the `Content-Type` only from an allow list of five (`image/jpeg`, `image/png`, `application/pdf`, `image/svg+xml`, `application/zip`; anything else is a `404`, nothing is sniffed);
+  `Content-Disposition: inline; filename="..."` (the ZIP `attachment`) with a name the part makes itself from `[A-Za-z0-9._-]`, at most 80 characters, the extension of the type, no leading dot (a caller's name never reaches the header as it is).
+  `Range` is answered only when the reader says so (a PDF viewer).
+- **The page picture** (not part of the stopgap, but what an SVG answer needs): the renderer's output goes through the SVG allow list as before, then each picture on the page is put INTO the SVG as a `data:` address (a JPEG or PNG of the
+  page owner's, at most 40 pictures and 12 MB together; anything else is a grey box), so the SVG loads no address at all. `PagePicture.LoadsNothing` is the check the tests hold it to.
+- **What the base should offer instead:** a `[FileEndpoint("GET", "/files/...")]` on a service whose output is a `FileAnswer` (stream, type from the allow list, name, `Attachment`, `Ranges`, an optional `Policy`), guarded like `[ServiceEndpoint]`
+  (session, permission, the caller in `Call<T>`, the owner check in the service as a `Result`), writing those headers itself, mapped under `/api` or its own prefix, and listed in `ServiceEndpoints.Declared` so the endpoint test needs no allow list.
+  Then `FileAnswer.cs`, the five allow-list entries of `EndpointListTests` and `MapFileAnswers` go; the readers stay as services.
+- **Asked of the base chief:** whether `no-store` is the final word (a scan of a page is fetched again on every view; an `ETag` bound to the session would allow a revalidation), and whether `frame-ancestors 'none'` should become `'self'` for the page picture
+  (an `<object>` or `<iframe>` of the app's own page would need it; an `<img>` does not).
 
 ## Pages
 

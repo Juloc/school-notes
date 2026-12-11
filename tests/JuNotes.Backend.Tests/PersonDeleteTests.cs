@@ -2,7 +2,6 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 using JuNotes.Frontend.Admin;
-using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace JuNotes.Backend.Tests
@@ -98,6 +97,45 @@ namespace JuNotes.Backend.Tests
                 return (await store.RedeemAsync(code, "iPad", "198.51.100.1", default))!.Token;
             }
 
+            // The session of a person as the page's own form needs it: the form token, and (when asked) a proof of the last minutes, which the delete of a person asks for (AUTH-15).
+            public async Task<string> FormTokenAsync(Guid person)
+            {
+                await using var command = Database.Data.CreateCommand("select form_token from sessions where user_id = $1");
+                command.Parameters.AddWithValue(person);
+                return (string)(await command.ExecuteScalarAsync())!;
+            }
+
+            public async Task ConfirmedAsync(Guid person, TimeSpan ago)
+            {
+                await using var command = Database.Data.CreateCommand("update sessions set confirmed_at = $2 where user_id = $1");
+                command.Parameters.AddWithValue(person);
+                command.Parameters.AddWithValue(DateTimeOffset.UtcNow - ago);
+                await command.ExecuteNonQueryAsync();
+            }
+
+            // A form as the page's own form sends it: this origin and the token of the session of the person who signed in.
+            public async Task<HttpResponseMessage> FormAsync(HttpClient client, Guid person, string path, params (string Name, string Value)[] fields)
+            {
+                var content = new FormUrlEncodedContent(fields.Select(field => new KeyValuePair<string, string>(field.Name, field.Value)).Append(new("_token", await FormTokenAsync(person))));
+                var request = new HttpRequestMessage(HttpMethod.Post, new Uri(path, UriKind.Relative)) { Content = content };
+                request.Headers.Add("Origin", "http://localhost");
+                return await client.SendAsync(request);
+            }
+
+            // The question "Delete anna?" answered yes, with a fresh proof: the base's own page, as the administrator presses the button.
+            public async Task<HttpResponseMessage> DeleteAsync(HttpClient admin, Guid administrator, Guid person)
+            {
+                await ConfirmedAsync(administrator, TimeSpan.Zero);
+                return await FormAsync(admin, administrator, $"/people/{person}/delete");
+            }
+
+            public async Task<bool> DeviceRevokedAsync(Guid person)
+            {
+                await using var command = Database.Data.CreateCommand("select count(*) filter (where revoked_at is not null) = count(*) and count(*) > 0 from device_tokens where person_id = $1");
+                command.Parameters.AddWithValue(person);
+                return (bool)(await command.ExecuteScalarAsync())!;
+            }
+
             public async Task<long> CountAsync(string sql)
             {
                 await using var command = Database.Data.CreateCommand(sql);
@@ -123,32 +161,104 @@ namespace JuNotes.Backend.Tests
             return scene;
         }
 
+        // STOPGAP for base BeforeDeletePerson (C-14, docs/BASE-MOVE.md): the refusal sits on the delete of a row of users (migration 0017), so every way the base deletes a person meets it.
         [RequiresDatabaseFact]
-        public async Task A_person_with_notes_files_or_devices_is_not_deleted_in_any_spelling_and_one_without_is()
+        public async Task A_person_with_notes_or_files_is_not_deleted_by_the_delete_of_the_base_and_nothing_of_hers_changes()
         {
             await using var scene = await StartAsync();
             await scene.NotebookAsync(scene.Bea);
+            var beaDevice = await scene.DeviceAsync(scene.Bea);
 
-            foreach (var path in new[] { $"/api/people/{scene.Bea}", $"/API/People/{scene.Bea}", $"/api/people/{scene.Bea}/", $"/api/people/{scene.Bea.ToString().ToUpperInvariant()}" })
-            {
-                var refused = await scene.AdaClient.SendAsync(Change(HttpMethod.Delete, path));
-                Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
-                Assert.Equal("person.has_notes", (await ReadAsync(refused)).GetProperty("error").GetString());
-            }
-
+            var refused = await scene.DeleteAsync(scene.AdaClient, scene.Ada, scene.Bea);
+            Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
+            Assert.Equal("person.has_notes", (await ReadAsync(refused)).GetProperty("error").GetString());
             Assert.Equal(1, await scene.CountAsync($"select count(*) from users where id = '{scene.Bea}'"));
+            Assert.Equal(3, await scene.CountAsync($"select count(*) from entities where owner_id = '{scene.Bea}'"));
+            // Refused as a whole: her device still works, it was not revoked half way.
+            Assert.False(await scene.DeviceRevokedAsync(scene.Bea));
+            Assert.Equal(HttpStatusCode.OK, await PullAsync(scene, beaDevice));
 
-            // Only a file, or only a device, is just as much in the way.
+            // Only a file is just as much in the way, and so is a row that was deleted (a deleted row still has its owner).
             var dana = (await scene.Host.SignedInPersonAsync("member")).UserId;
             await scene.FileAsync(dana);
-            Assert.Equal(HttpStatusCode.Conflict, (await scene.AdaClient.SendAsync(Change(HttpMethod.Delete, $"/api/people/{dana}"))).StatusCode);
+            Assert.Equal(HttpStatusCode.Conflict, (await scene.DeleteAsync(scene.AdaClient, scene.Ada, dana)).StatusCode);
             var emil = (await scene.Host.SignedInPersonAsync("member")).UserId;
-            await scene.DeviceAsync(emil);
-            Assert.Equal(HttpStatusCode.Conflict, (await scene.AdaClient.SendAsync(Change(HttpMethod.Delete, $"/api/people/{emil}"))).StatusCode);
+            await scene.RowAsync("stroke", Guid.NewGuid(), null, emil, deleted: true);
+            Assert.Equal(HttpStatusCode.Conflict, (await scene.DeleteAsync(scene.AdaClient, scene.Ada, emil)).StatusCode);
+            Assert.Equal(2, await scene.CountAsync($"select count(*) from users where id in ('{dana}', '{emil}')"));
+        }
 
-            // Cleo has nothing: the base deletes her as before.
-            Assert.Equal(HttpStatusCode.NoContent, (await scene.AdaClient.SendAsync(Change(HttpMethod.Delete, $"/api/people/{scene.Cleo}"))).StatusCode);
-            Assert.Equal(0, await scene.CountAsync($"select count(*) from users where id = '{scene.Cleo}'"));
+        // The post that meets a missing step-up is kept and run again inside /confirm (AUTH-15): a check of the path of the first post never sees that run.
+        [RequiresDatabaseFact]
+        public async Task The_delete_that_runs_again_under_confirm_meets_the_same_refusal_and_a_person_without_notes_is_deleted_by_it()
+        {
+            await using var scene = await StartAsync();
+            await scene.NotebookAsync(scene.Bea);
+            var cleo = (await scene.Host.SignedInPersonAsync("member")).UserId;
+
+            // Without a fresh proof the base keeps the post and leads to the confirm page.
+            await scene.ConfirmedAsync(scene.Ada, TimeSpan.FromMinutes(30));
+            var kept = await scene.FormAsync(scene.AdaClient, scene.Ada, $"/people/{scene.Bea}/delete");
+            Assert.Equal(HttpStatusCode.SeeOther, kept.StatusCode);
+            var resume = ResumeOf(kept);
+            Assert.Equal(1, await scene.CountAsync($"select count(*) from users where id = '{scene.Bea}'"));
+
+            // The proof is given (here: it stands in the session), and the kept delete runs again.
+            await scene.ConfirmedAsync(scene.Ada, TimeSpan.Zero);
+            var replay = await scene.FormAsync(scene.AdaClient, scene.Ada, "/confirm", ("purpose", "people.delete"), ("next", $"/people/{scene.Bea}/delete"), ("resume", resume));
+            Assert.Equal(HttpStatusCode.Conflict, replay.StatusCode);
+            Assert.Equal("person.has_notes", (await ReadAsync(replay)).GetProperty("error").GetString());
+            Assert.Equal(1, await scene.CountAsync($"select count(*) from users where id = '{scene.Bea}'"));
+            Assert.Equal(3, await scene.CountAsync($"select count(*) from entities where owner_id = '{scene.Bea}'"));
+
+            // The same way for a person without notes: the run again deletes her.
+            await scene.ConfirmedAsync(scene.Ada, TimeSpan.FromMinutes(30));
+            var keptCleo = await scene.FormAsync(scene.AdaClient, scene.Ada, $"/people/{cleo}/delete");
+            await scene.ConfirmedAsync(scene.Ada, TimeSpan.Zero);
+            var done = await scene.FormAsync(scene.AdaClient, scene.Ada, "/confirm", ("purpose", "people.delete"), ("next", $"/people/{cleo}/delete"), ("resume", ResumeOf(keptCleo)));
+            Assert.Equal(HttpStatusCode.SeeOther, done.StatusCode);
+            Assert.Equal(0, await scene.CountAsync($"select count(*) from users where id = '{cleo}'"));
+        }
+
+        [RequiresDatabaseFact]
+        public async Task A_person_without_notes_is_deleted_and_her_device_stops_working_in_the_same_step_while_the_device_of_another_person_keeps_working()
+        {
+            await using var scene = await StartAsync();
+            await scene.NotebookAsync(scene.Bea);
+            var beaDevice = await scene.DeviceAsync(scene.Bea);
+            var emil = (await scene.Host.SignedInPersonAsync("member")).UserId;
+            var emilDevice = await scene.DeviceAsync(emil);
+            var store = scene.Host.Services.GetRequiredService<DeviceStore>();
+            await store.NewCodeAsync(emil, default);
+            Assert.Equal(HttpStatusCode.OK, await PullAsync(scene, emilDevice));
+            Assert.Equal(1, await scene.CountAsync($"select count(*) from pairing_codes where person_id = '{emil}'"));
+
+            // Emil has nothing but a device (and a pairing code): a device alone no longer blocks the delete, it is revoked by it.
+            var deleted = await scene.DeleteAsync(scene.AdaClient, scene.Ada, emil);
+            Assert.Equal(HttpStatusCode.SeeOther, deleted.StatusCode);
+            Assert.Equal("/people", deleted.Headers.Location!.OriginalString);
+            Assert.Equal(0, await scene.CountAsync($"select count(*) from users where id = '{emil}'"));
+            Assert.True(await scene.DeviceRevokedAsync(emil));
+            Assert.Equal(0, await scene.CountAsync($"select count(*) from pairing_codes where person_id = '{emil}'"));
+            Assert.Equal(HttpStatusCode.Unauthorized, await PullAsync(scene, emilDevice));
+
+            // The device of somebody else is neither revoked nor refused.
+            Assert.False(await scene.DeviceRevokedAsync(scene.Bea));
+            Assert.Equal(HttpStatusCode.OK, await PullAsync(scene, beaDevice));
+        }
+
+        // The start refuses to run without the trigger, and a database without it is told so.
+        [RequiresDatabaseFact]
+        public async Task The_start_checks_that_the_veto_is_installed()
+        {
+            await using var scene = await StartAsync();
+            await PersonDeleteVeto.EnsureInstalledAsync(scene.Database.Data, default);
+            await using (var drop = scene.Database.Data.CreateCommand("drop trigger junotes_before_delete_person on users"))
+            {
+                await drop.ExecuteNonQueryAsync();
+            }
+
+            await Assert.ThrowsAsync<InvalidOperationException>(() => PersonDeleteVeto.EnsureInstalledAsync(scene.Database.Data, default));
         }
 
         [RequiresDatabaseFact]
@@ -157,12 +267,13 @@ namespace JuNotes.Backend.Tests
             await using var scene = await StartAsync();
             await scene.NotebookAsync(scene.Cleo);
 
-            // The guard of the base answers first: the same 403 for a person with notes and one without.
-            Assert.Equal(HttpStatusCode.Forbidden, (await scene.BeaClient.SendAsync(Change(HttpMethod.Delete, $"/api/people/{scene.Cleo}"))).StatusCode);
-            Assert.Equal(HttpStatusCode.Forbidden, (await scene.BeaClient.SendAsync(Change(HttpMethod.Delete, $"/api/people/{scene.Ada}"))).StatusCode);
+            // The guard of the base answers first: the same 403 for a person with notes and one without, and nothing is deleted.
+            Assert.Equal(HttpStatusCode.Forbidden, (await scene.DeleteAsync(scene.BeaClient, scene.Bea, scene.Cleo)).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await scene.DeleteAsync(scene.BeaClient, scene.Bea, scene.Ada)).StatusCode);
             Assert.Equal(HttpStatusCode.Forbidden, (await scene.BeaClient.SendAsync(Change(HttpMethod.Get, $"/api/web/v1/admin/people/{scene.Cleo}/notes"))).StatusCode);
             Assert.Equal(HttpStatusCode.Forbidden, (await scene.BeaClient.SendAsync(Change(HttpMethod.Post, $"/api/web/v1/admin/people/{scene.Cleo}/notes/purge", """{"rows":3,"files":0}"""))).StatusCode);
             Assert.Equal(3, await scene.CountAsync($"select count(*) from entities where owner_id = '{scene.Cleo}'"));
+            Assert.Equal(2, await scene.CountAsync($"select count(*) from users where id in ('{scene.Cleo}', '{scene.Ada}')"));
         }
 
         [RequiresDatabaseFact]
@@ -222,7 +333,7 @@ namespace JuNotes.Backend.Tests
             Assert.Equal(1, await scene.CountAsync("select count(*) from account_audit where event = 'person.notes_deleted'"));
 
             // Now the base may delete her.
-            Assert.Equal(HttpStatusCode.NoContent, (await scene.AdaClient.SendAsync(Change(HttpMethod.Delete, $"/api/people/{scene.Bea}"))).StatusCode);
+            Assert.Equal(HttpStatusCode.SeeOther, (await scene.DeleteAsync(scene.AdaClient, scene.Ada, scene.Bea)).StatusCode);
         }
 
         [RequiresDatabaseFact]
@@ -244,34 +355,12 @@ namespace JuNotes.Backend.Tests
             Assert.Equal(HttpStatusCode.NotFound, (await scene.AdaClient.SendAsync(Change(HttpMethod.Get, $"/api/web/v1/admin/people/{Guid.NewGuid()}/notes"))).StatusCode);
         }
 
-        // No way of the base removes a person past the guard: the only endpoint that deletes a person is the one the guard watches, and the base removes rows of users in
-        // exactly two places: that one, and the leftovers of an unfinished first setup (never confirmed, so never signed in, so no notes).
-        [RequiresDatabaseFact]
-        public async Task The_guard_watches_the_only_way_of_the_base_that_deletes_a_person()
+        // The id of the kept post, in the address of the confirm page the base leads to (&resume=<22 characters>).
+        private static string ResumeOf(HttpResponseMessage response)
         {
-            await using var scene = await StartAsync();
-            var endpoints = scene.Host.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
-                .Where(endpoint => endpoint.Metadata.GetMetadata<Microsoft.AspNetCore.Routing.HttpMethodMetadata>()?.HttpMethods.Contains("DELETE") == true)
-                .Select(endpoint => endpoint.RoutePattern.RawText!)
-                .Where(pattern => pattern.StartsWith("/api/people", StringComparison.OrdinalIgnoreCase))
-                .ToList();
-            Assert.Equal([PersonDeleteGuard.Pattern], endpoints);
-
-            var baseSource = Path.Combine(RepositoryRoot(), "base", "src");
-            var deletes = Directory.EnumerateFiles(baseSource, "*.cs", SearchOption.AllDirectories)
-                .SelectMany(file => File.ReadAllLines(file).Select(line => (File: Path.GetFileName(file), Line: line)))
-                .Where(item => item.Line.Contains("delete from users", StringComparison.OrdinalIgnoreCase))
-                .ToList();
-            Assert.Equal(2, deletes.Count);
-            Assert.All(deletes, item => Assert.Equal("UserStore.cs", item.File));
-            Assert.Single(deletes, item => item.Line.Contains("where id = $1", StringComparison.Ordinal));
-            Assert.Single(deletes, item => item.Line.Contains("not totp_confirmed", StringComparison.Ordinal));
-
-            var callers = Directory.EnumerateFiles(baseSource, "*.cs", SearchOption.AllDirectories)
-                .Where(file => File.ReadAllText(file).Contains("users.DeleteAsync(", StringComparison.Ordinal))
-                .Select(Path.GetFileName)
-                .ToList();
-            Assert.Equal(["PeopleService.cs"], callers);
+            var match = System.Text.RegularExpressions.Regex.Match(response.Headers.Location!.OriginalString, "&resume=([A-Za-z0-9_-]{22})$");
+            Assert.True(match.Success, "the base did not keep the post");
+            return match.Groups[1].Value;
         }
 
         private static async Task<HttpStatusCode> PullAsync(Scene scene, string token)
@@ -279,17 +368,6 @@ namespace JuNotes.Backend.Tests
             var request = new HttpRequestMessage(HttpMethod.Get, new Uri("/api/v1/sync/pull", UriKind.Relative));
             request.Headers.Authorization = new("Bearer", token);
             return (await scene.Host.Browser().SendAsync(request)).StatusCode;
-        }
-
-        private static string RepositoryRoot()
-        {
-            var folder = new DirectoryInfo(AppContext.BaseDirectory);
-            while (folder is not null && !File.Exists(Path.Combine(folder.FullName, "JuNotes.slnx")))
-            {
-                folder = folder.Parent;
-            }
-
-            return folder?.FullName ?? throw new InvalidOperationException("The repository was not found.");
         }
     }
 }

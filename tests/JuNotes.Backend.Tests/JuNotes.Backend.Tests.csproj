@@ -1,7 +1,7 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net11.0</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     
@@ -26,6 +26,11 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\JuNotes.Backend\JuNotes.Backend.csproj" />
     <ProjectReference Include="..\..\src\JuNotes.Frontend\JuNotes.Frontend.csproj" />
+  </ItemGroup>
+
+  <!-- ExportTests drives the unmapped web export (WebApi.cs is not compiled); it returns with the service in slice 6 (BASE-MOVE.md). -->
+  <ItemGroup>
+    <Compile Remove="ExportTests.cs" />
   </ItemGroup>
 
 </Project>

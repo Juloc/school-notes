@@ -41,3 +41,14 @@ overrules is changed here.
 16. **Timetable: both ways in 1.0**, the iCal link and the text of the QR code; the owner says the school allows it.
 17. **Rehearsal before 1.0: seed data only**, then a backup of the live database right before installing.
 18. **Store image and install block (2026-12-11):** the store installs it from `ghcr.io/juloc/school-notes` with the install block in `store/install.json`; a GitHub workflow builds and pushes that image on every version tag, dev tags (`-dev.N`) included. Reason: the docker app's store runs the image by digest, and the owner decided on 2026-12-11 that GitHub builds public images.
+
+## 5 Dec 2026 (lead, during the move)
+
+19. **A person is refused deletion only when they own notes or files; their devices alone do not block it** and are revoked in the same step, because a
+    device without notes protects nothing and a refused delete would keep a gone person's token alive.
+20. **Tests stay on xunit 2 until the owner decides** (moving to xunit.v3 like the base is a package change); `global.json` has no test runner line.
+
+## 11 Dec 2026 (lead, during the move)
+
+21. **Microsoft.Bcl.Cryptography is pinned to the patched 10.0.16** (transitive pinning in `Directory.Packages.props`), because 10.0.2, which the token
+    library brings, has a high advisory (GHSA-jhxf-6qff-p2jg) and breaks the build; the base pins it the same way, and no new package comes in.
