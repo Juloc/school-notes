@@ -19,7 +19,7 @@ namespace JuNotes.Frontend.Service.Library
     {
         public const int Recent = 8;
 
-        public override ServiceInfo Info => new(Op.Execute, Perm.Read) { Danger = Danger.None };
+        public override ServiceInfo Info => new(Op.Execute, Perm.Read);
 
         protected override async ValueTask<Result<LibraryStart>> Run(Call<None> c)
         {

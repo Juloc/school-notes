@@ -10,7 +10,7 @@ namespace JuNotes.Frontend.Service.Library
     [NoTool("the library pages are for people; tools for notes come with the MCP slice (BASE-MOVE.md)")]
     internal sealed class ReadPage(LibraryAccess access, Libraries libraries) : Service<Guid, PageOpened>
     {
-        public override ServiceInfo Info => new(Op.Execute, Perm.Read) { Danger = Danger.None };
+        public override ServiceInfo Info => new(Op.Execute, Perm.Read);
 
         protected override async ValueTask<Result<PageOpened>> Run(Call<Guid> c)
         {
