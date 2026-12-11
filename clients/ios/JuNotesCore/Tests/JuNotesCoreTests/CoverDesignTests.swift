@@ -24,3 +24,55 @@ struct CoverDesignTests {
         #expect(AITask.cover.rawValue == "cover")
     }
 }
+
+struct CoverTemplateTests {
+    @Test func oldCoverJSONDecodesAsBeforeAndEncodesWithoutTheNewKeys() throws {
+        let json = Data(##"{"style":"gradient","colorA":"#6fb1ff","colorB":"#3478f6","emoji":"🧸","pattern":"dots"}"##.utf8)
+        let cover = try JSONDecoder().decode(Cover.self, from: json)
+        #expect(cover.style == .gradient && cover.colorA == "#6fb1ff" && cover.colorB == "#3478f6")
+        #expect(cover.emoji == "🧸" && cover.pattern == .dots)
+        #expect(cover.template == nil && cover.title == nil)
+        let text = String(decoding: try JSONEncoder().encode(cover), as: UTF8.self)
+        #expect(!text.contains("template") && !text.contains("title"))
+    }
+
+    @Test func aTemplateCoverRoundTrips() throws {
+        let cover = Cover(style: .template, colorA: "#bdb2ff", template: "mesh", title: "big")
+        let back = try JSONDecoder().decode(Cover.self, from: try JSONEncoder().encode(cover))
+        #expect(back == cover)
+        #expect(back.style == .template && back.template == "mesh" && back.title == "big")
+    }
+
+    @Test func anUnknownStyleStillDecodesAsAGradientAndTheTwelveTemplatesAreHere() throws {
+        let cover = try JSONDecoder().decode(Cover.self, from: Data(##"{"style":"hologram","colorA":"#112233"}"##.utf8))
+        #expect(cover.style == .gradient)
+        #expect(Cover.templates.count == 12)
+        #expect(Cover.templated("kraft").template == "kraft")
+    }
+}
+
+struct CoverTintTests {
+    private func close(_ x: String, _ y: String) -> Bool {
+        let a = CoverTint.rgb(x), b = CoverTint.rgb(y)
+        return abs(a.0 - b.0) < 0.01 && abs(a.1 - b.1) < 0.01 && abs(a.2 - b.2) < 0.01
+    }
+
+    @Test func theMainColourKeepsTheMockupsOwnColours() {
+        let tint = CoverTint(a: "#bdb2ff", main: "#bdb2ff")
+        for color in ["#f6d5e4", "#ffd6a5", "#a0e7e5", "#bdb2ff"] { #expect(close(tint.of(color), color)) }
+    }
+
+    @Test func anotherColourMovesTheMainColourAndTheRestFollows() {
+        let tint = CoverTint(a: "#2a9d3f", main: "#e63946")
+        #expect(close(tint.of("#e63946"), "#2a9d3f"))
+        #expect(!close(tint.of("#1d3557"), "#1d3557"))
+        #expect(CoverTint.luminance("#ffffff") > 0.99 && CoverTint.luminance("#000000") < 0.01)
+    }
+
+    @Test func theTitleModeIsHersOrTheTemplatesDefault() {
+        #expect(Cover.templated("bauhaus").titleMode == "small")
+        #expect(Cover.templated("mesh").titleMode == "label")
+        #expect(Cover(style: .template, colorA: "#bdb2ff", template: "arcs", title: "none").titleMode == "none")
+        #expect(Cover(style: .template, colorA: "#bdb2ff", template: "arcs", title: "weird").titleMode == "big")
+    }
+}
