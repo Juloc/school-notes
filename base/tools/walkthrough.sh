@@ -22,7 +22,7 @@
 set -uo pipefail
 
 # a full disk stopped the whole machine once (LESSONS): nothing heavy starts above 85 % on /
-disk_full() { local used; used=$(df -P "$(dirname "$0")" | awk 'NR==2 { v = $(NF-1); sub("%", "", v); print v }'); [ -n "$used" ] && [ "$used" -gt 85 ] && { echo "the disk is ${used} % full: free some room first (no build, browser or test above 85 %)" >&2; return 0; }; return 1; }
+disk_full() { local used; used=$(df -P "$(dirname "$0")" | awk 'NR==2 { v = $(NF-1); sub("%", "", v); print v }'); case "$used" in ""|*[!0-9]*) return 1 ;; esac; [ "$used" -gt 85 ] && { echo "the disk is ${used} % full: free some room first (no build, browser or test above 85 %)" >&2; return 0; }; return 1; }
 if disk_full; then exit 2; fi
 pictures_dir=""; pictures=""
 if [ "${1:-}" = --pictures ]; then

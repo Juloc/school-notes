@@ -83,6 +83,13 @@ public sealed class UserStore(NpgsqlDataSource db, SecretBox box)
             "update users set roles = $2 where id = $1 and not (state = 'active' and 'admin' = any(roles) and (totp_confirmed or hub_sub is not null) and $3 <> 'admin' " +
             "and (select count(*) from users where state = 'active' and 'admin' = any(roles) and (totp_confirmed or hub_sub is not null)) <= 1)", ct, id, new[] { role }, role) == 1;
 
+    /// <summary>
+    /// Sets the one role of a person WITHOUT the guard of <see cref="TrySetRoleAsync"/>: only for the sign-in through the hub, which always decides the role, also for the last administrator (decision 384, AUTH-12).
+    /// Nothing inside the app may call it; a change made in the app goes through <see cref="TrySetRoleAsync"/>.
+    /// </summary>
+    public Task<int> SetRoleByHubAsync(Guid id, string role, CancellationToken ct = default) =>
+        db.ExecAsync("update users set roles = $2 where id = $1", ct, id, new[] { role });
+
     public Task<UserRow?> FindByHubSubAsync(string sub, CancellationToken ct = default) =>
         db.FirstAsync($"select {Columns} from users where hub_sub = $1", Read, ct, sub);
 
@@ -91,7 +98,11 @@ public sealed class UserStore(NpgsqlDataSource db, SecretBox box)
         db.InTransactionAsync(async (conn, tx) =>
         {
             await conn.ExecAsync(tx, "update users set password_hash = $2 where id = $1", ct, id, passwordHash);
-            if (endSessions) await conn.ExecAsync(tx, "delete from sessions where user_id = $1 and ($2::uuid is null or id <> $2)", ct, id, keepSession);
+            if (endSessions)
+            {
+                await conn.ExecAsync(tx, "delete from sessions where user_id = $1 and ($2::uuid is null or id <> $2)", ct, id, keepSession);
+                await conn.ExecAsync(tx, "delete from remembered_devices where user_id = $1", ct, id);        // a new password forgets every remembered device (AUTH-18)
+            }
         }, ct);
 
     /// <summary>A new authenticator secret and new recovery codes; ends every session except <paramref name="keepSession"/>.</summary>
@@ -103,6 +114,7 @@ public sealed class UserStore(NpgsqlDataSource db, SecretBox box)
             await conn.ExecAsync(tx, "delete from recovery_codes where user_id = $1", ct, id);
             await InsertRecoveryAsync(conn, tx, id, recoveryHashes, ct);
             await conn.ExecAsync(tx, "delete from sessions where user_id = $1 and ($2::uuid is null or id <> $2)", ct, id, keepSession);
+            await conn.ExecAsync(tx, "delete from remembered_devices where user_id = $1", ct, id);            // a new authenticator forgets every remembered device (AUTH-18)
         }, ct);
 
     // ---- Managing people (PeopleService decides; these are the statements) ----
@@ -111,9 +123,9 @@ public sealed class UserStore(NpgsqlDataSource db, SecretBox box)
         await db.QueryAsync(ListSql, ReadPerson, ct);
 
     /// <summary>The statement of <see cref="ListAsync"/>, for the 1.0 service that reads the list on the request's read connection.</summary>
-    internal const string ListSql = PersonSelect + PersonFrom + " where not (u.state = 'active' and not u.totp_confirmed and u.hub_sub is null) order by lower(u.name)";
+    internal const string ListSql = PersonSelect + PersonFrom + " where " + NotUnfinished + " order by lower(u.name)";
 
-    private const string NotUnfinished = "not (u.state = 'active' and not u.totp_confirmed and u.hub_sub is null)";
+    private const string NotUnfinished = "u.state <> 'registering' and not (u.state = 'active' and not u.totp_confirmed and u.hub_sub is null)";
 
     /// <summary>
     /// A page of the same list for the 1.0 page of the people, with the end of each person's open invitation as the last column, in ONE statement: the rows after a name ($2, in lower case), at most $3 of them, by name. $1 is the time now.
@@ -158,6 +170,32 @@ public sealed class UserStore(NpgsqlDataSource db, SecretBox box)
         catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.UniqueViolation) { return null; }
         return new UserRow(id, name, "", "", false, 0, [role], PersonState.Active, hubSub);
     }
+
+    /// <summary>
+    /// A stranger's registration, step 1 (decision 401): a person in the state "registering" with a password, an authenticator key (not confirmed) and recovery codes, in one transaction. Null when the name is taken (the unique index decides, also for two at once).
+    /// </summary>
+    public async Task<UserRow?> CreateRegisteringAsync(string name, string passwordHash, string totpSecret, IEnumerable<string> recoveryHashes, string role, CancellationToken ct = default)
+    {
+        var id = Ids.New();
+        try
+        {
+            await db.InTransactionAsync(async (conn, tx) =>
+            {
+                await conn.ExecAsync(tx, "insert into users (id, name, password_hash, totp_secret, totp_confirmed, roles, state) values ($1, $2, $3, $4, false, $5, 'registering')", ct, id, name, passwordHash, Seal(id, totpSecret), new[] { role });
+                await InsertRecoveryAsync(conn, tx, id, recoveryHashes, ct);
+            }, ct);
+        }
+        catch (PostgresException e) when (e.SqlState == PostgresErrorCodes.UniqueViolation) { return null; }
+        return new UserRow(id, name, passwordHash, totpSecret, false, 0, [role], PersonState.Registering);
+    }
+
+    /// <summary>Removes the registrations that were begun before <paramref name="before"/> and never finished: they hold a name and nothing else. Returns how many.</summary>
+    public Task<int> PurgeRegisteringAsync(DateTimeOffset before, CancellationToken ct = default) =>
+        db.ExecAsync("delete from users where state = 'registering' and created_at < $1", ct, before);
+
+    /// <summary>How many registrations are begun and not finished (the page asks the strangers to wait when there are too many).</summary>
+    public async Task<int> CountRegisteringAsync(CancellationToken ct = default) =>
+        (int)await db.ScalarAsync<long>("select count(*) from users where state = 'registering'", ct);
 
     public Task SetStateAsync(Guid id, string state, CancellationToken ct = default) => db.ExecAsync("update users set state = $2 where id = $1", ct, id, state);
 
