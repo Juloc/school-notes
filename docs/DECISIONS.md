@@ -52,3 +52,6 @@ overrules is changed here.
 
 21. **Microsoft.Bcl.Cryptography is pinned to the patched 10.0.16** (transitive pinning in `Directory.Packages.props`), because 10.0.2, which the token
     library brings, has a high advisory (GHSA-jhxf-6qff-p2jg) and breaks the build; the base pins it the same way, and no new package comes in.
+22. **The image is called `school-notes`** (`ghcr.io/juloc/school-notes`), like the repository and the store service (C-18).
+23. **Dev tags publish too:** a tag `vX.Y.Z-dev.N` must equal `<Version>` (`1.0.0-dev.1`) and builds and pushes like a release tag, so the store can be tried before 1.0.
+24. **The store gives no shared sync token:** a fresh instance starts without `Sync__Token`; the iPad pairs with its own key.
