@@ -3,7 +3,7 @@ import Foundation
 /// How the front of a folder or notebook looks: a colour, a gradient or her own picture, with a symbol or emoji and a pattern on top.
 public struct Cover: Sendable, Codable, Equatable {
     public enum Style: String, Sendable, Codable, Equatable, CaseIterable {
-        case color, gradient, image
+        case color, gradient, image, template
     }
 
     public enum Pattern: String, Sendable, Codable, Equatable, CaseIterable {
@@ -20,8 +20,12 @@ public struct Cover: Sendable, Codable, Equatable {
     public var symbol: String?
     public var emoji: String?
     public var pattern: Pattern
+    /// One of `Cover.templates` for style `.template`; the cover is drawn from it and tinted by `colorA`. An unknown id is drawn as a gradient.
+    public var template: String?
+    /// How the notebook's name sits on a template: one of `Cover.titleModes`; nil means the template's own default.
+    public var title: String?
 
-    public init(style: Style = .gradient, colorA: String, colorB: String? = nil, assetID: UUID? = nil, symbol: String? = nil, emoji: String? = nil, pattern: Pattern = .none) {
+    public init(style: Style = .gradient, colorA: String, colorB: String? = nil, assetID: UUID? = nil, symbol: String? = nil, emoji: String? = nil, pattern: Pattern = .none, template: String? = nil, title: String? = nil) {
         self.style = style
         self.colorA = colorA
         self.colorB = colorB ?? colorA
@@ -29,9 +33,11 @@ public struct Cover: Sendable, Codable, Equatable {
         self.symbol = symbol
         self.emoji = emoji
         self.pattern = pattern
+        self.template = template
+        self.title = title
     }
 
-    enum CodingKeys: String, CodingKey { case style, colorA, colorB, assetID, symbol, emoji, pattern }
+    enum CodingKeys: String, CodingKey { case style, colorA, colorB, assetID, symbol, emoji, pattern, template, title }
 
     public init(from decoder: any Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -42,6 +48,32 @@ public struct Cover: Sendable, Codable, Equatable {
         symbol = try values.decodeIfPresent(String.self, forKey: .symbol)
         emoji = try values.decodeIfPresent(String.self, forKey: .emoji)
         pattern = (try? values.decodeIfPresent(Pattern.self, forKey: .pattern)) ?? .none
+        template = try? values.decodeIfPresent(String.self, forKey: .template)
+        title = try? values.decodeIfPresent(String.self, forKey: .title)
+    }
+
+    /// The twelve templates of the approved mockup, with the name she sees; the server draws the same set (`CoverArt`).
+    public static let templates: [(id: String, name: String, main: String)] = [
+        ("mesh", "Pastell-Mesh", "#bdb2ff"),
+        ("waves", "Wellen", "#1d7874"),
+        ("terrazzo", "Terrazzo", "#e07a5f"),
+        ("bauhaus", "Bauhaus", "#e63946"),
+        ("stripes", "Streifen", "#e5989b"),
+        ("sunset", "Sonnenuntergang", "#ff7e5f"),
+        ("arcs", "Linien-Bögen", "#264653"),
+        ("leaves", "Blätter", "#588157"),
+        ("gingham", "Vichy-Karo", "#9bb7e0"),
+        ("stars", "Sternenhimmel", "#14213d"),
+        ("confetti", "Konfetti", "#ff595e"),
+        ("kraft", "Kraftpapier", "#c8a27a"),
+    ]
+
+    public static let titleModes = ["label", "big", "small", "none"]
+
+    /// A template cover in the template's own colour.
+    public static func templated(_ id: String) -> Cover {
+        let main = templates.first { $0.id == id }?.main ?? fallbackColor
+        return Cover(style: .template, colorA: main, template: id)
     }
 
     public static let fallbackColor = "#8e8e93"
