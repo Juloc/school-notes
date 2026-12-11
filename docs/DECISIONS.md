@@ -47,3 +47,8 @@ overrules is changed here.
 19. **A person is refused deletion only when they own notes or files; their devices alone do not block it** and are revoked in the same step, because a
     device without notes protects nothing and a refused delete would keep a gone person's token alive.
 20. **Tests stay on xunit 2 until the owner decides** (moving to xunit.v3 like the base is a package change); `global.json` has no test runner line.
+
+## 11 Dec 2026 (lead, during the move)
+
+21. **Microsoft.Bcl.Cryptography is pinned to the patched 10.0.16** (transitive pinning in `Directory.Packages.props`), because 10.0.2, which the token
+    library brings, has a high advisory (GHSA-jhxf-6qff-p2jg) and breaks the build; the base pins it the same way, and no new package comes in.
