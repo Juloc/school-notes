@@ -3,9 +3,9 @@ name: Server
 on:
   push:
     branches: [main, dev]
-    paths: ["src/**", "tests/**", "database/**", "*.slnx", "*.props", "global.json", ".github/workflows/server.yml"]
+    paths: ["src/**", "tests/**", "database/**", "*.slnx", "*.props", "global.json", "Dockerfile", "store/**", "scripts/check-stack.sh", ".github/workflows/server.yml"]
   pull_request:
-    paths: ["src/**", "tests/**", "database/**", "*.slnx", "*.props", "global.json", ".github/workflows/server.yml"]
+    paths: ["src/**", "tests/**", "database/**", "*.slnx", "*.props", "global.json", "Dockerfile", "store/**", "scripts/check-stack.sh", ".github/workflows/server.yml"]
 
 permissions:
   contents: read
@@ -27,8 +27,8 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
       - name: PostgreSQL 18 client tools for the backup tests
@@ -41,3 +41,7 @@ jobs:
           JUNOTES_TEST_DB: Host=localhost;Port=5432;Username=junotes_test;Password=isolated-test-password;Database=junotes_test_admin
           JUNOTES_TEST_PGDUMP: /usr/lib/postgresql/18/bin/pg_dump
           JUNOTES_TEST_PGRESTORE: /usr/lib/postgresql/18/bin/pg_restore
+      - name: Store entry
+        run: scripts/check-stack.sh
+      - name: Image (built, not pushed)
+        run: docker build -t school-notes:ci .
