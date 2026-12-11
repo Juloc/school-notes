@@ -52,3 +52,5 @@ overrules is changed here.
 
 21. **Microsoft.Bcl.Cryptography is pinned to the patched 10.0.16** (transitive pinning in `Directory.Packages.props`), because 10.0.2, which the token
     library brings, has a high advisory (GHSA-jhxf-6qff-p2jg) and breaks the build; the base pins it the same way, and no new package comes in.
+22. **The library pages read through `LibraryAccess` and the old readers, as Execute services, not through the request's connection**, because the readers (own and shared, handwriting search) are tested and filter by owner; rewriting them as base SQL now would repeat that security work. Each page declares its `[Budget]` with that reason (PERF-02).
+23. **A notebook's face is drawn on the server (`/files/notebooks/{id}/face`, an SVG) and shown as the tile picture**, because the kit's tile takes an image address and a cover of colours has no file; one function (`CoverFace.Svg`) is the place the twelve templates replace.

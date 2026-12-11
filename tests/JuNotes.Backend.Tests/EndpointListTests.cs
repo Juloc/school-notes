@@ -28,6 +28,7 @@ namespace JuNotes.Backend.Tests
             ["GET /files/assets/{id:guid}"] = "file answer (stopgap): a file of a page, own or shared to the person; session and notes.read in FileAnswer, owner check in the reader, 404 for another person's",
             ["GET /files/pages/{id:guid}"] = "file answer (stopgap): the picture of a page as an SVG that loads nothing; session and notes.read in FileAnswer, own page or shared notebook only",
             ["GET /files/notebooks/{id:guid}/cover"] = "file answer (stopgap): the cover picture of a notebook, own or shared; session and notes.read in FileAnswer, owner check in the reader",
+            ["GET /files/notebooks/{id:guid}/face"] = "file answer (stopgap): the face of a notebook for the library (her picture, or the cover drawn by CoverFace as an SVG that loads nothing); session and notes.read in FileAnswer, own or shared notebook only",
             ["GET /files/notebooks/{id:guid}/export"] = "file answer (stopgap): the ZIP of one own notebook; session and notes.read in FileAnswer, one export per person at a time, 2 GB cap",
             ["GET /files/export"] = "file answer (stopgap): the ZIP of the person's own notebooks; session and notes.read in FileAnswer, one export per person at a time, 2 GB cap",
         };

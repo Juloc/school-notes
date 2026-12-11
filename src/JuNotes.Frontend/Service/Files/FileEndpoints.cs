@@ -18,6 +18,7 @@ namespace JuNotes.Frontend.Files
             "GET " + Prefix + "/assets/{id:guid}",
             "GET " + Prefix + "/pages/{id:guid}",
             "GET " + Prefix + "/notebooks/{id:guid}/cover",
+            "GET " + Prefix + "/notebooks/{id:guid}/face",
             "GET " + Prefix + "/notebooks/{id:guid}/export",
             "GET " + Prefix + "/export",
         ];
@@ -30,6 +31,7 @@ namespace JuNotes.Frontend.Files
             app.MapFile(Prefix + "/assets/{id:guid}", Perm.Read, Claimed(AssetAsync));
             app.MapFile(Prefix + "/pages/{id:guid}", Perm.Read, Claimed(PageAsync));
             app.MapFile(Prefix + "/notebooks/{id:guid}/cover", Perm.Read, Claimed(CoverAsync));
+            app.MapFile(Prefix + "/notebooks/{id:guid}/face", Perm.Read, Claimed(FaceAsync));
             app.MapFile(Prefix + "/notebooks/{id:guid}/export", Perm.Read, Claimed(NotebookExportAsync));
             app.MapFile(Prefix + "/export", Perm.Read, Claimed(ExportAllAsync));
         }
@@ -121,10 +123,9 @@ namespace JuNotes.Frontend.Files
             return (Guid.Empty, null, null);
         }
 
-        // The picture of a notebook's cover (a cover of colours only has none: 404, the page draws it from the colours). Her own notebook or one shared with her.
-        private static async ValueTask<Result<FileBody>> CoverAsync(FileCall call)
+        // Her own notebook or one shared with her: its owner and the notebook, or nothing (the same 404 for both).
+        private static async Task<(Guid Owner, NotebookInfo? Notebook)> FindCoverNotebookAsync(FileCall call, Guid id)
         {
-            var id = call.Id();
             var libraries = call.Get<Libraries>();
             var owner = call.UserId;
             var notebook = await libraries.Of(owner).NotebookAsync(id, call.Ct);
@@ -134,6 +135,14 @@ namespace JuNotes.Frontend.Files
                 notebook = await libraries.Of(owner).NotebookAsync(id, call.Ct);
             }
 
+            return (owner, notebook);
+        }
+
+        // The picture of a notebook's cover (a cover of colours only has none: 404, the page draws it from the colours). Her own notebook or one shared with her.
+        private static async ValueTask<Result<FileBody>> CoverAsync(FileCall call)
+        {
+            var id = call.Id();
+            var (owner, notebook) = await FindCoverNotebookAsync(call, id);
             if (notebook?.Cover?.AssetId is not { } asset || await call.Get<AssetService>().OpenAsync(asset, owner, call.Ct) is not { } file)
             {
                 return Error.NotFound();
@@ -141,6 +150,29 @@ namespace JuNotes.Frontend.Files
 
             // a cover is a picture: a PDF named as a cover is no cover
             return file.ContentType is ("image/png" or "image/jpeg") ? Answer(file, "cover-" + id.ToString("N"), ranges: false) : Discard(file);
+        }
+
+        // The face of a notebook as the library shows it on its shelf: her picture when the cover is one, else the cover drawn by CoverFace (one place, JuNotes.Frontend.CoverFace). Own or shared, else 404.
+        private static async ValueTask<Result<FileBody>> FaceAsync(FileCall call)
+        {
+            var id = call.Id();
+            var (owner, notebook) = await FindCoverNotebookAsync(call, id);
+            if (notebook is null)
+            {
+                return Error.NotFound();
+            }
+
+            if (notebook.Cover?.AssetId is { } asset && await call.Get<AssetService>().OpenAsync(asset, owner, call.Ct) is { } file)
+            {
+                if (file.ContentType is ("image/png" or "image/jpeg"))
+                {
+                    return Answer(file, "cover-" + id.ToString("N"), ranges: false);
+                }
+
+                file.Stream.Dispose();
+            }
+
+            return new FileBody(new MemoryStream(System.Text.Encoding.UTF8.GetBytes(CoverFace.Svg(notebook))), "image/svg+xml", "cover-" + id.ToString("N"));
         }
 
         private static ValueTask<Result<FileBody>> ExportAllAsync(FileCall call) => WriteExportAsync(call, null, OpenFormatExport.FileName(null, call.Get<TimeProvider>().GetUtcNow()));
