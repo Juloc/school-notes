@@ -1,0 +1,189 @@
+using System.Net;
+using System.Text.Json;
+using JuNotes.Backend.Data.Sync;
+using JuNotes.Backend.Library;
+using JuNotes.Backend.Service;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace JuNotes.Backend.Tests
+{
+    // Security of the library pages (CLAUDE.md rule 6): two people, A and B. Each has a subject, a notebook and a page with handwriting text. What one person's pages show of the other
+    // is nothing; an id of the other is a 404 like one that does not exist; a notebook shared with A shows and after the revoke it is gone again.
+    public class LibraryPagesTests
+    {
+        private static readonly Guid SubjectA = Guid.Parse("60000000-0000-0000-0000-00000000000a");
+        private static readonly Guid NotebookA = Guid.Parse("60000000-0000-0000-0000-0000000000a1");
+        private static readonly Guid PageA = Guid.Parse("60000000-0000-0000-0000-0000000000a2");
+        private static readonly Guid SubjectB = Guid.Parse("60000000-0000-0000-0000-00000000000b");
+        private static readonly Guid NotebookB = Guid.Parse("60000000-0000-0000-0000-0000000000b1");
+        private static readonly Guid PageB = Guid.Parse("60000000-0000-0000-0000-0000000000b2");
+
+        private static Uri Url(string path) => new(path, UriKind.Relative);
+
+        private static SyncChange Row(string kind, Guid id, Guid? parent, string json) => new(kind, id, parent, JsonElement.Parse(json), false);
+
+        private sealed record Scene(AdminHost Host, TestDatabase Database, FakeCodex Fake, Guid A, HttpClient AClient, Guid B, HttpClient BClient);
+
+        private static async Task<Scene> StartAsync()
+        {
+            var database = await TestDatabase.CreateAsync();
+            var fake = new FakeCodex("exit 0");
+            var host = new AdminHost(database, fake.Executable);
+            var (a, aClient) = await host.SignedInPersonAsync("member");
+            var (b, bClient) = await host.SignedInPersonAsync("member");
+            var sync = host.Services.GetRequiredService<SyncService>();
+            await sync.PushAsync(new PushRequest(
+            [
+                Row("subject", SubjectA, null, """{"name":"Fach-Alpha","color":"#0a84ff","symbol":"book","sort":0}"""),
+                Row("notebook", NotebookA, SubjectA, """{"title":"Heft-Alpha","type":"pages","template":"ruled","createdAt":"2026-11-10T08:00:00Z"}"""),
+                Row("page", PageA, NotebookA, """{"sort":"a","recognizedText":"das Wort Wasserfall steht hier"}"""),
+            ]), new SyncOwner(a, "ada", "test"), null, default);
+            await sync.PushAsync(new PushRequest(
+            [
+                Row("subject", SubjectB, null, """{"name":"Fach-Beta","color":"#ff9f0a","symbol":"book","sort":0}"""),
+                Row("notebook", NotebookB, SubjectB, """{"title":"Heft-Beta","type":"pages","template":"ruled","createdAt":"2026-11-11T08:00:00Z"}"""),
+                Row("page", PageB, NotebookB, """{"sort":"a","recognizedText":"das Wort Wasserstoff steht hier"}"""),
+            ]), new SyncOwner(b, "ben", "test"), null, default);
+            return new Scene(host, database, fake, a, aClient, b, bClient);
+        }
+
+        private static async Task EndAsync(Scene scene)
+        {
+            scene.Host.Dispose();
+            scene.Fake.Dispose();
+            await scene.Database.DisposeAsync();
+        }
+
+        private static async Task<string> BodyAsync(HttpClient client, string path)
+        {
+            var response = await client.GetAsync(Url(path));
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            return await response.Content.ReadAsStringAsync();
+        }
+
+        private static async Task NotFoundAsync(HttpClient client, params string[] paths)
+        {
+            foreach (var path in paths)
+            {
+                Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(Url(path))).StatusCode);
+            }
+        }
+
+        [RequiresDatabaseFact]
+        public async Task Every_person_sees_only_their_own_start_page_subject_notebook_page_and_search()
+        {
+            var scene = await StartAsync();
+            try
+            {
+                var start = await BodyAsync(scene.AClient, "/");
+                Assert.Contains("Heft-Alpha", start, StringComparison.Ordinal);
+                Assert.Contains("Fach-Alpha", start, StringComparison.Ordinal);
+                Assert.DoesNotContain("Beta", start, StringComparison.Ordinal);
+
+                Assert.Contains("Heft-Alpha", await BodyAsync(scene.AClient, $"/subjects/{SubjectA}"), StringComparison.Ordinal);
+                Assert.Contains($"/pages/{PageA}", await BodyAsync(scene.AClient, $"/notebooks/{NotebookA}"), StringComparison.Ordinal);
+                Assert.Contains($"/files/pages/{PageA}", await BodyAsync(scene.AClient, $"/pages/{PageA}"), StringComparison.Ordinal);
+
+                var other = await BodyAsync(scene.BClient, "/");
+                Assert.Contains("Heft-Beta", other, StringComparison.Ordinal);
+                Assert.DoesNotContain("Alpha", other, StringComparison.Ordinal);
+
+                // the handwriting search and the names: A finds A's, never B's
+                var hits = await BodyAsync(scene.AClient, "/search?q=Wasser");
+                Assert.Contains($"/pages/{PageA}", hits, StringComparison.Ordinal);
+                Assert.DoesNotContain(PageB.ToString(), hits, StringComparison.Ordinal);
+                var names = await BodyAsync(scene.AClient, "/search?q=Beta");
+                Assert.DoesNotContain(NotebookB.ToString(), names, StringComparison.Ordinal);
+                Assert.DoesNotContain(SubjectB.ToString(), names, StringComparison.Ordinal);
+                Assert.Contains("Heft-Beta", await BodyAsync(scene.BClient, "/search?q=Beta"), StringComparison.Ordinal);
+            }
+            finally
+            {
+                await EndAsync(scene);
+            }
+        }
+
+        [RequiresDatabaseFact]
+        public async Task The_id_of_somebody_elses_subject_notebook_or_page_is_a_404_like_one_that_is_not_there()
+        {
+            var scene = await StartAsync();
+            try
+            {
+                await NotFoundAsync(scene.AClient, $"/subjects/{SubjectB}", $"/notebooks/{NotebookB}", $"/pages/{PageB}", $"/files/pages/{PageB}", $"/files/notebooks/{NotebookB}/face",
+                    $"/subjects/{Guid.NewGuid()}", $"/notebooks/{Guid.NewGuid()}", $"/pages/{Guid.NewGuid()}");
+                await NotFoundAsync(scene.BClient, $"/subjects/{SubjectA}", $"/notebooks/{NotebookA}", $"/pages/{PageA}", $"/files/notebooks/{NotebookA}/face");
+                // a notebook of one's own has a face: a picture the file answer sends
+                var face = await scene.AClient.GetAsync(Url($"/files/notebooks/{NotebookA}/face"));
+                Assert.Equal(HttpStatusCode.OK, face.StatusCode);
+                Assert.Equal("image/svg+xml", face.Content.Headers.ContentType?.MediaType);
+            }
+            finally
+            {
+                await EndAsync(scene);
+            }
+        }
+
+        [RequiresDatabaseFact]
+        public async Task A_notebook_shared_with_a_person_shows_for_them_and_is_a_404_again_after_the_revoke()
+        {
+            var scene = await StartAsync();
+            try
+            {
+                var shares = scene.Host.Services.GetRequiredService<ShareStore>();
+                var (_, share) = await shares.CreateAsync(scene.B, NotebookB, scene.A, ShareModes.Read, default);
+                Assert.NotNull(share);
+
+                var start = await BodyAsync(scene.AClient, "/");
+                Assert.Contains("Heft-Beta", start, StringComparison.Ordinal);
+                Assert.DoesNotContain("Fach-Beta", start, StringComparison.Ordinal);
+                Assert.Contains($"/pages/{PageB}", await BodyAsync(scene.AClient, $"/notebooks/{NotebookB}"), StringComparison.Ordinal);
+                Assert.Contains($"/files/pages/{PageB}", await BodyAsync(scene.AClient, $"/pages/{PageB}"), StringComparison.Ordinal);
+                Assert.Contains($"/pages/{PageB}", await BodyAsync(scene.AClient, "/search?q=Wasserstoff"), StringComparison.Ordinal);
+                Assert.Equal(HttpStatusCode.OK, (await scene.AClient.GetAsync(Url($"/files/notebooks/{NotebookB}/face"))).StatusCode);
+                // a share is for the notebook only: B's subject stays closed
+                await NotFoundAsync(scene.AClient, $"/subjects/{SubjectB}");
+
+                Assert.NotNull(await shares.RevokeAsync(scene.B, share!.Id, default));
+
+                Assert.DoesNotContain("Heft-Beta", await BodyAsync(scene.AClient, "/"), StringComparison.Ordinal);
+                await NotFoundAsync(scene.AClient, $"/notebooks/{NotebookB}", $"/pages/{PageB}", $"/files/pages/{PageB}", $"/files/notebooks/{NotebookB}/face");
+                Assert.DoesNotContain(PageB.ToString(), await BodyAsync(scene.AClient, "/search?q=Wasserstoff"), StringComparison.Ordinal);
+            }
+            finally
+            {
+                await EndAsync(scene);
+            }
+        }
+
+        [RequiresDatabaseFact]
+        public async Task The_text_of_a_title_never_becomes_markup_and_a_person_without_a_session_gets_no_page()
+        {
+            var scene = await StartAsync();
+            try
+            {
+                await scene.Host.Services.GetRequiredService<SyncService>().PushAsync(new PushRequest(
+                [
+                    Row("notebook", Guid.Parse("60000000-0000-0000-0000-0000000000a3"), null, """{"title":"<script>x()</script>","type":"pages","template":"ruled","createdAt":"2026-11-12T08:00:00Z","cover":{"style":"color","colorA":"#12345\"/><script>","colorB":"#000000"}}"""),
+                ]), new SyncOwner(scene.A, "ada", "test"), null, default);
+                var start = await BodyAsync(scene.AClient, "/");
+                Assert.DoesNotContain("<script>x()", start, StringComparison.Ordinal);
+                var face = await (await scene.AClient.GetAsync(Url("/files/notebooks/60000000-0000-0000-0000-0000000000a3/face"))).Content.ReadAsStringAsync();
+                Assert.DoesNotContain("<script", face, StringComparison.Ordinal);
+                Assert.DoesNotContain("x()</script>", face, StringComparison.Ordinal);
+
+                using var anonymous = scene.Host.Browser();
+                foreach (var path in new[] { "/", "/search?q=a", $"/notebooks/{NotebookA}", $"/pages/{PageA}", $"/subjects/{SubjectA}" })
+                {
+                    var answer = await anonymous.GetAsync(Url(path));
+                    Assert.NotEqual(HttpStatusCode.OK, answer.StatusCode);
+                }
+
+                Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync(Url($"/files/notebooks/{NotebookA}/face"))).StatusCode);
+            }
+            finally
+            {
+                await EndAsync(scene);
+            }
+        }
+    }
+}
