@@ -52,3 +52,5 @@ overrules is changed here.
 
 21. **Microsoft.Bcl.Cryptography is pinned to the patched 10.0.16** (transitive pinning in `Directory.Packages.props`), because 10.0.2, which the token
     library brings, has a high advisory (GHSA-jhxf-6qff-p2jg) and breaks the build; the base pins it the same way, and no new package comes in.
+
+22. **Covers get twelve templates as an additive style** (`style = "template"`, `template`, `title` in the cover JSON; the server draws the same SVG as the iPad in `CoverArt`), because the owner approved the mockup and the `/api/v1` contract only grows: an old app reads the unknown style as a gradient.
