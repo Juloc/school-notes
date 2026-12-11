@@ -61,6 +61,7 @@ builder.AddBase(new BaseAppOptions("notes", "School Notes", typeof(Program).Asse
         new("/search", "nav.search", "search", Perm.Read),
         new("/cards", "nav.cards", "bookmark", Perm.Read),
         new("/grades", "nav.grades", "activity", Perm.Read),
+        new("/devices", "nav.devices", "phone", Perm.Read),
         new("/admin", "nav.admin", "shield", Perm.Admin),
         new("/settings", "settings.title", "sliders", Permissions.Session, Foot: true),
     ],
