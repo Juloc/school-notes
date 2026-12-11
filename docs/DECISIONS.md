@@ -52,3 +52,10 @@ overrules is changed here.
 
 21. **Microsoft.Bcl.Cryptography is pinned to the patched 10.0.16** (transitive pinning in `Directory.Packages.props`), because 10.0.2, which the token
     library brings, has a high advisory (GHSA-jhxf-6qff-p2jg) and breaks the build; the base pins it the same way, and no new package comes in.
+
+## 11 Dec 2026 (pairing pages, slice 6)
+
+22. **The iPad's sign-in window is the server page `/app-login?state=&challenge=`**, not a fragment of the old web app: the base's own sign-in with return comes first, then one button; the path and query are the contract with `Pairing.signInURL`.
+23. **The button is the confirmation of a pairing (base decisions 465/466)**: the services `MakeAppPairingCode` and `MakePairingCode` declare a step-up and their forms name the purpose, so the five-minute session rule and the fresh code of the second factor of 3a are gone; the PKCE challenge still binds the code to the app.
+24. **The hand-back to `junotes://paired` is a stopgap (C-14)**: the kit refuses every address scheme but http, https and mailto, so the page builds the one fixed address itself (`AppHandBack`, shape-checked code and state) and answers with a `Refresh` header plus a link; the base chief is asked for a part.
+25. **`/devices` lists only the person's own devices (name, last seen)**; removing one or all goes through a question page whose button is the confirmation, and another person's device is a 404 like an unknown one.
