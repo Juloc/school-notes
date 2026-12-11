@@ -81,12 +81,12 @@ public enum Pairing {
     /// The address of the scheme the sign-in page sends its answer to.
     public static let callbackScheme = "junotes"
 
-    /// Where the sign-in window opens: the normal sign-in of the web app, which answers to the app afterwards.
+    /// Where the sign-in window opens: the page `/app-login` of the server (a path and a query, no fragment), behind the normal sign-in; it answers to the app with `junotes://paired`.
     public static func signInURL(server: URL, state: String, challenge: String) -> URL? {
         guard var parts = URLComponents(url: server, resolvingAgainstBaseURL: false) else { return nil }
-        parts.path = "/"
-        parts.query = nil
-        parts.fragment = "/app-login?state=\(state)&challenge=\(challenge)"
+        parts.path = "/app-login"
+        parts.queryItems = [URLQueryItem(name: "state", value: state), URLQueryItem(name: "challenge", value: challenge)]
+        parts.fragment = nil
         return parts.url
     }
 
