@@ -1,0 +1,5 @@
+# The pages of the library that have an id: the ids come from the made-up notebooks of walkthrough-seed.sql.
+/search?q=Bruch
+/subjects/{{select id from entities where kind = 'subject' and payload->>'name' = 'Mathe' limit 1}}
+/notebooks/{{select id from entities where kind = 'notebook' and payload->>'title' = 'Mathe – Bruchrechnung' limit 1}}
+/pages/{{select p.id from entities p join entities n on n.id = p.parent_id where p.kind = 'page' and n.payload->>'title' = 'Mathe – Bruchrechnung' order by p.payload->>'sort' offset 1 limit 1}}

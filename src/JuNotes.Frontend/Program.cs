@@ -89,6 +89,7 @@ builder.Services.AddSingleton<SharedToken>();
 builder.Services.AddSingleton<FreshSecondFactor>();
 builder.Services.AddSingleton<ISecurityLog, SecurityLog>();
 builder.Services.AddSingleton<PersonNotes>();
+builder.Services.AddSingleton<JuNotes.Frontend.Service.Library.LibraryAccess>();
 builder.Services.AddSingleton<AiSwitch>();
 builder.Services.AddSingleton<AiHubSettings>();
 builder.Services.AddSingleton<JuNotes.Backend.Ai.IHubSettings>(provider => provider.GetRequiredService<AiHubSettings>());
