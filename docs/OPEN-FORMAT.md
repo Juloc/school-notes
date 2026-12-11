@@ -24,7 +24,7 @@ notebooks/<name>/files/<id>.jpg|png|pdf   Scans, PDFs, Fotos, Vorlagen, Cover
 ## `notebook.json`
 
 `format`, `version`, `id`, `title`, `type` (`pages` oder `whiteboard`), `template` (Papier des Hefts), `pageSize` (`a4`, `a5`, `letter`, `screen`; fehlt: A4),
-`landscape` (nur wenn quer), `createdAt`, `folder` (Namen der Ordner von außen nach innen), `cover` (Stil, Farben, Emoji, Datei) und `pages`.
+`landscape` (nur wenn quer), `createdAt`, `folder` (Namen der Ordner von außen nach innen), `cover` (Stil, Farben, Emoji, Datei; bei Stil `template` dazu `template`, eine der zwölf Vorlagen, und `title`, wie der Name darauf steht: `label`, `big`, `small`, `none`) und `pages`.
 
 Jede Seite: `id`, `number`, `template` (nur wenn die Seite ihr eigenes Papier hat), `width`, `height` (Seitenpunkte; ein A4-Blatt ist 595 mal 842),
 `heading`, `printedText`, `solution`, `additions`, `content` (`type`: `drawing`, `scan` oder `pdf`, dazu `file` und `pageIndex`), `paper` (eine Vorlage aus Bild
