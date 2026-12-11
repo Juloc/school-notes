@@ -14,7 +14,7 @@ set -uo pipefail
 
 # a full disk stopped the whole machine once (LESSONS): nothing heavy starts above 85 % on the disk of this folder (the capacity is the field
 # before the mount point, so a file system name with a space, such as Git Bash's "C:/Program Files/Git", is read right)
-disk_full() { local used; used=$(df -P "$(dirname "$0")" | awk 'NR==2 { v = $(NF-1); sub("%", "", v); print v }'); [ -n "$used" ] && [ "$used" -gt 85 ] && { echo "the disk is ${used} % full: free some room first (no build, browser or test above 85 %)" >&2; return 0; }; return 1; }
+disk_full() { local used; used=$(df -P "$(dirname "$0")" | awk 'NR==2 { v = $(NF-1); sub("%", "", v); print v }'); case "$used" in ""|*[!0-9]*) return 1 ;; esac; [ "$used" -gt 85 ] && { echo "the disk is ${used} % full: free some room first (no build, browser or test above 85 %)" >&2; return 0; }; return 1; }
 if disk_full; then exit 2; fi
 here="$(cd "$(dirname "$0")" && pwd)"
 if [ -f "$here/../MANIFEST" ]; then root="$(cd "$here/../.." && pwd)"; is_app=1; else root="$(cd "$here/.." && pwd)"; is_app=0; fi
@@ -104,6 +104,7 @@ if [ ${#failed[@]} -eq 0 ]; then
   [ "$is_app" -eq 0 ] || step "file rules" rules
   # the base only: an app does not have these scripts. The guard of the major version, a fresh app that builds and is clean, and the move of a 0.x app
   if [ "$is_app" -eq 0 ]; then
+    step "rules index" scripts/rules-index.sh --check
     step "sync guard" scripts/test-sync-guard.sh
     step "new app" scripts/test-new-app.sh
     step "migration" scripts/test-migrate.sh
