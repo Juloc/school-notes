@@ -1,7 +1,7 @@
 <Project>
   <PropertyGroup>
-    <!-- The version of the app: /api/health shows it, and a release tag (v0.3.0) must equal it (the release workflow checks). -->
-    <Version>0.4.0</Version>
+    <!-- The version of the app: /api/health shows it, and a release tag (v1.0.0, or v1.0.0-dev.1 for a dev release) must equal it (the release workflow checks). -->
+    <Version>1.0.0-dev.1</Version>
     <TargetFramework>net10.0</TargetFramework>
     <LangVersion>latest</LangVersion>
     <ImplicitUsings>enable</ImplicitUsings>
