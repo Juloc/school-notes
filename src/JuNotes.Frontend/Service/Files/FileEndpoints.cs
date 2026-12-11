@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Text;
 using Base.Core;
 using JuNotes.Backend.Assets;
 using JuNotes.Backend.Library;
@@ -121,7 +122,7 @@ namespace JuNotes.Frontend.Files
             return (Guid.Empty, null, null);
         }
 
-        // The picture of a notebook's cover (a cover of colours only has none: 404, the page draws it from the colours). Her own notebook or one shared with her.
+        // The front of a notebook's cover: her picture, or the SVG of CoverArt (a notebook without a designed cover is a 404, the page draws its first page). Her own notebook or one shared with her.
         private static async ValueTask<Result<FileBody>> CoverAsync(FileCall call)
         {
             var id = call.Id();
@@ -134,13 +135,20 @@ namespace JuNotes.Frontend.Files
                 notebook = await libraries.Of(owner).NotebookAsync(id, call.Ct);
             }
 
-            if (notebook?.Cover?.AssetId is not { } asset || await call.Get<AssetService>().OpenAsync(asset, owner, call.Ct) is not { } file)
+            if (notebook?.Cover is not { } cover)
             {
                 return Error.NotFound();
             }
 
-            // a cover is a picture: a PDF named as a cover is no cover
-            return file.ContentType is ("image/png" or "image/jpeg") ? Answer(file, "cover-" + id.ToString("N"), ranges: false) : Discard(file);
+            // a cover of her own picture is the picture; every other cover (a template, a colour, a gradient) is drawn as a self-contained SVG (strict CSP of an SVG answer)
+            if (cover.Style == "image" && cover.AssetId is { } asset && await call.Get<AssetService>().OpenAsync(asset, owner, call.Ct) is { } file)
+            {
+                // a cover is a picture: a PDF named as a cover is no cover
+                return file.ContentType is ("image/png" or "image/jpeg") ? Answer(file, "cover-" + id.ToString("N"), ranges: false) : Discard(file);
+            }
+
+            var svg = CoverArt.Svg(cover, "#8e8e93", notebook.Title);
+            return new FileBody(new MemoryStream(Encoding.UTF8.GetBytes(svg)), "image/svg+xml", "cover-" + id.ToString("N"));
         }
 
         private static ValueTask<Result<FileBody>> ExportAllAsync(FileCall call) => WriteExportAsync(call, null, OpenFormatExport.FileName(null, call.Get<TimeProvider>().GetUtcNow()));
