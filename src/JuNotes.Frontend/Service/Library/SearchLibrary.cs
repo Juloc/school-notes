@@ -16,7 +16,7 @@ namespace JuNotes.Frontend.Service.Library
     {
         public const int MaxHits = 30;
 
-        public override ServiceInfo Info => new(Op.Execute, Perm.Read) { Danger = Danger.None };
+        public override ServiceInfo Info => new(Op.Execute, Perm.Read);
 
         protected override async ValueTask<Result<LibraryHits>> Run(Call<string> c)
         {
