@@ -37,8 +37,9 @@ namespace JuNotes.Backend.Library
                     case "color":
                         svg.Append(CultureInfo.InvariantCulture, $"<rect width=\"300\" height=\"400\" fill=\"{a}\"/>");
                         break;
-                    case "image" when cover?.AssetId is { } picture:
-                        svg.Append(CultureInfo.InvariantCulture, $"<rect width=\"300\" height=\"400\" fill=\"{a}\"/><image href=\"/Notes/Asset/{picture}\" width=\"300\" height=\"400\" preserveAspectRatio=\"xMidYMid slice\"/>");
+                    case "image":
+                        // her picture is not named here: an SVG shown as an image loads nothing, and the file answer sends the picture itself; the colour stays as its ground
+                        svg.Append(CultureInfo.InvariantCulture, $"<rect width=\"300\" height=\"400\" fill=\"{a}\"/>");
                         break;
                     default:
                         svg.Append(CultureInfo.InvariantCulture, $"<defs><linearGradient id=\"{id}-g\" x1=\"0\" y1=\"0\" x2=\"1\" y2=\"1\"><stop offset=\"0\" stop-color=\"{a}\"/><stop offset=\"1\" stop-color=\"{b}\"/></linearGradient></defs><rect width=\"300\" height=\"400\" fill=\"url(#{id}-g)\"/>");
@@ -278,21 +279,24 @@ namespace JuNotes.Backend.Library
 
         private static (int R, int G, int B) Rgb(string hex) => (int.Parse(hex.AsSpan(1, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture), int.Parse(hex.AsSpan(3, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture), int.Parse(hex.AsSpan(5, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture));
 
-        // The template's colours in the cover's colour: the main colour of the template is replaced by A, every other colour keeps its hue distance, saturation ratio and lightness
-        // distance to the main one. With A equal to the main colour the colours are the mockup's own.
+        // The template's colours in the cover's colour: only the hue turns, by the distance between the cover's colour and the template's main colour. Every colour keeps its own
+        // saturation and lightness; near-grey colours (little difference between the channels: white, paper, dots) stay as they are. With A equal to the main colour the colours are the mockup's own.
         private sealed class Tint(string a, string main)
         {
-            private readonly (double H, double S, double L) _a = Hsl(a);
-            private readonly (double H, double S, double L) _main = Hsl(main);
+            private readonly double _shift = Hsl(a).H - Hsl(main).H;
 
             public string Of(string color)
             {
                 var c = Hsl(color);
-                var h = (_a.H + (c.H - _main.H) + 360) % 360;
-                var s = _main.S < 0.01 ? c.S : Math.Clamp(_a.S * c.S / _main.S, 0, 1);
-                var l = Math.Clamp(_a.L + (c.L - _main.L), 0, 1);
-                return Hex(h, s, l);
+                return Chroma(color) < 0.12 ? color : Hex((c.H + _shift + 720) % 360, c.S, c.L);
             }
+        }
+
+        // How far a colour is from grey (largest minus smallest channel, 0..1); the saturation of HSL is misleading near white.
+        private static double Chroma(string hex)
+        {
+            var (r, g, b) = Rgb(hex);
+            return (Math.Max(r, Math.Max(g, b)) - Math.Min(r, Math.Min(g, b))) / 255.0;
         }
 
         private static (double H, double S, double L) Hsl(string hex)

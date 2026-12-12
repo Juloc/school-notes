@@ -59,7 +59,6 @@ namespace JuNotes.Backend.Tests
             var template = CoverArt.Svg(Template("mesh", "url(http://x)"), "bad", "Heft");
             XDocument.Parse(template);
             Assert.DoesNotContain("url(http", template, StringComparison.Ordinal);
-            Assert.Contains("#8e8e93", template, StringComparison.Ordinal);
         }
 
         [Fact]
@@ -77,23 +76,26 @@ namespace JuNotes.Backend.Tests
         }
 
         [Fact]
-        public void The_colour_tints_the_template_and_the_main_colour_stays_exact()
+        public void The_colour_turns_only_the_hue_and_the_main_colour_stays_exact()
         {
             var mockup = CoverArt.Svg(Template("bauhaus", "#e63946"), "#8e8e93", "x");
             Assert.Contains("fill=\"#e63946\"", mockup, StringComparison.Ordinal);
             Assert.Contains("fill=\"#1d3557\"", mockup, StringComparison.Ordinal);
-            var green = CoverArt.Svg(Template("bauhaus", "#2a9d3f"), "#8e8e93", "x");
-            Assert.DoesNotContain("#e63946", green, StringComparison.Ordinal);
-            Assert.Contains("fill=\"#2a9d3f\"", green, StringComparison.Ordinal);
+            var other = CoverArt.Svg(Template("bauhaus", "#2a9d3f"), "#8e8e93", "x");
+            Assert.DoesNotContain("#e63946", other, StringComparison.Ordinal);
+            Assert.DoesNotContain("#1d3557", other, StringComparison.Ordinal);
+            // near-grey colours stay: the label's white and the kraft paper card
+            Assert.Contains("fill=\"#fff\"", CoverArt.Svg(Template("mesh", "#2a9d3f"), "#8e8e93", "x"), StringComparison.Ordinal);
+            Assert.Contains("fill=\"#fffdf7\"", CoverArt.Svg(Template("kraft", "#2a9d3f"), "#8e8e93", "x"), StringComparison.Ordinal);
         }
 
         [Fact]
-        public void A_picture_is_named_only_by_the_safe_asset_address_and_a_plain_cover_shows_no_title_unless_asked()
+        public void A_picture_cover_names_no_address_and_a_plain_cover_shows_no_title_unless_asked()
         {
-            var picture = Guid.NewGuid();
-            var svg = CoverArt.Svg(new CoverInfo("image", "#111111", "#111111", picture, null), "#8e8e93", "Heft");
+            var svg = CoverArt.Svg(new CoverInfo("image", "#111111", "#111111", Guid.NewGuid(), null), "#8e8e93", "Heft");
             XDocument.Parse(svg);
-            Assert.Contains($"href=\"/Notes/Asset/{picture}\"", svg, StringComparison.Ordinal);
+            Assert.DoesNotContain("href", svg, StringComparison.Ordinal);
+            Assert.Contains("#111111", svg, StringComparison.Ordinal);
             Assert.DoesNotContain("Heft", svg, StringComparison.Ordinal);
             Assert.Contains("Heft", CoverArt.Svg(new CoverInfo("gradient", "#111111", "#222222", null, null, null, "big"), "#8e8e93", "Heft"), StringComparison.Ordinal);
         }

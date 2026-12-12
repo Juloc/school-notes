@@ -1,23 +1,21 @@
 import Foundation
 
-/// Gives a cover template the colour she chose: the template's main colour is replaced by `a`, every other colour of the template keeps its hue distance, saturation ratio
-/// and lightness distance to the main one. With `a` equal to the main colour the result is the mockup's own colour. The server does the same (`CoverArt`).
+/// Gives a cover template the colour she chose: only the hue turns, by the distance between her colour and the template's main colour. Every template colour keeps its own
+/// saturation and lightness; near-grey colours (little difference between the channels) stay as they are. With `a` equal to the main colour the result is the mockup's own. The server does the same (`CoverArt`).
 public struct CoverTint: Sendable {
-    private let a: (h: Double, s: Double, l: Double)
-    private let main: (h: Double, s: Double, l: Double)
+    private let shift: Double
 
     public init(a: String, main: String) {
-        self.a = CoverTint.hsl(a)
-        self.main = CoverTint.hsl(main)
+        shift = CoverTint.hsl(a).h - CoverTint.hsl(main).h
     }
 
     /// The tinted version of one of the template's colours, as "#rrggbb".
     public func of(_ color: String) -> String {
         let c = CoverTint.hsl(color)
-        let h = (a.h + (c.h - main.h) + 360).truncatingRemainder(dividingBy: 360)
-        let s = main.s < 0.01 ? c.s : min(max(a.s * c.s / main.s, 0), 1)
-        let l = min(max(a.l + (c.l - main.l), 0), 1)
-        return CoverTint.hex(h: h, s: s, l: l)
+        let rgb = CoverTint.rgb(color)
+        if max(rgb.0, rgb.1, rgb.2) - min(rgb.0, rgb.1, rgb.2) < 0.12 { return color } // near grey: white, paper, dots (HSL saturation misleads near white)
+        let h = (c.h + shift + 720).truncatingRemainder(dividingBy: 360)
+        return CoverTint.hex(h: h, s: c.s, l: c.l)
     }
 
     /// How light a colour looks, 0 (black) to 1 (white); decides whether a title on it is white or dark.
