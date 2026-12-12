@@ -126,7 +126,7 @@ namespace JuNotes.Backend.Library
                 landscape = notebook.Landscape ? true : (bool?)null,
                 createdAt = notebook.CreatedAt,
                 folder = FolderPath(folders, notebook.SubjectId),
-                cover = notebook.Cover is null ? null : new { style = notebook.Cover.Style, colorA = notebook.Cover.ColorA, colorB = notebook.Cover.ColorB, emoji = notebook.Cover.Emoji, file = FileOf(files, notebook.Cover.AssetId) },
+                cover = notebook.Cover is null ? null : new { style = notebook.Cover.Style, colorA = notebook.Cover.ColorA, colorB = notebook.Cover.ColorB, emoji = notebook.Cover.Emoji, template = notebook.Cover.Template, title = notebook.Cover.Title, file = FileOf(files, notebook.Cover.AssetId) },
                 pages,
             }, Pretty));
         }

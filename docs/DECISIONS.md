@@ -55,3 +55,4 @@ overrules is changed here.
 22. **The image is called `school-notes`** (`ghcr.io/juloc/school-notes`), like the repository and the store service (C-18).
 23. **Dev tags publish too:** a tag `vX.Y.Z-dev.N` must equal `<Version>` (`1.0.0-dev.1`) and builds and pushes like a release tag, so the store can be tried before 1.0.
 24. **The store gives no shared sync token:** a fresh instance starts without `Sync__Token`; the iPad pairs with its own key.
+25. **Covers get twelve templates as an additive style** (`style = "template"`, `template`, `title` in the cover JSON; the server draws the same SVG as the iPad in `CoverArt`), because the owner approved the mockup and the `/api/v1` contract only grows: an old app reads the unknown style as a gradient.
