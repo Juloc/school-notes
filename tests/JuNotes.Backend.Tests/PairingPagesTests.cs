@@ -169,10 +169,10 @@ namespace JuNotes.Backend.Tests
 
             var noToken = new HttpRequestMessage(HttpMethod.Post, $"/devices/{device}/remove") { Content = new FormUrlEncodedContent([]) };
             noToken.Headers.Add("Origin", Origin);
-            Assert.NotEqual(HttpStatusCode.SeeOther, (await scene.AClient.SendAsync(noToken)).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await scene.AClient.SendAsync(noToken)).StatusCode);
             var foreign = new HttpRequestMessage(HttpMethod.Post, $"/devices/{device}/remove") { Content = new FormUrlEncodedContent([new("_token", token)]) };
             foreign.Headers.Add("Origin", "http://evil.example");
-            Assert.NotEqual(HttpStatusCode.SeeOther, (await scene.AClient.SendAsync(foreign)).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await scene.AClient.SendAsync(foreign)).StatusCode);
 
             Assert.True(await scene.IsLiveAsync(device));
         }
@@ -265,10 +265,10 @@ namespace JuNotes.Backend.Tests
             // No token, and a foreign origin, with the purpose named.
             var noToken = new HttpRequestMessage(HttpMethod.Post, path) { Content = new FormUrlEncodedContent([new("_confirms", MakeAppPairingCode.Purpose)]) };
             noToken.Headers.Add("Origin", Origin);
-            Assert.NotEqual(HttpStatusCode.OK, (await scene.AClient.SendAsync(noToken)).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await scene.AClient.SendAsync(noToken)).StatusCode);
             var foreign = new HttpRequestMessage(HttpMethod.Post, path) { Content = new FormUrlEncodedContent([new("_confirms", MakeAppPairingCode.Purpose), new("_token", await Scene.TokenAsync(scene.AClient))]) };
             foreign.Headers.Add("Origin", "http://evil.example");
-            Assert.NotEqual(HttpStatusCode.OK, (await scene.AClient.SendAsync(foreign)).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await scene.AClient.SendAsync(foreign)).StatusCode);
 
             Assert.Equal(0, await scene.CodesAsync());
         }
@@ -349,6 +349,54 @@ namespace JuNotes.Backend.Tests
             Assert.Equal(HttpStatusCode.OK, (await scene.RedeemAsync(one.Groups[2].Value, first, "iPad of A")).StatusCode);
             Assert.DoesNotContain("iPad of B", await scene.AClient.GetStringAsync("/devices"), StringComparison.Ordinal);
             Assert.DoesNotContain("iPad of A", await scene.BClient.GetStringAsync("/devices"), StringComparison.Ordinal);
+        }
+
+        [RequiresDatabaseFact]
+        public async Task The_same_person_pressing_twice_ends_the_first_code()
+        {
+            await using var scene = await Scene.StartAsync();
+            var first = Scene.NewVerifier();
+            var second = Scene.NewVerifier();
+            var one = HandBackLink().Match(await (await Scene.PostAsync(scene.AClient, AppLoginPath(Scene.NewState(), DeviceStore.Challenge(first)), null, ("_confirms", MakeAppPairingCode.Purpose))).Content.ReadAsStringAsync());
+            var two = HandBackLink().Match(await (await Scene.PostAsync(scene.AClient, AppLoginPath(Scene.NewState(), DeviceStore.Challenge(second)), null, ("_confirms", MakeAppPairingCode.Purpose))).Content.ReadAsStringAsync());
+
+            Assert.Equal(1, await scene.CodesAsync());
+            Assert.Equal(HttpStatusCode.Unauthorized, (await scene.RedeemAsync(one.Groups[2].Value, first)).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await scene.RedeemAsync(two.Groups[2].Value, second)).StatusCode);
+        }
+
+        [RequiresDatabaseFact]
+        public async Task A_press_for_the_other_purpose_confirms_nothing_and_makes_no_code()
+        {
+            await using var scene = await Scene.StartAsync();
+            var path = AppLoginPath(Scene.NewState(), DeviceStore.Challenge(Scene.NewVerifier()));
+
+            // The button of the typed code does not confirm the app sign-in, and the other way round: both lead to the confirm page.
+            var onAppLogin = await Scene.PostAsync(scene.AClient, path, null, ("_confirms", MakePairingCode.Purpose));
+            Assert.Equal(HttpStatusCode.SeeOther, onAppLogin.StatusCode);
+            Assert.StartsWith("/confirm", onAppLogin.Headers.Location!.OriginalString, StringComparison.Ordinal);
+            var onDevices = await Scene.PostAsync(scene.AClient, "/devices", null, ("_confirms", MakeAppPairingCode.Purpose));
+            Assert.Equal(HttpStatusCode.SeeOther, onDevices.StatusCode);
+            Assert.StartsWith("/confirm", onDevices.Headers.Location!.OriginalString, StringComparison.Ordinal);
+
+            Assert.Equal(0, await scene.CodesAsync());
+        }
+
+        [RequiresDatabaseFact]
+        public async Task An_expired_code_is_refused_and_the_right_verifier_does_not_help()
+        {
+            await using var scene = await Scene.StartAsync();
+            var verifier = Scene.NewVerifier();
+            var made = await Scene.PostAsync(scene.AClient, AppLoginPath(Scene.NewState(), DeviceStore.Challenge(verifier)), null, ("_confirms", MakeAppPairingCode.Purpose));
+            var code = HandBackLink().Match(await made.Content.ReadAsStringAsync()).Groups[2].Value;
+
+            // The clock of the host is not moved: the code's end is put into the past in the database, which is what ten minutes later look like to the store.
+            await using (var expire = scene.Database.Data.CreateCommand("update pairing_codes set expires_at = now() - interval '1 second'"))
+            {
+                Assert.Equal(1, await expire.ExecuteNonQueryAsync());
+            }
+
+            Assert.Equal(HttpStatusCode.Unauthorized, (await scene.RedeemAsync(code, verifier)).StatusCode);
         }
 
         // ---------- the hand-back and the list of pages ----------

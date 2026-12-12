@@ -325,3 +325,4 @@ applogin.connect = Connect this iPad
 applogin.bad = This request is not valid. Tap “Sign in” in the app once more.
 stepup.for.pairing.code = A code connects a device to your notebooks. Confirm that it is you before it is made.
 stepup.for.pairing.app = This connects an iPad to your notebooks. Confirm that it is you before it is done.
+pairing.replaces = A new code ends an older one.

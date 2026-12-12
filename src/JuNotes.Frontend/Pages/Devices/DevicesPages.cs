@@ -62,7 +62,8 @@ internal sealed class DevicesPage(ListDevices list, MakePairingCode make) : Page
                 new El(Tag.Div, new CopyText(_origin, "dev.copy")).Class("line"),
                 new El(Tag.P, new T("dev.code"), new Text(" ")).Class("muted"),
                 new El(Tag.Div, new CopyText(Format(made.Code), "dev.copy")).Class("line"),
-                new Muted(new SayAt("dev.valid_until", "when", made.ExpiresAt))));
+                new Muted(new SayAt("dev.valid_until", "when", made.ExpiresAt)),
+                new Muted("pairing.replaces")));
         }
 
         if (_devices.Length == 0)

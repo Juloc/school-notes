@@ -149,7 +149,6 @@ app.MapV1();
 // STOPGAP for base file answer (C-14, BASE-MOVE.md): the files of a signed-in person (assets, page pictures, covers, the export), behind the base's session and notes.read.
 app.MapFileAnswers();
 // app.MapWebApi(); // becomes a service in slice 6 (BASE-MOVE.md): unmapped for now; in 1.x an unmapped door is safe, a mapped one is unguarded.
-// app.MapDevicesApi(); // becomes a service in slice 6 (BASE-MOVE.md): unmapped for now; in 1.x an unmapped door is safe, a mapped one is unguarded.
 // app.MapSharesApi(); // becomes a service in slice 6 (BASE-MOVE.md): unmapped for now; in 1.x an unmapped door is safe, a mapped one is unguarded.
 // app.MapDevicesAdminApi(); // becomes a service in slice 6 (BASE-MOVE.md): unmapped for now; in 1.x an unmapped door is safe, a mapped one is unguarded.
 // app.MapAdminApi(); // becomes a service in slice 6 (BASE-MOVE.md): unmapped for now; in 1.x an unmapped door is safe, a mapped one is unguarded.
