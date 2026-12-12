@@ -7,8 +7,8 @@ namespace JuNotes.Backend.Library
     // A folder: kind "subject" on the wire. It lies in ParentId, and only a subject (IsSubject) takes marks and cards.
     public sealed record SubjectInfo(Guid Id, string Name, string Color, string Symbol, int Sort, Guid? ParentId = null, bool IsSubject = true);
 
-    // The front of a notebook as she designed it: a colour, a gradient or her picture, with an emoji on it.
-    public sealed record CoverInfo(string Style, string ColorA, string ColorB, Guid? AssetId, string? Emoji);
+    // The front of a notebook as she designed it: a colour, a gradient, her picture or one of the twelve templates (Template, tinted by ColorA), with an emoji on it; Title is how the notebook's name sits on it (label, big, small, none).
+    public sealed record CoverInfo(string Style, string ColorA, string ColorB, Guid? AssetId, string? Emoji, string? Template = null, string? Title = null);
 
     public sealed record NotebookInfo(Guid Id, Guid? SubjectId, string Title, string Type, string Template, DateTimeOffset? CreatedAt, CoverInfo? Cover = null, string? PageSize = null, bool Landscape = false);
 
@@ -82,7 +82,7 @@ namespace JuNotes.Backend.Library
                 if (payload.TryGetProperty("cover", out var node) && node.ValueKind == JsonValueKind.Object)
                 {
                     var colorA = Text(node, "colorA") ?? "#8e8e93";
-                    cover = new CoverInfo(Text(node, "style") ?? "gradient", colorA, Text(node, "colorB") ?? colorA, Guid.TryParse(Text(node, "assetID"), out var picture) ? picture : null, Text(node, "emoji"));
+                    cover = new CoverInfo(Text(node, "style") ?? "gradient", colorA, Text(node, "colorB") ?? colorA, Guid.TryParse(Text(node, "assetID"), out var picture) ? picture : null, Text(node, "emoji"), Text(node, "template"), Text(node, "title"));
                 }
 
                 result.Add(new NotebookInfo(id, parent, Text(payload, "title") ?? "Heft", Text(payload, "type") ?? "pages", Text(payload, "template") ?? "ruled", Date(payload, "createdAt"), cover, Text(payload, "pageSize"), payload.TryGetProperty("landscape", out var turned) && turned.ValueKind == JsonValueKind.True));
