@@ -96,6 +96,7 @@ internal sealed class AppLoginPage(MakeAppPairingCode make) : Page
 
         page.Add(new Card(null,
             new Muted(new Say("applogin.ask", ("name", _person))),
+            new Muted("pairing.replaces"),
             new ProblemNotice(Form.Problem),
             new Form(_here, new El(Tag.Div, new Button("applogin.connect") { IconName = Ic.Phone }).Class("form-actions")) { Confirms = MakeAppPairingCode.Purpose }));
     }

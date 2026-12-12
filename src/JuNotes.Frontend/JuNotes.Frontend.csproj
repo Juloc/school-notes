@@ -20,7 +20,6 @@
     <Compile Remove="Api\AiHubApi.cs" />
     <Compile Remove="Api\BackupSettingsApi.cs" />
     <Compile Remove="Api\DevicesAdminApi.cs" />
-    <Compile Remove="Api\DevicesApi.cs" />
     <Compile Remove="Api\SharesApi.cs" />
     <Compile Remove="Api\WebApi.cs" />
     <Compile Remove="Api\WriteApi.cs" />

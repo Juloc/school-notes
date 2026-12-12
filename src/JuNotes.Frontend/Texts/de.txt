@@ -325,3 +325,4 @@ applogin.connect = Dieses iPad verbinden
 applogin.bad = Diese Anfrage ist nicht gültig. Tippe in der App noch einmal auf „Anmelden“.
 stepup.for.pairing.code = Ein Code verbindet ein Gerät mit deinen Heften. Bestätige, dass du das bist, bevor er erzeugt wird.
 stepup.for.pairing.app = Das verbindet ein iPad mit deinen Heften. Bestätige, dass du das bist, bevor es geschieht.
+pairing.replaces = Ein neuer Code beendet einen älteren.

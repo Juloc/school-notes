@@ -137,16 +137,6 @@ namespace JuNotes.Frontend.Admin
         // The challenge of a secret (RFC 7636, S256): base64url of its SHA-256, without padding.
         public static string Challenge(string verifier) => Base64Url(SHA256.HashData(Encoding.ASCII.GetBytes(verifier)));
 
-        // Whether this session of the person was made in the last minutes (the sign-in window of the app). Asked of the database's own clock, the one that wrote created_at.
-        public async Task<bool> SignedInJustNowAsync(Guid sessionId, Guid person, TimeSpan within, CancellationToken ct)
-        {
-            await using var command = data.CreateCommand("select exists (select 1 from sessions where id = $1 and user_id = $2 and created_at > now() - $3)");
-            command.Parameters.Add(new NpgsqlParameter { Value = sessionId });
-            command.Parameters.Add(new NpgsqlParameter { Value = person });
-            command.Parameters.Add(new NpgsqlParameter { Value = within });
-            return (bool)(await command.ExecuteScalarAsync(ct))!;
-        }
-
         // ----- Tokens -----
 
         // The device a token belongs to, when it is one that works: not removed, and its person active. The last sighting is written at most once a minute.

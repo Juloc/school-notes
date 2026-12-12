@@ -209,7 +209,7 @@ namespace JuNotes.Frontend.Api
 
         private static void Map(IEndpointRouteBuilder endpoints)
         {
-            // pairing (additive): this server pairs devices (POST /api/v1/pair, and the sign-in for the app at /#/app-login); an older app ignores the field.
+            // pairing (additive): this server pairs devices (POST /api/v1/pair, and the sign-in window of the app at /app-login); an older app ignores the field.
             endpoints.MapGet("/api/v1/status", () => Json(new { name = "JuNotes", version = Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "0.0.0", api = 1, pairing = true }));
 
             endpoints.MapPost(PairPath, PairAsync);
