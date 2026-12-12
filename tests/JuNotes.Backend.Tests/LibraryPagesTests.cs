@@ -3,6 +3,8 @@ using System.Text.Json;
 using JuNotes.Backend.Data.Sync;
 using JuNotes.Backend.Library;
 using JuNotes.Backend.Service;
+using Base.Accounts;
+using JuNotes.Frontend;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace JuNotes.Backend.Tests
@@ -179,6 +181,129 @@ namespace JuNotes.Backend.Tests
                 }
 
                 Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync(Url($"/files/notebooks/{NotebookA}/face"))).StatusCode);
+            }
+            finally
+            {
+                await EndAsync(scene);
+            }
+        }
+
+        private static async Task PushAsync(Scene scene, Guid person, string name, params SyncChange[] rows) =>
+            await scene.Host.Services.GetRequiredService<SyncService>().PushAsync(new PushRequest(rows), new SyncOwner(person, name, "test"), null, default);
+
+        [RequiresDatabaseFact]
+        public async Task A_locked_notebook_is_a_tile_with_a_lock_for_its_owner_and_nothing_for_anybody_else()
+        {
+            var scene = await StartAsync();
+            try
+            {
+                var locked = Guid.Parse("60000000-0000-0000-0000-0000000000a5");
+                var lockedPage = Guid.Parse("60000000-0000-0000-0000-0000000000a6");
+                var lockedB = Guid.Parse("60000000-0000-0000-0000-0000000000b5");
+                var lockedPageB = Guid.Parse("60000000-0000-0000-0000-0000000000b6");
+                await PushAsync(scene, scene.A, "ada", Row("notebook", locked, null, """{"title":"Heft-Gesperrt","type":"pages","template":"ruled","createdAt":"2026-11-12T08:00:00Z","locked":true}"""),
+                    Row("page", lockedPage, locked, """{"sort":"a","recognizedText":"Geheimnis"}"""));
+                await PushAsync(scene, scene.B, "ben", Row("notebook", lockedB, null, """{"title":"Beta-Gesperrt","type":"pages","template":"ruled","createdAt":"2026-11-12T08:00:00Z","locked":true}"""),
+                    Row("page", lockedPageB, lockedB, """{"sort":"a"}"""));
+
+                // the owner: the title, no picture, a plain locked page, no page pictures, no files
+                var start = await BodyAsync(scene.AClient, "/");
+                Assert.Contains("Heft-Gesperrt", start, StringComparison.Ordinal);
+                Assert.DoesNotContain($"/files/notebooks/{locked}/face", start, StringComparison.Ordinal);
+                var notebook = await BodyAsync(scene.AClient, $"/notebooks/{locked}");
+                Assert.Contains("locked-note", notebook, StringComparison.Ordinal);
+                Assert.DoesNotContain("/files/pages/", notebook, StringComparison.Ordinal);
+                var page = await BodyAsync(scene.AClient, $"/pages/{lockedPage}");
+                Assert.Contains("locked-note", page, StringComparison.Ordinal);
+                Assert.DoesNotContain("/files/pages/", page, StringComparison.Ordinal);
+                await NotFoundAsync(scene.AClient, $"/files/pages/{lockedPage}", $"/files/notebooks/{locked}/face", $"/files/notebooks/{locked}/cover");
+                Assert.DoesNotContain(locked.ToString(), await BodyAsync(scene.AClient, "/search?q=Gesperrt"), StringComparison.Ordinal);
+                Assert.DoesNotContain(lockedPage.ToString(), await BodyAsync(scene.AClient, "/search?q=Geheimnis"), StringComparison.Ordinal);
+
+                // shared with somebody else: it does not exist for them
+                var shares = scene.Host.Services.GetRequiredService<ShareStore>();
+                Assert.NotNull((await shares.CreateAsync(scene.B, lockedB, scene.A, ShareModes.Read, default)).Share);
+                Assert.DoesNotContain("Beta-Gesperrt", await BodyAsync(scene.AClient, "/"), StringComparison.Ordinal);
+                await NotFoundAsync(scene.AClient, $"/notebooks/{lockedB}", $"/pages/{lockedPageB}", $"/files/pages/{lockedPageB}", $"/files/notebooks/{lockedB}/face");
+            }
+            finally
+            {
+                await EndAsync(scene);
+            }
+        }
+
+        [Fact]
+        public void The_cover_face_drops_characters_xml_does_not_allow_and_never_splits_an_emoji()
+        {
+            var notebook = new NotebookInfo(Guid.NewGuid(), null, "ABC\u0001DEFGHIJ\U0001F600\U0001F600X", "pages", "ruled", null, new CoverInfo("color", "#336699", "#336699", null, "\u0001\U0001F600"));
+            var svg = CoverFace.Svg(notebook);
+
+            var document = System.Xml.Linq.XDocument.Parse(svg);   // well-formed
+            Assert.DoesNotContain('\u0001', svg);
+            Assert.Contains("ABCDEFGHIJ\U0001F600…", svg, StringComparison.Ordinal);   // cut after eleven letters as a person sees them
+            Assert.NotNull(document.Root);
+        }
+
+        [RequiresDatabaseFact]
+        public async Task The_cursor_stays_inside_the_notebook_and_previous_and_next_go_when_the_share_goes()
+        {
+            var scene = await StartAsync();
+            try
+            {
+                var other = Guid.Parse("60000000-0000-0000-0000-0000000000a7");
+                var otherPage = Guid.Parse("60000000-0000-0000-0000-0000000000a8");
+                var second = Guid.Parse("60000000-0000-0000-0000-0000000000b3");
+                await PushAsync(scene, scene.A, "ada", Row("notebook", other, SubjectA, """{"title":"Heft-Zwei","type":"pages","template":"ruled","createdAt":"2026-11-12T08:00:00Z"}"""), Row("page", otherPage, other, """{"sort":"a"}"""));
+                await PushAsync(scene, scene.B, "ben", Row("page", second, NotebookB, """{"sort":"b"}"""));
+
+                // after= names a page of another notebook or of another person: nothing leaks, the list starts at the top
+                foreach (var after in new[] { PageB, otherPage, Guid.NewGuid() })
+                {
+                    var body = await BodyAsync(scene.AClient, $"/notebooks/{NotebookA}?after={after}");
+                    Assert.Contains($"/pages/{PageA}", body, StringComparison.Ordinal);
+                    Assert.DoesNotContain(PageB.ToString(), body, StringComparison.Ordinal);
+                    Assert.DoesNotContain(otherPage.ToString(), body, StringComparison.Ordinal);
+                }
+
+                var shares = scene.Host.Services.GetRequiredService<ShareStore>();
+                var (_, share) = await shares.CreateAsync(scene.B, NotebookB, scene.A, ShareModes.Read, default);
+                var shown = await BodyAsync(scene.AClient, $"/pages/{second}");
+                Assert.Contains($"/pages/{PageB}", shown, StringComparison.Ordinal);   // previous
+                Assert.NotNull(await shares.RevokeAsync(scene.B, share!.Id, default));
+                await NotFoundAsync(scene.AClient, $"/pages/{PageB}", $"/pages/{second}", $"/files/pages/{second}");
+            }
+            finally
+            {
+                await EndAsync(scene);
+            }
+        }
+
+        [RequiresDatabaseFact]
+        public async Task A_share_of_a_blocked_owner_shows_nothing_and_percent_and_underscore_in_a_search_mean_themselves()
+        {
+            var scene = await StartAsync();
+            try
+            {
+                var shares = scene.Host.Services.GetRequiredService<ShareStore>();
+                Assert.NotNull((await shares.CreateAsync(scene.B, NotebookB, scene.A, ShareModes.Read, default)).Share);
+                Assert.Contains("Heft-Beta", await BodyAsync(scene.AClient, "/"), StringComparison.Ordinal);
+                await scene.Host.Services.GetRequiredService<UserStore>().SetStateAsync(scene.B, PersonState.Blocked);
+                Assert.DoesNotContain("Heft-Beta", await BodyAsync(scene.AClient, "/"), StringComparison.Ordinal);
+                await NotFoundAsync(scene.AClient, $"/notebooks/{NotebookB}", $"/pages/{PageB}", $"/files/pages/{PageB}");
+                Assert.DoesNotContain(PageB.ToString(), await BodyAsync(scene.AClient, "/search?q=Wasserstoff"), StringComparison.Ordinal);
+
+                var percent = Guid.Parse("60000000-0000-0000-0000-0000000000c1");
+                var plain = Guid.Parse("60000000-0000-0000-0000-0000000000c2");
+                var under = Guid.Parse("60000000-0000-0000-0000-0000000000c3");
+                var other = Guid.Parse("60000000-0000-0000-0000-0000000000c4");
+                await PushAsync(scene, scene.A, "ada", Row("page", percent, NotebookA, """{"sort":"b","recognizedText":"Zinsen 5% pro Jahr"}"""), Row("page", plain, NotebookA, """{"sort":"c","recognizedText":"Zinsen 5x pro Jahr"}"""),
+                    Row("page", under, NotebookA, """{"sort":"d","recognizedText":"Feld a_b hier"}"""), Row("page", other, NotebookA, """{"sort":"e","recognizedText":"Feld axb hier"}"""));
+                var withPercent = await BodyAsync(scene.AClient, "/search?q=5%25");
+                Assert.Contains($"/pages/{percent}", withPercent, StringComparison.Ordinal);
+                Assert.DoesNotContain($"/pages/{plain}", withPercent, StringComparison.Ordinal);
+                var withUnderscore = await BodyAsync(scene.AClient, "/search?q=a_b");
+                Assert.Contains($"/pages/{under}", withUnderscore, StringComparison.Ordinal);
+                Assert.DoesNotContain($"/pages/{other}", withUnderscore, StringComparison.Ordinal);
             }
             finally
             {

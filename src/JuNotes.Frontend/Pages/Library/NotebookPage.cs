@@ -27,6 +27,12 @@ namespace JuNotes.Frontend.Pages.Library
             }
 
             page.TitleOf(view.Card.Title).Back(view.SubjectId is { } subject ? "/subjects/" + subject.ToString("D") : "/");
+            if (view.Card.Locked)
+            {
+                page.Add(new El(Tag.Div, new EmptyState(Ic.Lock, "lib.locked.title", "lib.locked.text")).Class("locked-note"));
+                return;
+            }
+
             if (view.Total == 0)
             {
                 page.Add(new EmptyState(Ic.Book, "lib.no_pages.title", "lib.no_pages.text"));

@@ -10,7 +10,7 @@ namespace JuNotes.Backend.Library
     // The front of a notebook as she designed it: a colour, a gradient or her picture, with an emoji on it.
     public sealed record CoverInfo(string Style, string ColorA, string ColorB, Guid? AssetId, string? Emoji);
 
-    public sealed record NotebookInfo(Guid Id, Guid? SubjectId, string Title, string Type, string Template, DateTimeOffset? CreatedAt, CoverInfo? Cover = null, string? PageSize = null, bool Landscape = false);
+    public sealed record NotebookInfo(Guid Id, Guid? SubjectId, string Title, string Type, string Template, DateTimeOffset? CreatedAt, CoverInfo? Cover = null, string? PageSize = null, bool Landscape = false, bool Locked = false);
 
     // Something she put on a page besides handwriting: a text box, photo, sticker, tape or recording. Positions are in page points.
     public sealed record ObjectInfo(Guid Id, string Type, double X, double Y, double Width, double Height, double Rotation, string? Text, Guid? AssetId, string? Color, double FontSize, int Z);
@@ -85,7 +85,7 @@ namespace JuNotes.Backend.Library
                     cover = new CoverInfo(Text(node, "style") ?? "gradient", colorA, Text(node, "colorB") ?? colorA, Guid.TryParse(Text(node, "assetID"), out var picture) ? picture : null, Text(node, "emoji"));
                 }
 
-                result.Add(new NotebookInfo(id, parent, Text(payload, "title") ?? "Heft", Text(payload, "type") ?? "pages", Text(payload, "template") ?? "ruled", Date(payload, "createdAt"), cover, Text(payload, "pageSize"), payload.TryGetProperty("landscape", out var turned) && turned.ValueKind == JsonValueKind.True));
+                result.Add(new NotebookInfo(id, parent, Text(payload, "title") ?? "Heft", Text(payload, "type") ?? "pages", Text(payload, "template") ?? "ruled", Date(payload, "createdAt"), cover, Text(payload, "pageSize"), payload.TryGetProperty("landscape", out var turned) && turned.ValueKind == JsonValueKind.True, IsLocked(payload)));
             }
 
             return result.OrderBy(notebook => notebook.CreatedAt).ThenBy(notebook => notebook.Title, StringComparer.CurrentCultureIgnoreCase).ToList();
@@ -268,6 +268,9 @@ namespace JuNotes.Backend.Library
 
             return rows;
         }
+
+        // The Face ID lock of the iPad: the same reading as the handwriting search's ('true' as a boolean or as a text).
+        private static bool IsLocked(JsonElement payload) => payload.TryGetProperty("locked", out var locked) && (locked.ValueKind == JsonValueKind.True || (locked.ValueKind == JsonValueKind.String && locked.GetString() == "true"));
 
         private static bool IsTrashed(JsonElement payload) => payload.TryGetProperty("trashedAt", out var trashed) && trashed.ValueKind != JsonValueKind.Null;
 

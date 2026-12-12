@@ -72,7 +72,7 @@ namespace JuNotes.Frontend.Files
             var id = call.Id();
             var libraries = call.Get<Libraries>();
             var (owner, page, notebook) = await FindPageAsync(call, libraries, id);
-            if (page is null || notebook is null)
+            if (page is null || notebook is null || notebook.Locked)
             {
                 return Error.NotFound();
             }
@@ -114,7 +114,7 @@ namespace JuNotes.Frontend.Files
             if (await call.Get<ShareStore>().FindForPageAsync(call.UserId, id, call.Ct) is { } share)
             {
                 var reader = libraries.Of(share.OwnerId);
-                if (await reader.PageAsync(id, call.Ct) is { } page && page.NotebookId == share.NotebookId && await reader.NotebookAsync(share.NotebookId, call.Ct) is { } notebook)
+                if (await reader.PageAsync(id, call.Ct) is { } page && page.NotebookId == share.NotebookId && await reader.NotebookAsync(share.NotebookId, call.Ct) is { Locked: false } notebook)
                 {
                     return (share.OwnerId, page, notebook);
                 }
@@ -135,7 +135,8 @@ namespace JuNotes.Frontend.Files
                 notebook = await libraries.Of(owner).NotebookAsync(id, call.Ct);
             }
 
-            return (owner, notebook);
+            // a locked notebook has no picture on the web (CoverAsync and FaceAsync): the owner's tile shows a lock, anybody else's is a 404
+            return (owner, notebook is { Locked: false } ? notebook : null);
         }
 
         // The picture of a notebook's cover (a cover of colours only has none: 404, the page draws it from the colours). Her own notebook or one shared with her.

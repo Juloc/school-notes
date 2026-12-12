@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Security;
 using System.Text;
+
 using Base.Ui;
 using JuNotes.Backend.Library;
 using JuNotes.Frontend.Service.Library;
@@ -20,6 +21,7 @@ namespace JuNotes.Frontend
         public static string Svg(NotebookInfo notebook)
         {
             var cover = notebook.Cover;
+            var emojiText = cover?.Emoji is { } rawEmoji ? Clean(rawEmoji) : string.Empty;
             var a = Colour(cover?.ColorA, Fallback);
             var b = Colour(cover?.ColorB, a);
             var solid = cover?.Style == "color" || a == b;
@@ -29,9 +31,9 @@ namespace JuNotes.Frontend
             svg.Append(CultureInfo.InvariantCulture, $"<defs><linearGradient id=\"g\" x1=\"0\" y1=\"0\" x2=\"1\" y2=\"1\"><stop offset=\"0\" stop-color=\"{a}\"/><stop offset=\"1\" stop-color=\"{b}\"/></linearGradient></defs>");
             svg.Append(CultureInfo.InvariantCulture, $"<rect width=\"300\" height=\"400\" fill=\"{(solid ? a : "url(#g)")}\"/>");
             svg.Append("<rect width=\"26\" height=\"400\" fill=\"#000\" fill-opacity=\".18\"/>");
-            if (cover?.Emoji is { Length: > 0 and <= 8 } emoji)
+            if (emojiText.Length > 0 && new StringInfo(emojiText).LengthInTextElements <= 3)
             {
-                svg.Append(CultureInfo.InvariantCulture, $"<text x=\"163\" y=\"130\" text-anchor=\"middle\" font-size=\"60\">{SecurityElement.Escape(emoji)}</text>");
+                svg.Append(CultureInfo.InvariantCulture, $"<text x=\"163\" y=\"130\" text-anchor=\"middle\" font-size=\"60\">{SecurityElement.Escape(emojiText)}</text>");
             }
 
             svg.Append("<rect x=\"58\" y=\"160\" width=\"210\" height=\"68\" rx=\"12\" fill=\"#fff\" fill-opacity=\".92\"/>");
@@ -40,8 +42,9 @@ namespace JuNotes.Frontend
         }
 
         // The short word on the label: the title up to a dash ("Mathe - Bruchrechnung" gives "Mathe"), at most 12 letters.
-        internal static string Label(string title)
+        internal static string Label(string rawTitle)
         {
+            var title = Clean(rawTitle);
             var cut = title.IndexOfAny(['–', '—', '-']);
             var word = (cut > 0 ? title[..cut] : title).Trim();
             if (word.Length == 0)
@@ -49,7 +52,30 @@ namespace JuNotes.Frontend
                 word = title.Trim();
             }
 
-            return word.Length > 12 ? word[..11] + "…" : word;
+            // cut by what a person sees as one letter (a text element), never inside a surrogate pair
+            var info = new StringInfo(word);
+            return info.LengthInTextElements > 12 ? info.SubstringByTextElements(0, 11) + "…" : word;
+        }
+
+        /// <summary>Text from the data for an SVG: characters XML does not allow (control characters, lone surrogates, U+FFFE, U+FFFF) are dropped, so the picture is always well-formed.</summary>
+        internal static string Clean(string text)
+        {
+            var clean = new StringBuilder(text.Length);
+            foreach (var rune in text.EnumerateRunes())
+            {
+                var v = rune.Value;
+                if (v == Rune.ReplacementChar.Value)
+                {
+                    continue;
+                }
+
+                if (v is 0x9 or 0xA or 0xD || (v >= 0x20 && v <= 0xD7FF) || (v >= 0xE000 && v <= 0xFFFD) || v >= 0x10000)
+                {
+                    clean.Append(rune.ToString());
+                }
+            }
+
+            return clean.ToString();
         }
 
         private static string Colour(string? color, string fallback) => color is { Length: 7 } && color[0] == '#' && color.Skip(1).All(char.IsAsciiHexDigit) ? color : fallback;
@@ -60,6 +86,12 @@ namespace JuNotes.Frontend
     {
         public void Write(ref Html h)
         {
+            if (card.Locked)
+            {
+                h.T("lib.locked_short");
+                return;
+            }
+
             h.Plural("lib.pages", card.Pages);
             if (card.Owner is { } owner)
             {
@@ -77,7 +109,8 @@ namespace JuNotes.Frontend
     {
         public static string Thumb(Guid notebook) => "/files/notebooks/" + notebook.ToString("D") + "/face";
 
-        public static FileTile Of(NotebookCard card) => new(card.Title) { Thumb = Thumb(card.Id), Href = "/notebooks/" + card.Id.ToString("D"), MetaPart = new NotebookMeta(card) };
+        // A locked notebook (the Face ID lock of the iPad) shows its title and a lock, no picture of its cover.
+        public static FileTile Of(NotebookCard card) => new(card.Title) { Thumb = card.Locked ? null : Thumb(card.Id), Ending = card.Locked ? "🔒" : null, Href = "/notebooks/" + card.Id.ToString("D"), MetaPart = new NotebookMeta(card) };
     }
 
     /// <summary>The tile of a subject (a folder): its name and the number of notebooks in it.</summary>

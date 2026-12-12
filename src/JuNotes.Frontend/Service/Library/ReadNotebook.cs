@@ -27,6 +27,12 @@ namespace JuNotes.Frontend.Service.Library
 
             var (owner, ownerName, notebook) = found;
 
+            // locked on the iPad: the owner gets the title and the word that it is locked, nothing of the inside
+            if (notebook.Locked)
+            {
+                return new NotebookView(new NotebookCard(notebook.Id, notebook.SubjectId, notebook.Title, null, "#8e8e93", 0, null, null, true), notebook.SubjectId, null, 0, [], null);
+            }
+
             var pages = await libraries.Of(owner).PagesAsync(notebook.Id, c.Ct);
             var start = 0;
             if (c.In.After is { } after)
