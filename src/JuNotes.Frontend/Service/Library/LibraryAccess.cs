@@ -4,7 +4,7 @@ using JuNotes.Frontend.Admin;
 namespace JuNotes.Frontend.Service.Library
 {
     /// <summary>A notebook as the shelf shows it. <c>Owner</c> is the name of the person who shares it, null for the person's own.</summary>
-    public sealed record NotebookCard(Guid Id, Guid? SubjectId, string Title, CoverInfo? Cover, string Color, int Pages, DateTimeOffset? Changed, string? Owner);
+    public sealed record NotebookCard(Guid Id, Guid? SubjectId, string Title, CoverInfo? Cover, string Color, int Pages, DateTimeOffset? Changed, string? Owner, bool Locked = false);
 
     /// <summary>
     /// The one place where the pages of the library decide what a person may see (CLAUDE.md rule 6, "whose is a row"): the person's own notebooks and the notebooks that are shared with
@@ -32,7 +32,8 @@ namespace JuNotes.Frontend.Service.Library
                 var counts = await activity.OfAsync(group.Key, ids, ct);
                 foreach (var share in group)
                 {
-                    if (await libraries.Of(group.Key).NotebookAsync(share.NotebookId, ct) is { } notebook)
+                    // a locked notebook is not shown to anybody but its owner (the lock of the iPad)
+                    if (await libraries.Of(group.Key).NotebookAsync(share.NotebookId, ct) is { Locked: false } notebook)
                     {
                         shared.Add(Card(notebook with { SubjectId = null }, counts, "#8e8e93", share.OwnerName));
                     }
@@ -51,7 +52,7 @@ namespace JuNotes.Frontend.Service.Library
                 return (person, null, own);
             }
 
-            if (await shares.FindAsync(person, id, ct) is { } share && await libraries.Of(share.OwnerId).NotebookAsync(id, ct) is { } shared)
+            if (await shares.FindAsync(person, id, ct) is { } share && await libraries.Of(share.OwnerId).NotebookAsync(id, ct) is { Locked: false } shared)
             {
                 return (share.OwnerId, share.OwnerName, shared);
             }
@@ -72,7 +73,7 @@ namespace JuNotes.Frontend.Service.Library
             if (await shares.FindForPageAsync(person, id, ct) is { } share)
             {
                 var reader = libraries.Of(share.OwnerId);
-                if (await reader.PageAsync(id, ct) is { } page && page.NotebookId == share.NotebookId && await reader.NotebookAsync(share.NotebookId, ct) is { } notebook)
+                if (await reader.PageAsync(id, ct) is { } page && page.NotebookId == share.NotebookId && await reader.NotebookAsync(share.NotebookId, ct) is { Locked: false } notebook)
                 {
                     return (share.OwnerId, share.OwnerName, notebook, page);
                 }
@@ -87,7 +88,7 @@ namespace JuNotes.Frontend.Service.Library
         private static NotebookCard Card(NotebookInfo notebook, IReadOnlyDictionary<Guid, NotebookActivity> numbers, string color, string? owner)
         {
             numbers.TryGetValue(notebook.Id, out var seen);
-            return new NotebookCard(notebook.Id, notebook.SubjectId, notebook.Title, notebook.Cover, color, seen?.Pages ?? 0, seen?.Changed ?? notebook.CreatedAt, owner);
+            return new NotebookCard(notebook.Id, notebook.SubjectId, notebook.Title, notebook.Cover, color, seen?.Pages ?? 0, seen?.Changed ?? notebook.CreatedAt, owner, notebook.Locked);
         }
     }
 }

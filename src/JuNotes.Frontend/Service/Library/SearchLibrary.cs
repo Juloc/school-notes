@@ -35,7 +35,7 @@ namespace JuNotes.Frontend.Service.Library
             var everything = await access.Own(c.UserId).SubjectsAsync(c.Ct);
             var (own, shared) = await access.NotebooksAsync(c.UserId, everything.ToDictionary(item => item.Id, item => item.Color), c.Ct);
             var subjects = everything.Where(item => Has(item.Name)).Take(MaxHits).Select(item => new SubjectCard(item.Id, item.Name, own.Count(notebook => notebook.SubjectId == item.Id))).ToList();
-            var notebooks = own.Concat(shared).Where(notebook => Has(notebook.Title)).Take(MaxHits).ToList();
+            var notebooks = own.Concat(shared).Where(notebook => !notebook.Locked && Has(notebook.Title)).Take(MaxHits).ToList();
             return new LibraryHits(term, subjects, notebooks, await handwriting.SearchAsync(c.UserId, term, c.Ct));
         }
     }
