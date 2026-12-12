@@ -64,8 +64,12 @@ struct CoverTintTests {
 
     @Test func anotherColourMovesTheMainColourAndTheRestFollows() {
         let tint = CoverTint(a: "#2a9d3f", main: "#e63946")
-        #expect(close(tint.of("#e63946"), "#2a9d3f"))
+        #expect(abs(CoverTint.hsl(tint.of("#e63946")).h - CoverTint.hsl("#2a9d3f").h) < 1)
         #expect(!close(tint.of("#1d3557"), "#1d3557"))
+        #expect(tint.of("#ffffff") == "#ffffff" && tint.of("#fffdf7") == "#fffdf7")
+        // only the hue moves: lightness and saturation of a colour stay
+        let moved = CoverTint.hsl(tint.of("#2a9d8f")), own = CoverTint.hsl("#2a9d8f")
+        #expect(abs(moved.l - own.l) < 0.01 && abs(moved.s - own.s) < 0.02)
         #expect(CoverTint.luminance("#ffffff") > 0.99 && CoverTint.luminance("#000000") < 0.01)
     }
 
