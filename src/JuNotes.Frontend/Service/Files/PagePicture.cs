@@ -20,9 +20,9 @@ namespace JuNotes.Frontend.Files
         // The page as the renderer draws it, cleaned by the allow list. The addresses of the pictures are still the allow list's own (SvgAllowList.AssetPrefix); Embed removes them.
         public static async Task<string> RenderAsync(LibraryReader reader, PageInfo page, NotebookInfo notebook, CancellationToken ct)
         {
-            // a page with a paper of her own (a picture or a PDF as paper) has no printed ruling
-            var template = page.ContentType == "drawing" && page.PaperAssetId is null ? page.Template ?? notebook.Template : "blank";
-            var drawn = PageRenderer.Svg(notebook.Type, template, await reader.StrokesAsync(page.Id, ct), await reader.ObjectsAsync(page.Id, ct), SvgAllowList.AssetPrefix, page.PageSize ?? notebook.PageSize, page.Landscape ?? notebook.Landscape);
+            // the scan or the picture the page has as paper goes under the strokes (as in the export); a PDF page has none (a PDF is no <image>): the page says so, see PagePage
+            var backdrop = PageRenderer.BackdropOf(page)?.ToString("D");
+            var drawn = PageRenderer.Svg(notebook.Type, PageRenderer.TemplateOf(page, notebook), await reader.StrokesAsync(page.Id, ct), await reader.ObjectsAsync(page.Id, ct), SvgAllowList.AssetPrefix, page.PageSize ?? notebook.PageSize, page.Landscape ?? notebook.Landscape, backdrop: backdrop);
             return SvgAllowList.Clean(drawn);
         }
 

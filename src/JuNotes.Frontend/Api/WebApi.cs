@@ -180,9 +180,7 @@ namespace JuNotes.Frontend.Api
         // files on the page are fetched from (the own files or, for a shared notebook, the shared ones).
         internal static async Task<PageView> ViewAsync(LibraryReader reader, PageInfo page, NotebookInfo notebook, string assetPrefix, CancellationToken ct)
         {
-            // a page with a template of her own (a picture or a PDF as paper) has no printed ruling
-            var template = page.ContentType == "drawing" && page.PaperAssetId is null ? page.Template ?? notebook.Template : "blank";
-            var svg = SvgAllowList.Clean(PageRenderer.Svg(notebook.Type, template, await reader.StrokesAsync(page.Id, ct), await reader.ObjectsAsync(page.Id, ct), assetPrefix, page.PageSize ?? notebook.PageSize, page.Landscape ?? notebook.Landscape));
+            var svg = SvgAllowList.Clean(PageRenderer.Svg(notebook.Type, PageRenderer.TemplateOf(page, notebook), await reader.StrokesAsync(page.Id, ct), await reader.ObjectsAsync(page.Id, ct), assetPrefix, page.PageSize ?? notebook.PageSize, page.Landscape ?? notebook.Landscape));
             var (width, height) = PageRenderer.SizeOf(notebook.Type, page.PageSize ?? notebook.PageSize, page.Landscape ?? notebook.Landscape);
             return new PageView(Page(page), notebook.Type, svg, width, height);
         }

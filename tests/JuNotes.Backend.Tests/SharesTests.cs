@@ -4,6 +4,7 @@ using System.Text.Json;
 using Base.Accounts;
 using JuNotes.Backend.Assets;
 using JuNotes.Backend.Data.Sync;
+using JuNotes.Backend.Library;
 using JuNotes.Backend.Service;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -332,6 +333,39 @@ namespace JuNotes.Backend.Tests
 
             await scene.Sync.PushAsync(new PushRequest([new SyncChange("notebook", Shared, Subject, null, true)]), scene.AsAda, null, default);
             Assert.Equal("404,404,404,404,404,404,404", await Scene.ReadingAsync(scene.BeaClient));
+        }
+
+        // L1: the files of a shared notebook that is trashed or locked after the recipient saw them are a 404 on every path that gives a shared file (the web answer, the sharing API and the lookup of /api/v1).
+        [RequiresDatabaseFact(Skip = "old web API (the share is made through it), waits for its rewrite: docs/TESTS-OLD-WEB.md")]
+        public async Task A_file_the_recipient_saw_is_a_404_after_the_notebook_is_trashed_or_locked_and_comes_back_with_it()
+        {
+            await using var scene = await Scene.StartAsync();
+            await scene.ShareAsync(Shared, scene.Bea);
+            var shares = scene.Host.Services.GetRequiredService<ShareStore>();
+            var open = $$$"""{"title":"Brüche","type":"pages","template":"ruled","cover":{"style":"image","colorA":"#112233","colorB":"#112233","assetID":"{{{FileCover}}}"}""";
+            async Task<string> CodesAsync()
+            {
+                var codes = new List<string>();
+                foreach (var file in new[] { FileScan, FilePicture })
+                {
+                    codes.Add(((int)(await scene.BeaClient.GetAsync(new Uri($"/files/assets/{file}", UriKind.Relative))).StatusCode).ToString(System.Globalization.CultureInfo.InvariantCulture));
+                    codes.Add(((int)(await Get(scene.BeaClient, $"/shared/assets/{file}")).StatusCode).ToString(System.Globalization.CultureInfo.InvariantCulture));
+                }
+
+                codes.Add(await shares.OwnerOfSharedAssetAsync(scene.Bea, FileScan, default) is null ? "none" : "owner");
+                return string.Join(',', codes);
+            }
+
+            Assert.Equal("200,200,200,200,owner", await CodesAsync());
+
+            await scene.Sync.PushAsync(new PushRequest([Row("notebook", Shared, Subject, open + ",\"trashedAt\":\"2026-11-25T08:00:00Z\"}")]), scene.AsAda, null, default);
+            Assert.Equal("404,404,404,404,none", await CodesAsync());
+
+            await scene.Sync.PushAsync(new PushRequest([Row("notebook", Shared, Subject, open + ",\"locked\":true}")]), scene.AsAda, null, default);
+            Assert.Equal("404,404,404,404,none", await CodesAsync());
+
+            await scene.Sync.PushAsync(new PushRequest([Row("notebook", Shared, Subject, open + "}")]), scene.AsAda, null, default);
+            Assert.Equal("200,200,200,200,owner", await CodesAsync());
         }
 
         [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]

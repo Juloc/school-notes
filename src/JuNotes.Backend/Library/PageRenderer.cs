@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Net;
 using System.Text;
+using System.Xml;
 
 namespace JuNotes.Backend.Library
 {
@@ -125,9 +126,39 @@ namespace JuNotes.Backend.Library
             svg.Append("</g>");
         }
 
-        // Text from the data goes into markup: control characters (but newline and tab) are not allowed in XML at all, so they are dropped; the rest is encoded.
+        // Text from the data goes into markup: what XML 1.0 does not allow at all (control characters but newline and tab, U+FFFE and U+FFFF, a lone surrogate) is dropped, a valid surrogate pair
+        // (an emoji) stays; the rest is encoded.
         internal static string Escape(string? text)
-            => WebUtility.HtmlEncode(text is null ? string.Empty : string.Concat(text.Where(c => c >= ' ' || c is '\n' or '\t')));
+        {
+            if (text is null)
+            {
+                return string.Empty;
+            }
+
+            var kept = new StringBuilder(text.Length);
+            for (var i = 0; i < text.Length; i++)
+            {
+                if (char.IsHighSurrogate(text[i]) && i + 1 < text.Length && char.IsLowSurrogate(text[i + 1]))
+                {
+                    kept.Append(text[i]).Append(text[i + 1]);
+                    i++;
+                }
+                else if (XmlConvert.IsXmlChar(text[i]))
+                {
+                    kept.Append(text[i]);
+                }
+            }
+
+            return WebUtility.HtmlEncode(kept.ToString());
+        }
+
+        // The printed paper a page is drawn on: a page with a paper of her own (a picture or a PDF as paper), a scan or a PDF page has no printed ruling. One place for the picture, the export and the web view.
+        public static string TemplateOf(PageInfo page, NotebookInfo notebook)
+            => page.ContentType == "drawing" && page.PaperAssetId is null ? page.Template ?? notebook.Template : "blank";
+
+        // The file drawn under the strokes: the picture the page was given as paper, or the scan. A PDF cannot be an <image> in a browser, so a PDF page has none.
+        public static Guid? BackdropOf(PageInfo page)
+            => page.PaperAssetId is { } paper ? (page.PaperIsPdf ? null : paper) : page.ContentType == "scan" ? page.AssetId : null;
 
         private static double Clamp(double value, double low, double high) => double.IsFinite(value) ? Math.Min(high, Math.Max(low, value)) : low;
 
