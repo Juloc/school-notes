@@ -20,10 +20,17 @@ namespace JuNotes.Frontend.Service.Library
 
         protected override async ValueTask<Result<LibraryHits>> Run(Call<string> c)
         {
+            // a term longer than the limit is cut to it and searched (the page shows the cut term in its box)
             var term = (c.In ?? string.Empty).Trim();
-            if (term.Length is 0 or > HandwritingSearch.MaxTerm)
+            if (term.Length > HandwritingSearch.MaxTerm)
             {
-                return new LibraryHits(term.Length > HandwritingSearch.MaxTerm ? term[..HandwritingSearch.MaxTerm] : term, [], [], []);
+                term = term[..HandwritingSearch.MaxTerm];
+                term = (char.IsHighSurrogate(term[^1]) ? term[..^1] : term).TrimEnd();
+            }
+
+            if (term.Length == 0)
+            {
+                return new LibraryHits(term, [], [], []);
             }
 
             if (!limit.Allow("web-search", c.UserId.ToString(), 120, out var wait))
