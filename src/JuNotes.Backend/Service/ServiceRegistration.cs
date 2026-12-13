@@ -2,6 +2,7 @@ using JuNotes.Backend.Ai;
 using JuNotes.Backend.Assets;
 using JuNotes.Backend.Backup;
 using JuNotes.Backend.Library;
+using JuNotes.Backend.Infrastructure;
 using JuNotes.Backend.Infrastructure.Sql;
 using JuNotes.Backend.School;
 using JuNotes.Integrations.Codex;
@@ -79,12 +80,13 @@ namespace JuNotes.Backend.Service
             var school = new SchoolOptions();
             configuration.GetSection("School").Bind(school);
             services.AddSingleton(school);
-            services.AddHttpClient<IFeedFetcher, FeedFetcher>(client => client.DefaultRequestHeaders.UserAgent.ParseAdd("JuNotes"));
+            services.AddHttpClient<IFeedFetcher, FeedFetcher>(client => client.DefaultRequestHeaders.UserAgent.ParseAdd("JuNotes"))
+                .ConfigurePrimaryHttpMessageHandler(() => OutboundGuard.CreateHandler(allowInternal: false));
             services.AddHttpClient<IUntisSource, UntisClient>(client =>
             {
                 client.DefaultRequestHeaders.UserAgent.ParseAdd("JuNotes");
                 client.Timeout = TimeSpan.FromSeconds(40);
-            });
+            }).ConfigurePrimaryHttpMessageHandler(() => OutboundGuard.CreateHandler(allowInternal: false));
             services.AddSingleton<SchoolStore>();
             services.AddSingleton<SchoolImportService>();
             services.AddSingleton<Libraries>();

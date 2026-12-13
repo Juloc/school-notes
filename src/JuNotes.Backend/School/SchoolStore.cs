@@ -8,6 +8,11 @@ namespace JuNotes.Backend.School
 
     public sealed class SchoolStore(NpgsqlDataSource dataSource)
     {
+        // PostgreSQL refuses a NUL character in text: a feed that carries one would fail the whole import.
+        internal static string Clean(string value) => value.Replace("\0", string.Empty, StringComparison.Ordinal);
+
+        private static object CleanOrNull(string? value) => value is null ? DBNull.Value : Clean(value);
+
         // A source is replaced as a whole in one transaction: a half-imported timetable is never visible.
         public async Task ReplaceEventsAsync(string source, IReadOnlyList<IcsEvent> events, CancellationToken ct)
         {
@@ -24,12 +29,12 @@ namespace JuNotes.Backend.School
                     "insert into calendar_events (source, uid, starts_at, ends_at, summary, location, description, cancelled, all_day) values ($1, $2, $3, $4, $5, $6, $7, $8, $9) on conflict do nothing",
                     connection, transaction);
                 insert.Parameters.Add(new NpgsqlParameter { Value = source });
-                insert.Parameters.Add(new NpgsqlParameter { Value = item.Uid });
+                insert.Parameters.Add(new NpgsqlParameter { Value = Clean(item.Uid) });
                 insert.Parameters.Add(new NpgsqlParameter { Value = item.Start.ToUniversalTime() });
                 insert.Parameters.Add(new NpgsqlParameter { Value = item.End.ToUniversalTime() });
-                insert.Parameters.Add(new NpgsqlParameter { Value = item.Summary });
-                insert.Parameters.Add(new NpgsqlParameter { Value = (object?)item.Location ?? DBNull.Value });
-                insert.Parameters.Add(new NpgsqlParameter { Value = (object?)item.Description ?? DBNull.Value });
+                insert.Parameters.Add(new NpgsqlParameter { Value = Clean(item.Summary) });
+                insert.Parameters.Add(new NpgsqlParameter { Value = CleanOrNull(item.Location) });
+                insert.Parameters.Add(new NpgsqlParameter { Value = CleanOrNull(item.Description) });
                 insert.Parameters.Add(new NpgsqlParameter { Value = item.Cancelled });
                 insert.Parameters.Add(new NpgsqlParameter { Value = item.AllDay });
                 await insert.ExecuteNonQueryAsync(ct);
@@ -52,11 +57,11 @@ namespace JuNotes.Backend.School
                 await using var insert = new NpgsqlCommand(
                     "insert into school_news (source, guid, title, link, published_at, summary) values ($1, $2, $3, $4, $5, $6) on conflict do nothing", connection, transaction);
                 insert.Parameters.Add(new NpgsqlParameter { Value = source });
-                insert.Parameters.Add(new NpgsqlParameter { Value = item.Key });
-                insert.Parameters.Add(new NpgsqlParameter { Value = item.Title });
-                insert.Parameters.Add(new NpgsqlParameter { Value = (object?)item.Link ?? DBNull.Value });
+                insert.Parameters.Add(new NpgsqlParameter { Value = Clean(item.Key) });
+                insert.Parameters.Add(new NpgsqlParameter { Value = Clean(item.Title) });
+                insert.Parameters.Add(new NpgsqlParameter { Value = CleanOrNull(item.Link) });
                 insert.Parameters.Add(new NpgsqlParameter { Value = (object?)item.PublishedAt?.ToUniversalTime() ?? DBNull.Value });
-                insert.Parameters.Add(new NpgsqlParameter { Value = (object?)item.Summary ?? DBNull.Value });
+                insert.Parameters.Add(new NpgsqlParameter { Value = CleanOrNull(item.Summary) });
                 await insert.ExecuteNonQueryAsync(ct);
             }
 
