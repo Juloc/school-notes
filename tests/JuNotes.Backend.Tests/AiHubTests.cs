@@ -119,7 +119,7 @@ namespace JuNotes.Backend.Tests
         [InlineData("127.0.0.1", true)]
         [InlineData("203.0.113.5", true)]
         public void The_connection_to_the_hub_is_never_made_to_a_link_local_address(string address, bool allowed)
-            => Assert.Equal(allowed, HubHttp.Allowed(System.Net.IPAddress.Parse(address)));
+            => Assert.Equal(allowed, JuNotes.Backend.Infrastructure.OutboundGuard.Allowed(System.Net.IPAddress.Parse(address), allowInternal: true));
 
         [Theory]
         [InlineData(429, """{"error":{"code":"budget_exceeded","resetsAt":"2026-12-01T00:00:00Z"}}""", typeof(AiBudgetException))]

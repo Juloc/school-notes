@@ -147,10 +147,20 @@ namespace JuNotes.Backend.Tests
         [InlineData("Europe/Berlin/..")]
         [InlineData("Europe\\Berlin")]
         [InlineData("Europe/Ber\0lin")]
-        public void A_time_zone_that_is_not_a_zone_name_skips_the_event_and_counts_it(string tzid)
+        public void A_time_zone_that_is_not_a_zone_name_is_read_in_the_school_zone(string tzid)
+        {
+            var result = IcsParser.Parse(Calendar(Event("UID:bad", $"DTSTART;TZID={tzid}:20261119T080000", "DTEND:20261119T090000Z", "SUMMARY:x")), Berlin);
+
+            var lesson = Assert.Single(result.Events);
+            Assert.Equal(new DateTimeOffset(2026, 11, 19, 8, 0, 0, TimeSpan.FromHours(1)), lesson.Start);
+            Assert.Equal(0, result.Skipped);
+        }
+
+        [Fact]
+        public void An_all_day_event_on_the_last_day_is_skipped_and_the_import_goes_on()
         {
             var result = IcsParser.Parse(Calendar(
-                Event("UID:bad", $"DTSTART;TZID={tzid}:20261119T080000", "DTEND:20261119T090000Z", "SUMMARY:x"),
+                Event("UID:end", "DTSTART;VALUE=DATE:99991231", "SUMMARY:x"),
                 Event("UID:good", "DTSTART:20261119T070000Z", "DTEND:20261119T074500Z", "SUMMARY:y")), Berlin);
 
             Assert.Equal("good", Assert.Single(result.Events).Uid);
