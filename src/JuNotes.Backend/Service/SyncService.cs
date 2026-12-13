@@ -311,7 +311,7 @@ namespace JuNotes.Backend.Service
                     throw new SyncValidationException("A payload must be an object.");
                 }
 
-                if (change.Payload is { } payload && payload.GetRawText().Length > MaxPayloadBytes)
+                if (change.Payload is { } payload && System.Text.Encoding.UTF8.GetByteCount(payload.GetRawText()) > MaxPayloadBytes)
                 {
                     throw new SyncValidationException("A payload is larger than 1 MB.");
                 }
