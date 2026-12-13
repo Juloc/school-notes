@@ -91,12 +91,16 @@ namespace JuNotes.Backend.Tests
                        (select coalesce(max(seq), 0) from entities) + g, $1
                   from generate_series(1, 2000) g;
                 """;
-            await using var command = database.Data.CreateCommand(sql);
-            command.Parameters.Add(new NpgsqlParameter { Value = person });
-            command.Parameters.Add(new NpgsqlParameter { Value = Subject });
-            command.Parameters.Add(new NpgsqlParameter { Value = Big });
-            command.Parameters.Add(new NpgsqlParameter { Value = SomePage });
-            await command.ExecuteNonQueryAsync();
+            // positional parameters ($1) are sent as a prepared statement, which takes one statement: one command for each
+            foreach (var statement in sql.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            {
+                await using var command = database.Data.CreateCommand(statement);
+                command.Parameters.Add(new NpgsqlParameter { Value = person });
+                command.Parameters.Add(new NpgsqlParameter { Value = Subject });
+                command.Parameters.Add(new NpgsqlParameter { Value = Big });
+                command.Parameters.Add(new NpgsqlParameter { Value = SomePage });
+                await command.ExecuteNonQueryAsync();
+            }
         }
     }
 }
