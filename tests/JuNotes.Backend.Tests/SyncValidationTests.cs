@@ -48,6 +48,16 @@ namespace JuNotes.Backend.Tests
             Rejects(Enumerable.Range(0, SyncService.MaxChanges + 1).Select(_ => new SyncChange(EntityKinds.Subject, Guid.NewGuid(), null, Empty, false)).ToArray());
 
         [Fact]
+        public void The_limit_of_a_payload_counts_bytes_not_characters()
+        {
+            // 500 000 characters of two bytes each: under a million characters, over a million bytes
+            var big = JsonElement.Parse("{\"t\":\"" + new string('\u00e9', 500_000) + "\"}");
+            Rejects(new SyncChange(EntityKinds.Subject, Guid.NewGuid(), null, big, false));
+            // and the same count of one-byte characters is fine
+            SyncService.Validate(new PushRequest([new SyncChange(EntityKinds.Subject, Guid.NewGuid(), null, JsonElement.Parse("{\"t\":\"" + new string('e', 500_000) + "\"}"), false)]));
+        }
+
+        [Fact]
         public void A_huge_payload_is_rejected() =>
             Rejects(new SyncChange(EntityKinds.Subject, Guid.NewGuid(), null, JsonElement.Parse("\"" + new string('x', SyncService.MaxPayloadBytes) + "\""), false));
     }
