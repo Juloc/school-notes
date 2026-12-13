@@ -178,6 +178,9 @@ namespace JuNotes.Backend.Tests
 
             public bool Fails { get; set; }
 
+            // Like an HttpClient that ran into its own timeout: a cancellation the caller did not ask for.
+            public bool TimesOut { get; set; }
+
             public string Name { get; } = name;
 
             public Task UploadAsync(string localPath, string name, CancellationToken ct)
@@ -185,6 +188,11 @@ namespace JuNotes.Backend.Tests
                 if (Fails)
                 {
                     throw new IOException("kaputt");
+                }
+
+                if (TimesOut)
+                {
+                    throw new TaskCanceledException("The request timed out.");
                 }
 
                 Files[name] = File.ReadAllBytes(localPath);
@@ -268,6 +276,23 @@ namespace JuNotes.Backend.Tests
             Assert.True(results[1].Ok);
             Assert.Single(fine.Files);
             Assert.Equal(results, mirror.Last);
+        }
+
+        [Fact]
+        public async Task A_destination_that_times_out_fails_its_copy_only_and_a_real_cancel_still_stops()
+        {
+            var slow = new Recording("Langsam") { TimesOut = true };
+            var fine = new Recording("Gut");
+            var mirror = new BackupMirror([slow, fine], null, 7, NullLogger<BackupMirror>.Instance);
+
+            var results = await mirror.MirrorAsync([Source("junotes-20261119-030000-automatic.dump")], prune: false, CancellationToken.None);
+
+            Assert.False(results[0].Ok);
+            Assert.True(results[1].Ok);
+
+            using var stop = new CancellationTokenSource();
+            await stop.CancelAsync();
+            await Assert.ThrowsAsync<TaskCanceledException>(() => mirror.MirrorAsync([Source("junotes-20261120-030000-automatic.dump")], prune: false, stop.Token));
         }
 
         [Fact]

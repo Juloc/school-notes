@@ -251,7 +251,9 @@ namespace JuNotes.Backend.Backup
 
                     results.Add(new Result(destination.Name, true, null, DateTimeOffset.UtcNow));
                 }
-                catch (Exception error) when (error is IOException or HttpRequestException or UnauthorizedAccessException or JsonException or KeyNotFoundException or InvalidOperationException)
+                // A timeout of the destination's own client is an OperationCanceledException too, but not a stop of the server: it fails that copy only (K1).
+                catch (Exception error) when (error is IOException or HttpRequestException or UnauthorizedAccessException or JsonException or KeyNotFoundException or InvalidOperationException
+                    || (error is OperationCanceledException && !ct.IsCancellationRequested))
                 {
                     LogFailed(logger, destination.Name, error);
                     results.Add(new Result(destination.Name, false, error.Message, DateTimeOffset.UtcNow));

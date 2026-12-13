@@ -24,9 +24,9 @@ namespace JuNotes.Backend.Backup
                 {
                     return;
                 }
-                catch (Exception error) when (error is not OperationCanceledException)
+                catch (Exception error) when (!stoppingToken.IsCancellationRequested)
                 {
-                    // Any failure, a full disk included, is logged and retried; an unhandled one would stop the whole server.
+                    // Any failure, a full disk or a timeout of a destination included, is logged and retried; an unhandled one would stop the whole server.
                     LogFailed(logger, error);
                     due = time.GetUtcNow() + RetryAfterFailure;
                 }
