@@ -89,6 +89,20 @@ namespace JuNotes.Backend.Service
                     }
                 }
 
+                // One id, one owner within a batch: a change under the same id as a change that is written into somebody else's shared notebook, but is not itself such a write, is left out
+                // (the same id once as a page of the owner's notebook and once as a row of the writer's own would give the id two owners, and the owner's rows under it would lock up).
+                if (sharedOwners.Count > 0)
+                {
+                    var sharedIds = sharedOwners.Keys.Select(index => request.Changes[index].Id).ToHashSet();
+                    for (var index = 0; index < request.Changes.Count; index++)
+                    {
+                        if (!sharedOwners.ContainsKey(index) && sharedIds.Contains(request.Changes[index].Id) && skipped.Add(index))
+                        {
+                            rowCount++;
+                        }
+                    }
+                }
+
                 if (rowCount > 0)
                 {
                     log?.RuleBroken(person, SecurityRules.ForeignRow, rowCount);
