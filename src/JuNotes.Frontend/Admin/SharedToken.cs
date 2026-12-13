@@ -11,7 +11,7 @@ namespace JuNotes.Frontend.Admin
     // which needs no change of the environment: from then on the door says 401 to it, also when it is right, and device tokens go on working. It can be switched on again only
     // while the environment still carries the token (a token that is not there cannot be switched on). While it is on, the addresses that use it are written down (at most one row
     // a minute for an address, kept 30 days), so the administration can say how many there were before somebody switches it off.
-    public sealed class SharedToken(NpgsqlDataSource data, AuditStore audit, TimeProvider time)
+    public sealed partial class SharedToken(NpgsqlDataSource data, AuditStore audit, TimeProvider time, ILogger<SharedToken> log)
     {
         public const string OffKey = "shared_token_off";
         public static readonly TimeSpan Window = TimeSpan.FromDays(30);
@@ -78,7 +78,22 @@ namespace JuNotes.Frontend.Admin
             }
 
             _logged[address] = now;
-            _ = audit.AddAsync("app-token", "api.token_switched_off", address, "the shared token is switched off, a device still sends it (at most one line an hour for an address)");
+            _ = TryAddAsync("api.token_switched_off", address, "the shared token is switched off, a device still sends it (at most one line an hour for an address)");
+        }
+
+        [LoggerMessage(Level = LogLevel.Warning, Message = "The security log could not be written: {Message}")]
+        private static partial void LogFailed(ILogger logger, string message);
+
+        private async Task TryAddAsync(string evt, string address, string detail)
+        {
+            try
+            {
+                await audit.AddAsync("app-token", evt, address, detail);
+            }
+            catch (Exception error) when (error is NpgsqlException or InvalidOperationException)
+            {
+                LogFailed(log, error.Message);
+            }
         }
 
         public async Task<SharedTokenState> StateAsync(CancellationToken ct)

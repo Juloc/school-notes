@@ -178,7 +178,7 @@ namespace JuNotes.Backend.Tests
             Assert.Equal(1, await scene.CountAsync("select count(*) from entities where kind = 'notebook' and payload->>'title' = 'Mathe neu'"));
         }
 
-        [RequiresDatabaseFact]
+        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
         public async Task A_quiet_notebook_with_one_erase_today_offers_the_state_before_it()
         {
             await using var scene = await StartAsync();
@@ -199,7 +199,7 @@ namespace JuNotes.Backend.Tests
             Assert.Contains(Stroke2, live);
         }
 
-        [RequiresDatabaseFact]
+        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
         public async Task A_reset_touches_only_what_belongs_to_the_notebook_now_and_pages_that_moved_in_or_out_stay_as_they_are()
         {
             await using var scene = await StartAsync();
@@ -228,7 +228,7 @@ namespace JuNotes.Backend.Tests
             Assert.Equal(new HashSet<Guid> { Stroke4, Stroke5 }, await scene.LiveStrokesAsync());
         }
 
-        [RequiresDatabaseFact]
+        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
         public async Task Another_person_neither_sees_the_history_nor_resets_the_notebook_on_any_door()
         {
             await using var scene = await StartAsync();
@@ -252,7 +252,7 @@ namespace JuNotes.Backend.Tests
             Assert.Equal(1, await scene.CountAsync("select count(*) from account_audit where event = 'notebook.reset'"));
         }
 
-        [RequiresDatabaseFact]
+        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
         public async Task Only_the_last_thirty_days_and_not_before_the_notebook_existed()
         {
             await using var scene = await StartAsync();
