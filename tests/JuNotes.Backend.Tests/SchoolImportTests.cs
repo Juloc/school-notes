@@ -13,6 +13,9 @@ namespace JuNotes.Backend.Tests
 
             public Task<string> GetStringAsync(string url, CancellationToken ct)
                 => Failing.Contains(url) ? throw new FeedFetchException("down") : Task.FromResult(Answers[url]);
+
+            public Task<byte[]> GetBytesAsync(string url, CancellationToken ct)
+                => Failing.Contains(url) ? throw new FeedFetchException("down") : Task.FromResult(System.Text.Encoding.UTF8.GetBytes(Answers[url]));
         }
 
         private const string TimetableUrl = "https://u.example/cal.ics";
@@ -79,6 +82,28 @@ namespace JuNotes.Backend.Tests
         }
 
         [RequiresDatabaseFact]
+        public async Task A_login_page_instead_of_the_files_keeps_the_old_data_and_sets_the_error()
+        {
+            await using var database = await TestDatabase.CreateCurrentAsync();
+            var fetcher = new FakeFetcher();
+            var service = Service(database, fetcher);
+            fetcher.Answers[TimetableUrl] = Calendar(Lesson("1", "20261119T080000", "Mathematik"));
+            fetcher.Answers[NewsUrl] = "<rss><channel><item><title>A</title></item></channel></rss>";
+            await service.ImportAsync(CancellationToken.None);
+
+            fetcher.Answers[TimetableUrl] = "<html><body>Please sign in</body></html>";
+            fetcher.Answers[NewsUrl] = "<html><body>Please sign in</body></html>";
+            var status = await service.ImportAsync(CancellationToken.None);
+
+            Assert.Equal(1, await database.CountAsync("calendar_events"));
+            Assert.Equal(1, await database.CountAsync("school_news"));
+            Assert.Contains("Stundenplan", status.LastError);
+            Assert.Contains("Schul-News", status.LastError);
+            Assert.Equal(1, status.EventCount);
+            Assert.Equal(1, status.NewsCount);
+        }
+
+        [RequiresDatabaseFact]
         public async Task One_failing_source_does_not_stop_the_other()
         {
             await using var database = await TestDatabase.CreateCurrentAsync();
@@ -131,6 +156,75 @@ namespace JuNotes.Backend.Tests
 
             Assert.True(events.Single(item => item.Summary == "Englisch").Cancelled);
             Assert.True(events.Single(item => item.Summary == "Studientag").AllDay);
+        }
+
+        [Fact]
+        public async Task The_status_text_of_a_network_failure_has_no_detail()
+        {
+            var handler = new ThrowingHandler();
+            var fetcher = new FeedFetcher(new HttpClient(handler));
+            var service = new SchoolImportService(new SchoolOptions { TimetableIcsUrl = TimetableUrl }, fetcher, new SchoolStore(Npgsql.NpgsqlDataSource.Create("Host=127.0.0.1;Port=1;Database=x")), TimeProvider.System, NullLogger<SchoolImportService>.Instance);
+
+            var status = await service.ImportAsync(CancellationToken.None);
+
+            // The unconfigured news source is cleared on purpose (S11) and this test's database is unreachable, so its own line may follow; the timetable line is the fixed text without detail.
+            Assert.StartsWith("Stundenplan: The server could not be reached.", status.LastError);
+            Assert.DoesNotContain("10.0.0.5", status.LastError);
+        }
+
+        private sealed class ThrowingHandler : HttpMessageHandler
+        {
+            protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+                => throw new HttpRequestException("connect to 10.0.0.5:443 refused");
+        }
+
+        [RequiresDatabaseFact]
+        public async Task A_nul_character_in_a_text_does_not_fail_the_import()
+        {
+            await using var database = await TestDatabase.CreateCurrentAsync();
+            var fetcher = new FakeFetcher();
+            fetcher.Answers[TimetableUrl] = Calendar(Lesson("1", "20261119T080000", "Mathe\0matik"));
+            var service = Service(database, fetcher, new SchoolOptions { TimetableIcsUrl = TimetableUrl });
+
+            var status = await service.ImportAsync(CancellationToken.None);
+
+            Assert.Null(status.LastError);
+            var store = new SchoolStore(database.Data);
+            Assert.Equal("Mathematik", Assert.Single(await store.EventsAsync(new DateTimeOffset(2026, 11, 19, 0, 0, 0, TimeSpan.Zero), new DateTimeOffset(2026, 11, 20, 0, 0, 0, TimeSpan.Zero), CancellationToken.None)).Summary);
+        }
+
+        [RequiresDatabaseFact]
+        public async Task A_source_that_is_no_longer_configured_is_emptied_on_the_next_import()
+        {
+            await using var database = await TestDatabase.CreateCurrentAsync();
+            var fetcher = new FakeFetcher();
+            fetcher.Answers[TimetableUrl] = Calendar(Lesson("1", "20261119T080000", "Mathematik"));
+            fetcher.Answers[NewsUrl] = "<rss><channel><item><title>A</title></item></channel></rss>";
+            await Service(database, fetcher).ImportAsync(CancellationToken.None);
+            Assert.Equal(1, await database.CountAsync("calendar_events"));
+
+            var status = await Service(database, fetcher, new SchoolOptions()).ImportAsync(CancellationToken.None);
+
+            Assert.Null(status.LastError);
+            Assert.Equal(0, await database.CountAsync("calendar_events"));
+            Assert.Equal(0, await database.CountAsync("school_news"));
+            Assert.Equal(0, status.EventCount);
+            Assert.Equal(0, status.NewsCount);
+        }
+
+        [RequiresDatabaseFact]
+        public async Task Only_the_source_that_was_removed_is_emptied()
+        {
+            await using var database = await TestDatabase.CreateCurrentAsync();
+            var fetcher = new FakeFetcher();
+            fetcher.Answers[TimetableUrl] = Calendar(Lesson("1", "20261119T080000", "Mathematik"));
+            fetcher.Answers[NewsUrl] = "<rss><channel><item><title>A</title></item></channel></rss>";
+            await Service(database, fetcher).ImportAsync(CancellationToken.None);
+
+            await Service(database, fetcher, new SchoolOptions { TimetableIcsUrl = TimetableUrl }).ImportAsync(CancellationToken.None);
+
+            Assert.Equal(1, await database.CountAsync("calendar_events"));
+            Assert.Equal(0, await database.CountAsync("school_news"));
         }
     }
 }

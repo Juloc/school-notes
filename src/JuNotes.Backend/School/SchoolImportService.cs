@@ -8,9 +8,12 @@ namespace JuNotes.Backend.School
     {
         private const string TimetableSource = "timetable";
         private const string NewsSource = "news";
+        // CLAUDE.md rule 5, ARCHITECTURE.md (WebUntis), PLAN-1.0.md (school data): the clear-text WebUntis login stays inactive until milestone 4 rebuilds it.
+        // The client stays in the code; nothing reads School:Untis here.
+        private static bool UntisActive => false;
         private SchoolImportStatus _status = new(false, false, null, null, 0, 0, 0);
 
-        public SchoolImportStatus Status => _status with { TimetableConfigured = !string.IsNullOrWhiteSpace(options.TimetableIcsUrl) || options.Untis.IsConfigured, NewsConfigured = !string.IsNullOrWhiteSpace(options.NewsFeedUrl) };
+        public SchoolImportStatus Status => _status with { TimetableConfigured = !string.IsNullOrWhiteSpace(options.TimetableIcsUrl) || (UntisActive && options.Untis.IsConfigured), NewsConfigured = !string.IsNullOrWhiteSpace(options.NewsFeedUrl) };
 
         public bool IsConfigured => Status is { TimetableConfigured: true } or { NewsConfigured: true };
 
@@ -22,7 +25,7 @@ namespace JuNotes.Backend.School
             var news = _status.NewsCount;
             var skipped = _status.SkippedEvents;
 
-            if (options.Untis.IsConfigured && untis is not null)
+            if (UntisActive && options.Untis.IsConfigured && untis is not null)
             {
                 try
                 {
@@ -53,14 +56,42 @@ namespace JuNotes.Backend.School
                     LogFailed(logger, TimetableSource, failure);
                 }
             }
+            else
+            {
+                // No address any more: what an earlier import stored goes away, so a removed source does not leave old lessons on the page.
+                try
+                {
+                    await store.ReplaceEventsAsync(TimetableSource, [], ct);
+                    events = 0;
+                    skipped = 0;
+                }
+                catch (Exception failure) when (failure is not OperationCanceledException)
+                {
+                    error = "Stundenplan: " + Describe(failure);
+                    LogFailed(logger, TimetableSource, failure);
+                }
+            }
 
             if (!string.IsNullOrWhiteSpace(options.NewsFeedUrl))
             {
                 try
                 {
-                    var items = FeedParser.Parse(await fetcher.GetStringAsync(options.NewsFeedUrl, ct));
+                    var items = FeedParser.Parse(await fetcher.GetBytesAsync(options.NewsFeedUrl, ct));
                     await store.ReplaceNewsAsync(NewsSource, items, ct);
                     news = items.Count;
+                }
+                catch (Exception failure) when (failure is not OperationCanceledException)
+                {
+                    error = (error is null ? "" : error + " ") + "Schul-News: " + Describe(failure);
+                    LogFailed(logger, NewsSource, failure);
+                }
+            }
+            else
+            {
+                try
+                {
+                    await store.ReplaceNewsAsync(NewsSource, [], ct);
+                    news = 0;
                 }
                 catch (Exception failure) when (failure is not OperationCanceledException)
                 {

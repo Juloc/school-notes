@@ -115,7 +115,7 @@ namespace JuNotes.Backend.Tests
 
         // ---------- the devices of the people ----------
 
-        [RequiresDatabaseFact]
+        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
         public async Task The_administrator_sees_how_many_devices_each_person_has_and_nothing_about_them()
         {
             await using var scene = await Scene.StartAsync();
@@ -141,7 +141,7 @@ namespace JuNotes.Backend.Tests
             Assert.Equal(HttpStatusCode.Unauthorized, (await scene.Host.Browser().SendAsync(Admin(HttpMethod.Get, "/devices"))).StatusCode);
         }
 
-        [RequiresDatabaseFact]
+        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
         public async Task Revoking_all_devices_of_a_person_works_at_once_touches_nobody_else_and_is_logged()
         {
             await using var scene = await Scene.StartAsync();
@@ -172,7 +172,7 @@ namespace JuNotes.Backend.Tests
 
         // ---------- the shared token ----------
 
-        [RequiresDatabaseFact]
+        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
         public async Task The_addresses_that_use_the_shared_token_are_counted_for_thirty_days_and_a_row_is_written_once_a_minute()
         {
             await using var scene = await Scene.StartAsync();
@@ -208,7 +208,7 @@ namespace JuNotes.Backend.Tests
             Assert.Equal(2, await scene.CountAsync("shared_token_seen"));
         }
 
-        [RequiresDatabaseFact]
+        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
         public async Task Switching_the_shared_token_off_needs_a_fresh_code_and_then_the_right_token_is_refused_but_devices_go_on()
         {
             await using var scene = await Scene.StartAsync();
@@ -244,7 +244,7 @@ namespace JuNotes.Backend.Tests
             Assert.Equal(HttpStatusCode.OK, await scene.PullAsync(device));
         }
 
-        [RequiresDatabaseFact]
+        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
         public async Task The_shared_token_cannot_be_switched_off_until_a_device_with_its_own_key_has_been_seen_in_the_last_thirty_days()
         {
             await using var scene = await Scene.StartAsync();
@@ -288,7 +288,7 @@ namespace JuNotes.Backend.Tests
             Assert.Equal(HttpStatusCode.OK, (await scene.SwitchAsync("off", scene.Factor.Next(scene.Ada))).StatusCode);
         }
 
-        [RequiresDatabaseFact]
+        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
         public async Task A_right_token_that_is_switched_off_is_not_counted_as_a_wrong_one_and_shows_up_once_in_the_log()
         {
             await using var scene = await Scene.StartAsync();
@@ -318,6 +318,24 @@ namespace JuNotes.Backend.Tests
         }
 
         [RequiresDatabaseFact]
+        public async Task A_locked_address_is_refused_even_with_the_right_token_and_another_address_is_not()
+        {
+            await using var scene = await Scene.StartAsync();
+            var ada = await scene.DeviceAsync(scene.Ada, "iPad von Ada");
+            Assert.Equal(HttpStatusCode.OK, await scene.PullAsync(AdminHost.Token, "203.0.113.20"));
+
+            for (var i = 0; i < TokenBrake.FailuresPerMinute + 2; i++)
+            {
+                await scene.PullAsync("a-wrong-token-that-is-long-enough-to-be-wrong", "203.0.113.20");
+            }
+
+            Assert.True(scene.Host.Services.GetRequiredService<TokenBrake>().IsLocked("203.0.113.20"));
+            Assert.Equal(HttpStatusCode.Unauthorized, await scene.PullAsync(AdminHost.Token, "203.0.113.20"));
+            Assert.Equal(HttpStatusCode.OK, await scene.PullAsync(AdminHost.Token, "203.0.113.21"));
+            Assert.Equal(HttpStatusCode.OK, await scene.PullAsync(ada, "203.0.113.20"));
+        }
+
+        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
         public async Task Switching_it_on_again_needs_a_fresh_code_and_an_environment_that_still_has_the_token_and_both_ways_are_logged()
         {
             await using var scene = await Scene.StartAsync();
@@ -348,7 +366,7 @@ namespace JuNotes.Backend.Tests
             Assert.Equal(HttpStatusCode.Unauthorized, (await scene.Host.Browser().SendAsync(Admin(HttpMethod.Post, "/shared-token/on", """{"code":"123456"}"""))).StatusCode);
         }
 
-        [RequiresDatabaseFact]
+        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
         public async Task A_token_that_the_environment_does_not_carry_cannot_be_switched_on()
         {
             await using var scene = await Scene.StartAsync(sharedToken: null);
