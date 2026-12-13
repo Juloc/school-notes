@@ -109,11 +109,10 @@ namespace JuNotes.Backend.Tests
 
     public class PaperlessEndpointTests
     {
-        private static async Task<(AdminHost Host, FakeCodex Fake, TestDatabase Database)> StartAsync(bool configured)
+        private static async Task<(AdminHost Host, TestDatabase Database)> StartAsync(bool configured)
         {
             var database = await TestDatabase.CreateAsync();
-            var fake = new FakeCodex("exit 0");
-            return (new AdminHost(database, fake.Executable, configured ? ("http://127.0.0.1:1", "tok") : null), fake, database);
+            return (new AdminHost(database, configured ? ("http://127.0.0.1:1", "tok") : null), database);
         }
 
         private static HttpClient Api(AdminHost host)
@@ -128,8 +127,8 @@ namespace JuNotes.Backend.Tests
         {
             foreach (var configured in new[] { true, false })
             {
-                var (host, fake, database) = await StartAsync(configured);
-                await using (database) using (fake) using (host)
+                var (host, database) = await StartAsync(configured);
+                await using (database) using (host)
                 {
                     using var status = JsonDocument.Parse(await Api(host).GetStringAsync(new Uri("/api/v1/export/status", UriKind.Relative)));
 
@@ -141,8 +140,8 @@ namespace JuNotes.Backend.Tests
         [RequiresDatabaseFact]
         public async Task Without_paperless_the_export_is_a_503_with_a_sentence()
         {
-            var (host, fake, database) = await StartAsync(configured: false);
-            await using (database) using (fake) using (host)
+            var (host, database) = await StartAsync(configured: false);
+            await using (database) using (host)
             {
                 var response = await Api(host).PostAsync(new Uri("/api/v1/export/paperless?title=Heft", UriKind.Relative), new ByteArrayContent("%PDF-1.7"u8.ToArray()));
 
@@ -154,8 +153,8 @@ namespace JuNotes.Backend.Tests
         [RequiresDatabaseFact]
         public async Task Only_a_pdf_with_a_title_is_taken_and_the_token_is_needed()
         {
-            var (host, fake, database) = await StartAsync(configured: true);
-            await using (database) using (fake) using (host)
+            var (host, database) = await StartAsync(configured: true);
+            await using (database) using (host)
             {
                 var client = Api(host);
                 var notPdf = await client.PostAsync(new Uri("/api/v1/export/paperless?title=Heft", UriKind.Relative), new ByteArrayContent("<html>"u8.ToArray()));
@@ -171,8 +170,8 @@ namespace JuNotes.Backend.Tests
         [RequiresDatabaseFact]
         public async Task An_unreachable_paperless_is_a_502_not_a_crash()
         {
-            var (host, fake, database) = await StartAsync(configured: true);
-            await using (database) using (fake) using (host)
+            var (host, database) = await StartAsync(configured: true);
+            await using (database) using (host)
             {
                 var response = await Api(host).PostAsync(new Uri("/api/v1/export/paperless?title=Heft&tags=Mathe", UriKind.Relative), new ByteArrayContent("%PDF-1.7 x"u8.ToArray()));
 

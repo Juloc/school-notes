@@ -1,72 +1,74 @@
-using System.Text.Json;
+using Base.Web;
+using Base.Web.Settings;
 using JuNotes.Backend.Ai;
-using JuNotes.Integrations.Codex;
+using JuNotes.Frontend.Ai;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace JuNotes.Backend.Tests
 {
+    // The learning helper on the base's HubAi (AI-01): a real host, a stand-in hub on 127.0.0.1, and two people where the limit matters.
     public class LearningServiceTests
     {
-        private sealed class FakeRunner : ICodexRunner
-        {
-            public CodexRequest? Last { get; private set; }
-
-            public int Calls { get; private set; }
-
-            public string Answer { get; set; } = """{"questions":[{"question":"Was ist ein Nenner?","answer":"Der untere Teil","hint":null}]}""";
-
-            public Exception? Failure { get; set; }
-
-            public Task<CodexResult> RunAsync(CodexRequest request, CancellationToken ct)
-            {
-                Calls++;
-                Last = request;
-                return Failure is not null ? throw Failure : Task.FromResult(new CodexResult(Answer, JsonElement.Parse(Answer)));
-            }
-        }
-
         private sealed class Fixture : IAsyncDisposable
         {
             public required TestDatabase Database { get; init; }
 
-            public required FakeRunner Runner { get; init; }
+            public required AdminHost Host { get; init; }
 
-            public required AiProfileStore Profiles { get; init; }
+            public required StubHub Hub { get; init; }
 
-            public required AiUsageStore Usage { get; init; }
+            public required Guid Person { get; init; }
 
-            public required LearningService Service { get; init; }
+            public required Guid Other { get; init; }
 
-            public ValueTask DisposeAsync() => Database.DisposeAsync();
+            public LearningService Service => Host.Services.GetRequiredService<LearningService>();
+
+            public AiProfileStore Profiles => Host.Services.GetRequiredService<AiProfileStore>();
+
+            public async ValueTask DisposeAsync()
+            {
+                Host.Dispose();
+                await Hub.DisposeAsync();
+                await Database.DisposeAsync();
+            }
         }
 
-        private static async Task<Fixture> CreateAsync(int dailyLimit = 60)
+        private static async Task<Fixture> CreateAsync(bool connected = true)
         {
-            var database = await TestDatabase.CreateCurrentAsync();
-            var profiles = new AiProfileStore(database.Data);
-            await profiles.EnsureDefaultsAsync(CancellationToken.None);
-            var usage = new AiUsageStore(database.Data);
-            var runner = new FakeRunner();
-            return new Fixture { Database = database, Runner = runner, Profiles = profiles, Usage = usage, Service = new LearningService(runner, profiles, usage, new AiOptions { DailyLimit = dailyLimit }, TimeProvider.System) };
+            var database = await TestDatabase.CreateAsync();
+            var host = new AdminHost(database);
+            var hub = await StubHub.StartAsync();
+            var (person, _) = await host.SignedInPersonAsync();
+            var (other, _) = await host.SignedInPersonAsync("member");
+            await host.Services.GetRequiredService<AiProfileStore>().EnsureDefaultsAsync(CancellationToken.None);
+            if (connected)
+            {
+                await hub.ConnectAsync(host);
+            }
+
+            return new Fixture { Database = database, Host = host, Hub = hub, Person = person, Other = other };
         }
 
         private static AiRequest Material => new("Brüche: Nenner unten, Zähler oben.", 3, null, "Mathe", null, null, null);
 
         [RequiresDatabaseFact]
-        public async Task A_task_runs_with_the_profiles_prompt_the_schema_and_the_material()
+        public async Task A_task_sends_the_prompt_the_schema_and_the_json_rule_as_system_text_and_asks_for_4000_tokens()
         {
             await using var fixture = await CreateAsync();
 
-            var result = await fixture.Service.RunAsync("quiz", Material, CancellationToken.None);
+            var result = await fixture.Service.RunAsync("quiz", Material, fixture.Person, CancellationToken.None);
 
             var quiz = Assert.IsType<QuizResult>(result);
             Assert.Equal("Was ist ein Nenner?", Assert.Single(quiz.Questions).Question);
-            var request = fixture.Runner.Last!;
-            Assert.Contains("Du stellst Fragen zum Lernstoff", request.Instruction, StringComparison.Ordinal);
-            Assert.Contains("Schwierigkeit: mittel", request.Instruction, StringComparison.Ordinal);
-            Assert.Contains("Ton: freundlich", request.Instruction, StringComparison.Ordinal);
-            Assert.Contains("genau 3 Fragen", request.Instruction, StringComparison.Ordinal);
-            Assert.Contains("<material>", request.Input, StringComparison.Ordinal);
-            Assert.Equal(LearningTasks.Schema("quiz"), request.SchemaJson);
+            var call = Assert.Single(fixture.Hub.Calls);
+            Assert.Contains("Du stellst Fragen zum Lernstoff", call.System, StringComparison.Ordinal);
+            Assert.Contains("Schwierigkeit: mittel", call.System, StringComparison.Ordinal);
+            Assert.Contains("Ton: freundlich", call.System, StringComparison.Ordinal);
+            Assert.Contains("genau 3 Fragen", call.System, StringComparison.Ordinal);
+            Assert.Contains("nur mit einem einzigen JSON-Objekt", call.System, StringComparison.Ordinal);
+            Assert.Contains(LearningTasks.Schema("quiz"), call.System, StringComparison.Ordinal);
+            Assert.Contains("<material>", call.User, StringComparison.Ordinal);
+            Assert.Equal(4000, call.MaxTokens);
         }
 
         [RequiresDatabaseFact]
@@ -76,90 +78,107 @@ namespace JuNotes.Backend.Tests
             var original = (await fixture.Profiles.GetAsync("quiz", CancellationToken.None))!;
             Assert.True(await fixture.Profiles.UpdateAsync(original with { SystemPrompt = "Frage nur nach Daten.", Difficulty = "schwer", Tone = "sachlich" }, CancellationToken.None));
 
-            await fixture.Service.RunAsync("quiz", Material, CancellationToken.None);
+            await fixture.Service.RunAsync("quiz", Material, fixture.Person, CancellationToken.None);
 
-            Assert.Contains("Frage nur nach Daten.", fixture.Runner.Last!.Instruction, StringComparison.Ordinal);
-            Assert.Contains("Schwierigkeit: schwer", fixture.Runner.Last.Instruction, StringComparison.Ordinal);
-            Assert.Contains("Ton: sachlich", fixture.Runner.Last.Instruction, StringComparison.Ordinal);
+            var system = Assert.Single(fixture.Hub.Calls).System;
+            Assert.Contains("Frage nur nach Daten.", system, StringComparison.Ordinal);
+            Assert.Contains("Schwierigkeit: schwer", system, StringComparison.Ordinal);
+            Assert.Contains("Ton: sachlich", system, StringComparison.Ordinal);
         }
 
         [RequiresDatabaseFact]
-        public async Task A_switched_off_task_is_refused_and_never_reaches_the_model()
+        public async Task A_switched_off_task_is_refused_and_never_reaches_the_hub()
         {
             await using var fixture = await CreateAsync();
             var original = (await fixture.Profiles.GetAsync("test", CancellationToken.None))!;
             await fixture.Profiles.UpdateAsync(original with { Enabled = false }, CancellationToken.None);
 
-            var error = await Assert.ThrowsAsync<AiRefusedException>(() => fixture.Service.RunAsync("test", Material, CancellationToken.None));
+            var error = await Assert.ThrowsAsync<AiRefusedException>(() => fixture.Service.RunAsync("test", Material, fixture.Person, CancellationToken.None));
 
             Assert.Equal(403, error.StatusCode);
-            Assert.Equal(0, fixture.Runner.Calls);
+            Assert.Empty(fixture.Hub.Calls);
+            Assert.Equal(0, await Calls(fixture, fixture.Person));
         }
 
         [RequiresDatabaseFact]
-        public async Task The_daily_limit_stops_requests_and_the_model_is_not_called()
-        {
-            await using var fixture = await CreateAsync(dailyLimit: 2);
-            await fixture.Service.RunAsync("quiz", Material, CancellationToken.None);
-            await fixture.Service.RunAsync("quiz", Material, CancellationToken.None);
-
-            var error = await Assert.ThrowsAsync<AiRefusedException>(() => fixture.Service.RunAsync("quiz", Material, CancellationToken.None));
-
-            Assert.Equal(429, error.StatusCode);
-            Assert.Equal(2, fixture.Runner.Calls);
-        }
-
-        [RequiresDatabaseFact]
-        public async Task Two_requests_at_once_cannot_both_take_the_last_place()
-        {
-            await using var fixture = await CreateAsync(dailyLimit: 1);
-
-            var results = await Task.WhenAll(Enumerable.Range(0, 4).Select(async _ =>
-            {
-                try
-                {
-                    await fixture.Service.RunAsync("quiz", Material, CancellationToken.None);
-                    return true;
-                }
-                catch (AiRefusedException)
-                {
-                    return false;
-                }
-            }));
-
-            Assert.Single(results, ok => ok);
-            Assert.Equal(1, fixture.Runner.Calls);
-        }
-
-        [RequiresDatabaseFact]
-        public async Task A_failed_answer_is_counted_as_a_failure_and_passed_on()
+        public async Task An_answer_in_a_code_fence_is_read()
         {
             await using var fixture = await CreateAsync();
-            fixture.Runner.Failure = new CodexFailedException("Codex took too long.");
+            fixture.Hub.Respond = _ => Task.FromResult((200, StubHub.Text("Hier:\n```json\n{\"questions\":[{\"question\":\"F?\",\"answer\":\"A\"}]}\n```")));
 
-            await Assert.ThrowsAsync<CodexFailedException>(() => fixture.Service.RunAsync("quiz", Material, CancellationToken.None));
+            var quiz = Assert.IsType<QuizResult>(await fixture.Service.RunAsync("quiz", Material, fixture.Person, CancellationToken.None));
 
-            var today = Assert.Single(await fixture.Usage.RecentAsync(7, CancellationToken.None));
-            Assert.Equal(1, today.Requests);
-            Assert.Equal(1, today.Failures);
+            Assert.Equal("F?", Assert.Single(quiz.Questions).Question);
         }
 
         [RequiresDatabaseFact]
-        public async Task A_missing_codex_is_passed_on_as_unavailable()
+        public async Task An_answer_of_the_wrong_shape_or_no_json_is_a_failed_answer()
         {
             await using var fixture = await CreateAsync();
-            fixture.Runner.Failure = new CodexUnavailableException("not installed");
+            fixture.Hub.Respond = _ => Task.FromResult((200, StubHub.Text("""{"something":"else"}""")));
+            await Assert.ThrowsAsync<AiFailedException>(() => fixture.Service.RunAsync("quiz", Material, fixture.Person, CancellationToken.None));
 
-            await Assert.ThrowsAsync<CodexUnavailableException>(() => fixture.Service.RunAsync("quiz", Material, CancellationToken.None));
+            fixture.Hub.Respond = _ => Task.FromResult((200, StubHub.Text("Das weiß ich nicht.")));
+            await Assert.ThrowsAsync<AiFailedException>(() => fixture.Service.RunAsync("quiz", Material, fixture.Person, CancellationToken.None));
+        }
+
+        // Every code of the base (AiCodes) ends in the status the iPad app has always been told.
+        [RequiresDatabaseFact]
+        public async Task Every_ai_code_ends_in_its_status()
+        {
+            await using var fixture = await CreateAsync();
+
+            // ai_unavailable: the hub's provider is off
+            fixture.Hub.Respond = _ => Task.FromResult((503, StubHub.Error("provider_off")));
+            var unavailable = await Assert.ThrowsAsync<AiRefusedException>(() => fixture.Service.RunAsync("quiz", Material, fixture.Person, CancellationToken.None));
+            Assert.Equal(503, unavailable.StatusCode);
+            Assert.Equal("Die KI ist auf dem Server noch nicht eingerichtet.", unavailable.Message);
+
+            // ai_used_up: the hub's budget, with the time it comes back in the school zone
+            fixture.Hub.Respond = _ => Task.FromResult((429, StubHub.Error("budget_exceeded", "2026-12-14T11:30:00Z")));
+            var usedUp = await Assert.ThrowsAsync<AiRefusedException>(() => fixture.Service.RunAsync("quiz", Material, fixture.Person, CancellationToken.None));
+            Assert.Equal(429, usedUp.StatusCode);
+            Assert.Contains("aufgebraucht", usedUp.Message, StringComparison.Ordinal);
+            Assert.Contains("14.12. 12:30", usedUp.Message, StringComparison.Ordinal);
+
+            // ai_failed: the hub did not take the request
+            fixture.Hub.Respond = _ => Task.FromResult((400, StubHub.Error("bad_request")));
+            await Assert.ThrowsAsync<AiFailedException>(() => fixture.Service.RunAsync("quiz", Material, fixture.Person, CancellationToken.None));
         }
 
         [RequiresDatabaseFact]
-        public async Task An_answer_of_the_wrong_shape_is_a_failed_answer_too()
+        public async Task Without_a_hub_or_without_a_person_the_ai_is_not_set_up_and_nothing_is_counted()
+        {
+            await using var fixture = await CreateAsync(connected: false);
+
+            var off = await Assert.ThrowsAsync<AiRefusedException>(() => fixture.Service.RunAsync("quiz", Material, fixture.Person, CancellationToken.None));
+            Assert.Equal(503, off.StatusCode);
+            var nobody = await Assert.ThrowsAsync<AiRefusedException>(() => fixture.Service.RunAsync("quiz", Material, null, CancellationToken.None));
+            Assert.Equal(503, nobody.StatusCode);
+            Assert.Empty(fixture.Hub.Calls);
+            Assert.Equal(0, await Calls(fixture, fixture.Person));
+        }
+
+        [RequiresDatabaseFact]
+        public async Task The_limit_of_one_person_has_its_own_text_and_the_cap_of_all_has_the_general_one()
         {
             await using var fixture = await CreateAsync();
-            fixture.Runner.Answer = """{"something":"else"}""";
+            var settings = fixture.Host.Services.GetRequiredService<SettingsStore>();
+            await settings.SetAsync(fixture.Person, HubAi.CallsKey, "1");
+            await fixture.Service.RunAsync("quiz", Material, fixture.Person, CancellationToken.None);
 
-            await Assert.ThrowsAsync<CodexFailedException>(() => fixture.Service.RunAsync("quiz", Material, CancellationToken.None));
+            var personal = await Assert.ThrowsAsync<AiRefusedException>(() => fixture.Service.RunAsync("cards", Material, fixture.Person, CancellationToken.None));
+            Assert.Equal(429, personal.StatusCode);
+            Assert.Contains("Dein Tageslimit für die KI (1 Anfragen)", personal.Message, StringComparison.Ordinal);
+
+            // the other person is not touched by it, and when the cap of the day is used up she gets the general text
+            await settings.SetInstanceAsync(HubAi.CapKey, "2", CancellationToken.None);
+            await settings.SetAsync(fixture.Other, HubAi.EnabledKey, "true");
+            await fixture.Service.RunAsync("quiz", Material, fixture.Other, CancellationToken.None);
+            var general = await Assert.ThrowsAsync<AiRefusedException>(() => fixture.Service.RunAsync("cards", Material, fixture.Other, CancellationToken.None));
+            Assert.Equal(429, general.StatusCode);
+            Assert.Equal("Das Tageslimit für die KI ist erreicht. Morgen geht es weiter.", general.Message);
+            Assert.Equal(2, fixture.Hub.Calls.Count);
         }
 
         [RequiresDatabaseFact]
@@ -167,58 +186,17 @@ namespace JuNotes.Backend.Tests
         {
             await using var fixture = await CreateAsync();
 
-            await Assert.ThrowsAsync<AiRequestException>(() => fixture.Service.RunAsync("quiz", new AiRequest(null, null, null, null, null, null, null), CancellationToken.None));
+            await Assert.ThrowsAsync<AiRequestException>(() => fixture.Service.RunAsync("quiz", new AiRequest(null, null, null, null, null, null, null), fixture.Person, CancellationToken.None));
 
-            Assert.Empty(await fixture.Usage.RecentAsync(7, CancellationToken.None));
+            Assert.Empty(fixture.Hub.Calls);
+            Assert.Equal(0, await Calls(fixture, fixture.Person));
         }
 
-        [RequiresDatabaseFact]
-        public async Task The_general_settings_and_a_tasks_own_choice_decide_model_effort_and_limit()
+        private static async Task<long> Calls(Fixture fixture, Guid person)
         {
-            await using var fixture = await CreateAsync();
-            var settings = new AiSettingsStore(fixture.Database.Data);
-            var service = new LearningService(fixture.Runner, fixture.Profiles, fixture.Usage, new AiOptions { DailyLimit = 60 }, TimeProvider.System, settings);
-
-            await service.RunAsync("quiz", Material, CancellationToken.None);
-            Assert.Null(fixture.Runner.Last!.Model);
-            Assert.Null(fixture.Runner.Last.Effort);
-
-            Assert.True(await settings.SaveAsync(new AiSettings("general-model", "low", 2), CancellationToken.None));
-            await service.RunAsync("quiz", Material, CancellationToken.None);
-            Assert.Equal("general-model", fixture.Runner.Last.Model);
-            Assert.Equal("low", fixture.Runner.Last.Effort);
-
-            var quiz = (await fixture.Profiles.GetAsync("quiz", CancellationToken.None))!;
-            Assert.True(await fixture.Profiles.UpdateAsync(quiz with { Model = "quiz-model", Effort = "xhigh" }, CancellationToken.None));
-            await Assert.ThrowsAsync<AiRefusedException>(() => service.RunAsync("quiz", Material, CancellationToken.None));
-            Assert.Equal("general-model", fixture.Runner.Last.Model);
-
-            Assert.True(await settings.SaveAsync(new AiSettings("general-model", "low", 5), CancellationToken.None));
-            await service.RunAsync("quiz", Material, CancellationToken.None);
-            Assert.Equal("quiz-model", fixture.Runner.Last.Model);
-            Assert.Equal("xhigh", fixture.Runner.Last.Effort);
-        }
-
-        [RequiresDatabaseFact]
-        public async Task Settings_are_validated_and_empty_values_fall_back_to_the_default()
-        {
-            await using var fixture = await CreateAsync();
-            var settings = new AiSettingsStore(fixture.Database.Data);
-
-            Assert.False(await settings.SaveAsync(new AiSettings("bad name; x", null, null), CancellationToken.None));
-            Assert.False(await settings.SaveAsync(new AiSettings(null, "turbo", null), CancellationToken.None));
-            Assert.False(await settings.SaveAsync(new AiSettings(null, null, 0), CancellationToken.None));
-            Assert.False(await settings.SaveAsync(new AiSettings(null, null, AiSettingsRules.MaxDailyLimit + 1), CancellationToken.None));
-            Assert.Equal(new AiSettings(null, null, null), await settings.GetAsync(CancellationToken.None));
-
-            Assert.True(await settings.SaveAsync(new AiSettings(" model-1.2 ", "medium", 30), CancellationToken.None));
-            Assert.Equal(new AiSettings("model-1.2", "medium", 30), await settings.GetAsync(CancellationToken.None));
-            Assert.True(await settings.SaveAsync(new AiSettings("", "", null), CancellationToken.None));
-            Assert.Equal(new AiSettings(null, null, null), await settings.GetAsync(CancellationToken.None));
-
-            var quiz = (await fixture.Profiles.GetAsync("quiz", CancellationToken.None))!;
-            Assert.False(await fixture.Profiles.UpdateAsync(quiz with { Model = "x y" }, CancellationToken.None));
-            Assert.False(await fixture.Profiles.UpdateAsync(quiz with { Effort = "turbo" }, CancellationToken.None));
+            await using var command = fixture.Database.Data.CreateCommand("select coalesce(sum(calls), 0) from ai_calls where user_id = $1");
+            command.Parameters.Add(new Npgsql.NpgsqlParameter { Value = person });
+            return (long)(await command.ExecuteScalarAsync())!;
         }
 
         [RequiresDatabaseFact]

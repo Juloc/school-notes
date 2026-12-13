@@ -30,13 +30,11 @@ namespace JuNotes.Backend.Tests
 
         private sealed class Scene : IAsyncDisposable
         {
-            private readonly FakeCodex _fake;
 
-            private Scene(AdminHost host, TestDatabase database, FakeCodex fake, Guid ada, Guid bea, Guid cleo)
+            private Scene(AdminHost host, TestDatabase database, Guid ada, Guid bea, Guid cleo)
             {
                 Host = host;
                 Database = database;
-                _fake = fake;
                 Ada = ada;
                 Bea = bea;
                 Cleo = cleo;
@@ -65,9 +63,8 @@ namespace JuNotes.Backend.Tests
             public static async Task<Scene> StartAsync()
             {
                 var database = await TestDatabase.CreateAsync();
-                var fake = new FakeCodex("exit 0");
-                var host = new AdminHost(database, fake.Executable);
-                var scene = new Scene(host, database, fake, (await host.SignedInPersonAsync()).UserId, (await host.SignedInPersonAsync("member")).UserId, (await host.SignedInPersonAsync("member")).UserId);
+                var host = new AdminHost(database);
+                var scene = new Scene(host, database, (await host.SignedInPersonAsync()).UserId, (await host.SignedInPersonAsync("member")).UserId, (await host.SignedInPersonAsync("member")).UserId);
                 await scene.SeedAsync();
                 return scene;
             }
@@ -75,7 +72,6 @@ namespace JuNotes.Backend.Tests
             public async ValueTask DisposeAsync()
             {
                 Host.Dispose();
-                _fake.Dispose();
                 await Database.DisposeAsync();
             }
 

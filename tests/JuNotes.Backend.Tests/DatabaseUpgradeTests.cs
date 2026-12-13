@@ -99,5 +99,55 @@ namespace JuNotes.Backend.Tests
                 Assert.True((bool)(await renamed.ExecuteScalarAsync())!);
             }
         }
+
+        // Migration 0018 (the AI on the base): what the app kept moves to the base's keys, then ai_usage, ai_usage_person and ai_settings are dropped (the owner's answer). The base's tables are made as small stand-ins here.
+        [RequiresDatabaseFact]
+        public async Task Migration_0018_moves_the_ai_values_to_the_keys_of_the_base_and_then_drops_the_old_tables()
+        {
+            await using var database = await TestDatabase.CreateCurrentAsync();
+            var data = database.Data;
+            var on = Guid.NewGuid();
+            var off = Guid.NewGuid();
+            async Task Run(string sql)
+            {
+                await using var command = data.CreateCommand(sql);
+                await command.ExecuteNonQueryAsync();
+            }
+
+            await Run("create table users (id uuid primary key)");
+            await Run("create table user_settings (user_id uuid not null, key text not null, value jsonb not null, primary key (user_id, key))");
+            await Run("create table instance_settings (key text primary key, value jsonb not null)");
+            await Run($"insert into users values ('{on}'), ('{off}')");
+            await Run($"insert into user_settings values ('{off}', 'notes.ai_enabled', 'false'), ('{on}', 'notes.ai_enabled', 'true')");
+            await Run("insert into ai_settings (key, value) values ('person_limit', '500'), ('daily_limit', '0'), ('model', 'openai/gpt-x'), ('effort', 'high')");
+            await Run("insert into instance_settings values ('ai.model', '\"keep/me\"')");
+
+            var migration = MigrationSet.FromAssembly(typeof(MigrationSet).Assembly).Migrations.Single(item => item.Number == 18);
+            await Run(migration.Sql());
+
+            async Task<string?> User(Guid person, string key)
+            {
+                await using var command = data.CreateCommand($"select value::text from user_settings where user_id = '{person}' and key = '{key}'");
+                return (string?)await command.ExecuteScalarAsync();
+            }
+
+            async Task<string?> Instance(string key)
+            {
+                await using var command = data.CreateCommand($"select value::text from instance_settings where key = '{key}'");
+                return (string?)await command.ExecuteScalarAsync();
+            }
+
+            Assert.Equal("true", await User(on, "ai.enabled"));
+            Assert.Equal("false", await User(off, "ai.enabled"));
+            Assert.Null(await User(on, "notes.ai_enabled"));
+            Assert.Null(await User(off, "notes.ai_enabled"));
+            Assert.Equal("100", await User(on, "ai.daily_calls"));
+            Assert.Equal("100", await User(off, "ai.daily_calls"));
+            Assert.Equal("1", await Instance("ai.daily_calls_cap"));
+            Assert.Equal("\"keep/me\"", await Instance("ai.model"));
+            Assert.Equal("\"high\"", await Instance("ai.effort"));
+            await using var gone = data.CreateCommand("select to_regclass('ai_usage') is null and to_regclass('ai_usage_person') is null and to_regclass('ai_settings') is null");
+            Assert.True((bool)(await gone.ExecuteScalarAsync())!);
+        }
     }
 }

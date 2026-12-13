@@ -33,8 +33,7 @@ namespace JuNotes.Backend.Tests
             routes.AddRange(["/search?q=Heft", $"/subjects/{Subject}", $"/notebooks/{Big}", $"/notebooks/{Big}?after={Guid.Empty}", $"/pages/{SomePage}"]);
 
             var database = await TestDatabase.CreateAsync();
-            using var fake = new FakeCodex("exit 0");
-            using var host = new AdminHost(database, fake.Executable);
+            using var host = new AdminHost(database);
             try
             {
                 var (person, client) = await host.SignedInPersonAsync("admin");

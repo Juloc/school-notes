@@ -20,7 +20,7 @@ namespace JuNotes.Backend.Tests
         private static readonly Guid PageIn = Guid.Parse("00000000-0000-0000-0000-00000000a102");
         private static readonly Guid PageOut = Guid.Parse("00000000-0000-0000-0000-00000000a103");
 
-        private sealed class Scene(AdminHost host, TestDatabase database, FakeCodex fake) : IAsyncDisposable
+        private sealed class Scene(AdminHost host, TestDatabase database) : IAsyncDisposable
         {
             public AdminHost Host { get; } = host;
 
@@ -37,7 +37,6 @@ namespace JuNotes.Backend.Tests
             public async ValueTask DisposeAsync()
             {
                 Host.Dispose();
-                fake.Dispose();
                 await Database.DisposeAsync();
             }
 
@@ -111,8 +110,7 @@ namespace JuNotes.Backend.Tests
         private static async Task<Scene> StartAsync()
         {
             var database = await TestDatabase.CreateAsync();
-            var fake = new FakeCodex("exit 0");
-            var scene = new Scene(new AdminHost(database, fake.Executable), database, fake);
+            var scene = new Scene(new AdminHost(database), database);
             var (ada, adaWeb) = await scene.Host.SignedInPersonAsync();
             var (bea, beaWeb) = await scene.Host.SignedInPersonAsync("member");
             scene.AdaWeb = adaWeb;

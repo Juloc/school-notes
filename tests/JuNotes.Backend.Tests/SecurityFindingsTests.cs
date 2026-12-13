@@ -17,11 +17,10 @@ namespace JuNotes.Backend.Tests
 
         private static Uri Url(string path) => new(path, UriKind.Relative);
 
-        private static async Task<(AdminHost Host, TestDatabase Database, FakeCodex Fake)> StartAsync()
+        private static async Task<(AdminHost Host, TestDatabase Database)> StartAsync()
         {
             var database = await TestDatabase.CreateAsync();
-            var fake = new FakeCodex("exit 0");
-            return (new AdminHost(database, fake.Executable), database, fake);
+            return (new AdminHost(database), database);
         }
 
         private static HttpClient Token(AdminHost host)
@@ -43,9 +42,8 @@ namespace JuNotes.Backend.Tests
         [RequiresDatabaseFact]
         public async Task The_person_behind_the_token_is_written_down_once_and_never_swapped_for_somebody_else()
         {
-            var (host, database, fake) = await StartAsync();
+            var (host, database) = await StartAsync();
             await using (database)
-            using (fake)
             using (host)
             {
                 var (first, _) = await host.SignedInPersonAsync();
@@ -86,9 +84,8 @@ namespace JuNotes.Backend.Tests
         [RequiresDatabaseFact]
         public async Task The_token_works_without_an_owner_only_while_no_account_exists()
         {
-            var (host, database, fake) = await StartAsync();
+            var (host, database) = await StartAsync();
             await using (database)
-            using (fake)
             using (host)
             {
                 using var app = Token(host);
@@ -106,9 +103,8 @@ namespace JuNotes.Backend.Tests
         [RequiresDatabaseFact]
         public async Task Nobody_puts_a_row_of_any_kind_under_an_id_that_somebody_else_uses_and_the_owners_children_stay_possible()
         {
-            var (host, database, fake) = await StartAsync();
+            var (host, database) = await StartAsync();
             await using (database)
-            using (fake)
             using (host)
             {
                 var (a, _) = await host.SignedInPersonAsync();
@@ -134,9 +130,8 @@ namespace JuNotes.Backend.Tests
         [RequiresDatabaseFact]
         public async Task A_claim_that_fails_is_a_503_with_a_sentence_and_not_a_500_and_nothing_is_written_for_unowned_rows()
         {
-            var (host, database, fake) = await StartAsync();
+            var (host, database) = await StartAsync();
             await using (database)
-            using (fake)
             using (host)
             {
                 using var app = Token(host);
@@ -170,9 +165,8 @@ namespace JuNotes.Backend.Tests
         [RequiresDatabaseFact]
         public async Task A_lock_hits_the_one_address_and_no_other()
         {
-            var (host, database, fake) = await StartAsync();
+            var (host, database) = await StartAsync();
             await using (database)
-            using (fake)
             using (host)
             {
                 _ = host.Browser();
@@ -195,9 +189,8 @@ namespace JuNotes.Backend.Tests
         [RequiresDatabaseFact]
         public async Task A_file_for_an_id_of_somebody_else_gets_the_same_answers_as_one_of_your_own_and_two_at_once_cannot_swap_owner_and_content()
         {
-            var (host, database, fake) = await StartAsync();
+            var (host, database) = await StartAsync();
             await using (database)
-            using (fake)
             using (host)
             {
                 var (a, _) = await host.SignedInPersonAsync();
@@ -230,9 +223,8 @@ namespace JuNotes.Backend.Tests
         [RequiresDatabaseFact]
         public async Task A_push_of_a_row_that_nobody_owns_yet_takes_it_for_the_app_person_and_nobody_else_may()
         {
-            var (host, database, fake) = await StartAsync();
+            var (host, database) = await StartAsync();
             await using (database)
-            using (fake)
             using (host)
             {
                 var (a, _) = await host.SignedInPersonAsync();
@@ -264,9 +256,8 @@ namespace JuNotes.Backend.Tests
         [RequiresDatabaseFact]
         public async Task The_claim_finishes_although_the_request_that_started_it_is_given_up()
         {
-            var (host, database, fake) = await StartAsync();
+            var (host, database) = await StartAsync();
             await using (database)
-            using (fake)
             using (host)
             {
                 using var app = Token(host);
@@ -319,9 +310,8 @@ namespace JuNotes.Backend.Tests
         [RequiresDatabaseFact]
         public async Task A_right_token_gets_through_from_an_address_that_sent_many_wrong_ones_and_the_log_gets_one_line_without_the_token()
         {
-            var (host, database, fake) = await StartAsync();
+            var (host, database) = await StartAsync();
             await using (database)
-            using (fake)
             using (host)
             {
                 using var wrong = host.Browser();
@@ -353,9 +343,8 @@ namespace JuNotes.Backend.Tests
         [RequiresDatabaseFact]
         public async Task The_brake_writes_at_most_one_line_an_hour_for_one_address_and_forgets_what_has_run_out()
         {
-            var (host, database, fake) = await StartAsync();
+            var (host, database) = await StartAsync();
             await using (database)
-            using (fake)
             using (host)
             {
                 _ = host.Browser();
@@ -409,9 +398,8 @@ namespace JuNotes.Backend.Tests
         [RequiresDatabaseFact]
         public async Task Only_the_exact_status_path_is_open()
         {
-            var (host, database, fake) = await StartAsync();
+            var (host, database) = await StartAsync();
             await using (database)
-            using (fake)
             using (host)
             {
                 using var client = host.Browser();

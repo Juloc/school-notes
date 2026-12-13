@@ -24,13 +24,12 @@ namespace JuNotes.Backend.Tests
 
         private static SyncChange Row(string kind, Guid id, Guid? parent, string json) => new(kind, id, parent, JsonElement.Parse(json), false);
 
-        private sealed record Scene(AdminHost Host, TestDatabase Database, FakeCodex Fake, Guid A, HttpClient AClient, Guid B, HttpClient BClient);
+        private sealed record Scene(AdminHost Host, TestDatabase Database, Guid A, HttpClient AClient, Guid B, HttpClient BClient);
 
         private static async Task<Scene> StartAsync()
         {
             var database = await TestDatabase.CreateAsync();
-            var fake = new FakeCodex("exit 0");
-            var host = new AdminHost(database, fake.Executable);
+            var host = new AdminHost(database);
             var (a, aClient) = await host.SignedInPersonAsync("member");
             var (b, bClient) = await host.SignedInPersonAsync("member");
             var sync = host.Services.GetRequiredService<SyncService>();
@@ -46,13 +45,12 @@ namespace JuNotes.Backend.Tests
                 Row("notebook", NotebookB, SubjectB, """{"title":"Heft-Beta","type":"pages","template":"ruled","createdAt":"2026-11-11T08:00:00Z"}"""),
                 Row("page", PageB, NotebookB, """{"sort":"a","recognizedText":"das Wort Wasserstoff steht hier"}"""),
             ]), new SyncOwner(b, "ben", "test"), null, default);
-            return new Scene(host, database, fake, a, aClient, b, bClient);
+            return new Scene(host, database, a, aClient, b, bClient);
         }
 
         private static async Task EndAsync(Scene scene)
         {
             scene.Host.Dispose();
-            scene.Fake.Dispose();
             await scene.Database.DisposeAsync();
         }
 

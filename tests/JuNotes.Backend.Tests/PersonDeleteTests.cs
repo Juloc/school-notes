@@ -29,7 +29,7 @@ namespace JuNotes.Backend.Tests
             return document.RootElement.Clone();
         }
 
-        private sealed class Scene(AdminHost host, TestDatabase database, FakeCodex fake) : IAsyncDisposable
+        private sealed class Scene(AdminHost host, TestDatabase database) : IAsyncDisposable
         {
             public AdminHost Host { get; } = host;
 
@@ -48,7 +48,6 @@ namespace JuNotes.Backend.Tests
             public async ValueTask DisposeAsync()
             {
                 Host.Dispose();
-                fake.Dispose();
                 await Database.DisposeAsync();
             }
 
@@ -146,7 +145,6 @@ namespace JuNotes.Backend.Tests
         private async Task<Scene> StartAsync(bool backupWorks = true)
         {
             var database = await TestDatabase.CreateAsync();
-            var fake = new FakeCodex("exit 0");
             var pgDump = Path.Combine(_folder, "pg_dump");
             await File.WriteAllTextAsync(pgDump, backupWorks ? "#!/bin/sh\nfor a in \"$@\"; do case \"$a\" in --file=*) printf 'dump' > \"${a#--file=}\";; esac; done\n" : "#!/bin/sh\nexit 3\n");
             if (!OperatingSystem.IsWindows())
@@ -154,7 +152,7 @@ namespace JuNotes.Backend.Tests
                 File.SetUnixFileMode(pgDump, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
             }
 
-            var scene = new Scene(new AdminHost(database, fake.Executable) { PgDump = pgDump }, database, fake);
+            var scene = new Scene(new AdminHost(database) { PgDump = pgDump }, database);
             (scene.Ada, scene.AdaClient) = await scene.Host.SignedInPersonAsync();
             (scene.Bea, scene.BeaClient) = await scene.Host.SignedInPersonAsync("member");
             (scene.Cleo, _) = await scene.Host.SignedInPersonAsync("member");

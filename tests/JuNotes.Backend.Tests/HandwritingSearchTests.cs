@@ -32,7 +32,7 @@ namespace JuNotes.Backend.Tests
         private static async Task<List<JsonElement>> SearchAsync(HttpClient client, string term) =>
             [.. (await ReadAsync(await client.GetAsync(new Uri("/api/web/v1/search?q=" + Uri.EscapeDataString(term), UriKind.Relative)))).GetProperty("pages").EnumerateArray()];
 
-        private sealed class Scene(AdminHost host, TestDatabase database, FakeCodex fake) : IAsyncDisposable
+        private sealed class Scene(AdminHost host, TestDatabase database) : IAsyncDisposable
         {
             public AdminHost Host { get; } = host;
 
@@ -49,7 +49,6 @@ namespace JuNotes.Backend.Tests
             public async ValueTask DisposeAsync()
             {
                 Host.Dispose();
-                fake.Dispose();
                 await database.DisposeAsync();
             }
         }
@@ -57,9 +56,8 @@ namespace JuNotes.Backend.Tests
         private static async Task<Scene> StartAsync()
         {
             var database = await TestDatabase.CreateAsync();
-            var fake = new FakeCodex("exit 0");
-            var host = new AdminHost(database, fake.Executable);
-            var scene = new Scene(host, database, fake);
+            var host = new AdminHost(database);
+            var scene = new Scene(host, database);
             (scene.Ada, scene.AdaClient) = await host.SignedInPersonAsync();
             (scene.Bea, scene.BeaClient) = await host.SignedInPersonAsync("member");
             Guid cleo;

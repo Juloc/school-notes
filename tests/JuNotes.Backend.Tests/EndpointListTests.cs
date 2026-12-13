@@ -92,8 +92,7 @@ namespace JuNotes.Backend.Tests
         public async Task Every_mapped_endpoint_is_a_page_or_service_of_the_base_the_v1_door_or_named_in_the_allow_list_with_a_reason()
         {
             var database = await TestDatabase.CreateAsync();
-            using var fake = new FakeCodex("exit 0");
-            using var host = new AdminHost(database, fake.Executable);
+            using var host = new AdminHost(database);
             try
             {
                 var services = host.Services;

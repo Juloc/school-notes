@@ -9,24 +9,6 @@ namespace JuNotes.Backend.Tests
     // The administration as JSON (/api/web/v1/admin): only for the role admin, and the same things the old pages did.
     public sealed partial class AdminApiTests : IDisposable
     {
-        private const string SignedInCodex = """
-            case "$1 $2" in
-              "--version ") echo "codex-cli 0.166.0"; exit 0;;
-              "login status") echo "Logged in using ChatGPT"; exit 0;;
-              "logout ") exit 0;;
-            esac
-            exit 0
-            """;
-
-        private const string SignedOutCodex = """
-            case "$1 $2" in
-              "--version ") echo "codex-cli 0.166.0"; exit 0;;
-              "login status") echo "Not logged in"; exit 1;;
-              "login --device-auth") echo "https://auth.example.com/codex/device"; echo "WXYZ-98765"; sleep 30;;
-            esac
-            exit 0
-            """;
-
         private readonly string _folder = Path.Combine(Path.GetTempPath(), "junotes-adminapi-" + Guid.NewGuid().ToString("N"));
 
         public AdminApiTests() => Directory.CreateDirectory(_folder);
@@ -46,10 +28,9 @@ namespace JuNotes.Backend.Tests
             return request;
         }
 
-        private async Task<(AdminHost Host, FakeCodex Fake, TestDatabase Database)> StartAsync(string codex)
+        private async Task<(AdminHost Host, TestDatabase Database)> StartAsync()
         {
             var database = await TestDatabase.CreateAsync();
-            var fake = new FakeCodex(codex);
             var pgDump = Path.Combine(_folder, "pg_dump");
             await File.WriteAllTextAsync(pgDump, "#!/bin/sh\nfor a in \"$@\"; do case \"$a\" in --file=*) printf 'dump' > \"${a#--file=}\";; esac; done\n");
             if (!OperatingSystem.IsWindows())
@@ -57,7 +38,7 @@ namespace JuNotes.Backend.Tests
                 File.SetUnixFileMode(pgDump, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
             }
 
-            return (new AdminHost(database, fake.Executable) { PgDump = pgDump }, fake, database);
+            return (new AdminHost(database) { PgDump = pgDump }, database);
         }
 
         private static async Task<JsonElement> ReadAsync(HttpResponseMessage response)
@@ -93,9 +74,8 @@ namespace JuNotes.Backend.Tests
         [RequiresDatabaseFact]
         public async Task Only_an_administrator_gets_in_at_any_path()
         {
-            var (host, fake, database) = await StartAsync(SignedInCodex);
+            var (host, database) = await StartAsync();
             await using (database)
-            using (fake)
             using (host)
             {
                 var admin = await host.SignedInAsync();
@@ -132,64 +112,10 @@ namespace JuNotes.Backend.Tests
         private static partial System.Text.RegularExpressions.Regex Parameter();
 
         [RequiresDatabaseFact]
-        public async Task The_overview_and_the_codex_page_show_the_server_and_the_settings_can_be_saved_and_refused()
-        {
-            var (host, fake, database) = await StartAsync(SignedInCodex);
-            await using (database)
-            using (fake)
-            using (host)
-            {
-                var admin = await host.SignedInAsync();
-
-                var overview = await ReadAsync(await admin.SendAsync(Change(HttpMethod.Get, "/overview")));
-                Assert.True(overview.GetProperty("databaseReady").GetBoolean());
-                Assert.True(overview.GetProperty("codex").GetProperty("signedIn").GetBoolean());
-                Assert.Equal(60, overview.GetProperty("limit").GetInt32());
-
-                Assert.Equal(HttpStatusCode.NoContent, (await admin.SendAsync(Change(HttpMethod.Put, "/codex/settings", """{"model":"gpt-test","effort":"high","dailyLimit":25}"""))).StatusCode);
-                var codex = await ReadAsync(await admin.SendAsync(Change(HttpMethod.Get, "/codex")));
-                Assert.Equal("gpt-test", codex.GetProperty("settings").GetProperty("model").GetString());
-                Assert.Equal(25, codex.GetProperty("limit").GetInt32());
-                // Signed in: no code is waiting (an empty value is left out of the answer).
-                Assert.False(codex.TryGetProperty("waiting", out _));
-
-                foreach (var bad in new[] { """{"effort":"enormous"}""", """{"model":"a b;rm -rf"}""", """{"dailyLimit":0}""", """{"dailyLimit":999999}""" })
-                {
-                    Assert.Equal(HttpStatusCode.BadRequest, (await admin.SendAsync(Change(HttpMethod.Put, "/codex/settings", bad))).StatusCode);
-                }
-
-                // This stand-in stays signed in after "logout", so the answer is the honest one: it did not work.
-                Assert.Equal(HttpStatusCode.Conflict, (await admin.SendAsync(Change(HttpMethod.Post, "/codex/logout"))).StatusCode);
-            }
-        }
-
-        [RequiresDatabaseFact]
-        public async Task A_signed_out_codex_gives_the_device_code_and_the_login_can_be_cancelled()
-        {
-            var (host, fake, database) = await StartAsync(SignedOutCodex);
-            await using (database)
-            using (fake)
-            using (host)
-            {
-                var admin = await host.SignedInAsync();
-
-                var started = await ReadAsync(await admin.SendAsync(Change(HttpMethod.Post, "/codex/login")));
-                Assert.Equal("WXYZ-98765", started.GetProperty("code").GetString());
-                var waiting = (await ReadAsync(await admin.SendAsync(Change(HttpMethod.Get, "/codex")))).GetProperty("waiting");
-                Assert.Equal("https://auth.example.com/codex/device", waiting.GetProperty("url").GetString());
-
-                Assert.Equal(HttpStatusCode.NoContent, (await admin.SendAsync(Change(HttpMethod.Post, "/codex/cancel"))).StatusCode);
-                var after = (await ReadAsync(await admin.SendAsync(Change(HttpMethod.Get, "/codex")))).GetProperty("status");
-                Assert.False(after.GetProperty("signedIn").GetBoolean());
-            }
-        }
-
-        [RequiresDatabaseFact]
         public async Task A_profile_can_be_changed_refused_and_reset()
         {
-            var (host, fake, database) = await StartAsync(SignedInCodex);
+            var (host, database) = await StartAsync();
             await using (database)
-            using (fake)
             using (host)
             {
                 var admin = await host.SignedInAsync();
@@ -217,9 +143,8 @@ namespace JuNotes.Backend.Tests
         [RequiresDatabaseFact]
         public async Task A_backup_is_made_by_hand_and_listed_and_the_page_says_where_the_key_is()
         {
-            var (host, fake, database) = await StartAsync(SignedInCodex);
+            var (host, database) = await StartAsync();
             await using (database)
-            using (fake)
             using (host)
             {
                 var admin = await host.SignedInAsync();

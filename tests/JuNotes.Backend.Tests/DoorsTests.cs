@@ -13,8 +13,7 @@ namespace JuNotes.Backend.Tests
         private static async Task<(AdminHost Host, TestDatabase Database)> StartAsync()
         {
             var database = await TestDatabase.CreateAsync();
-            var fake = new FakeCodex("exit 0");
-            return (new AdminHost(database, fake.Executable), database);
+            return (new AdminHost(database), database);
         }
 
         [RequiresDatabaseFact]

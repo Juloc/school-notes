@@ -24,7 +24,7 @@ namespace JuNotes.Backend.Tests
 
         private static SyncChange Row(string kind, Guid id, Guid? parent, string json) => new(kind, id, parent, JsonElement.Parse(json), false);
 
-        private sealed class Scene(AdminHost host, TestDatabase database, FakeCodex fake) : IAsyncDisposable
+        private sealed class Scene(AdminHost host, TestDatabase database) : IAsyncDisposable
         {
             public AdminHost Host { get; } = host;
 
@@ -37,7 +37,6 @@ namespace JuNotes.Backend.Tests
             public async ValueTask DisposeAsync()
             {
                 Host.Dispose();
-                fake.Dispose();
                 await database.DisposeAsync();
             }
         }
@@ -45,9 +44,8 @@ namespace JuNotes.Backend.Tests
         private static async Task<Scene> StartAsync()
         {
             var database = await TestDatabase.CreateAsync();
-            var fake = new FakeCodex("exit 0");
-            var host = new AdminHost(database, fake.Executable);
-            var scene = new Scene(host, database, fake);
+            var host = new AdminHost(database);
+            var scene = new Scene(host, database);
             var (ada, adaClient) = await host.SignedInPersonAsync();
             var (bea, beaClient) = await host.SignedInPersonAsync("member");
             scene.AdaId = ada;

@@ -1,6 +1,5 @@
 using System.Text.Json;
 using JuNotes.Backend.Ai;
-using JuNotes.Integrations.Codex;
 
 namespace JuNotes.Backend.Tests
 {
@@ -135,11 +134,11 @@ namespace JuNotes.Backend.Tests
 
         [Fact]
         public void A_cover_without_a_usable_colour_fails() =>
-            Assert.Throws<CodexFailedException>(() => LearningTasks.Normalize("cover", Json("""{"colorA":"blue","colorB":"#112233","emoji":null,"symbol":null,"pattern":"none"}""")));
+            Assert.Throws<AiFailedException>(() => LearningTasks.Normalize("cover", Json("""{"colorA":"blue","colorB":"#112233","emoji":null,"symbol":null,"pattern":"none"}""")));
 
         [Fact]
         public void A_quiz_with_nothing_usable_fails() =>
-            Assert.Throws<CodexFailedException>(() => LearningTasks.Normalize("quiz", Json("""{"questions":[{"question":"","answer":""}]}""")));
+            Assert.Throws<AiFailedException>(() => LearningTasks.Normalize("quiz", Json("""{"questions":[{"question":"","answer":""}]}""")));
 
         [Fact]
         public void A_test_sums_its_points_and_never_has_negative_ones()
@@ -155,7 +154,7 @@ namespace JuNotes.Backend.Tests
         public void A_test_without_a_title_gets_one_and_without_tasks_fails()
         {
             Assert.Equal("Probetest", ((TestResult)LearningTasks.Normalize("test", Json("""{"title":"","tasks":[{"question":"a","points":1,"solution":"x"}]}"""))).Title);
-            Assert.Throws<CodexFailedException>(() => LearningTasks.Normalize("test", Json("""{"title":"x","tasks":[]}""")));
+            Assert.Throws<AiFailedException>(() => LearningTasks.Normalize("test", Json("""{"title":"x","tasks":[]}""")));
         }
 
         [Fact]
@@ -194,6 +193,6 @@ namespace JuNotes.Backend.Tests
         [InlineData("grade", """{"correct":"yes","score":1,"feedback":"x"}""")]
         [InlineData("grade", """{"score":1}""")]
         public void An_answer_of_the_wrong_shape_fails_cleanly(string task, string answer)
-            => Assert.Throws<CodexFailedException>(() => LearningTasks.Normalize(task, Json(answer)));
+            => Assert.Throws<AiFailedException>(() => LearningTasks.Normalize(task, Json(answer)));
     }
 }

@@ -9,7 +9,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace JuNotes.Backend.Tests
 {
-    // The real host with a throwaway database, a fake codex program and an admin password.
+    // The real host with a throwaway database, and an admin password.
     internal sealed class AdminHost : WebApplicationFactory<Program>
     {
         public const string SetupCode = "test-setup-code";
@@ -18,7 +18,6 @@ namespace JuNotes.Backend.Tests
         public const string Token = "token-of-the-tests-0123456789-abcdefghij";
 
         private readonly TestDatabase _database;
-        private readonly string _codex;
         private readonly (string Url, string Token)? _paperless;
 
         // The shared token the environment carries (null: none, as on a server where it has been taken out of the environment).
@@ -35,10 +34,9 @@ namespace JuNotes.Backend.Tests
 
         public string BackupDirectory { get; } = Path.Combine(Path.GetTempPath(), "junotes-admin-" + Guid.NewGuid().ToString("N"));
 
-        public AdminHost(TestDatabase database, string codex, (string Url, string Token)? paperless = null)
+        public AdminHost(TestDatabase database, (string Url, string Token)? paperless = null)
         {
             _database = database;
-            _codex = codex;
             _paperless = paperless;
         }
 
@@ -49,8 +47,6 @@ namespace JuNotes.Backend.Tests
             builder.UseSetting("Backup:Directory", BackupDirectory);
             builder.UseSetting("Backup:BeforeMigration", "false");
             builder.UseSetting("Backup:PgDump", PgDump ?? PostgresTools.PgDump);
-            builder.UseSetting("Codex:Executable", _codex);
-            builder.UseSetting("Codex:Home", Path.Combine(BackupDirectory, "codex"));
             builder.UseSetting("Assets:Directory", Path.Combine(BackupDirectory, "assets"));
             // The base: a fixed key and setup code (made up for the tests) and a folder of its own for the key file.
             builder.UseSetting("BASE_SECRET_KEY", Convert.ToBase64String(new byte[32].Select((_, index) => (byte)(index + 1)).ToArray()));
@@ -111,6 +107,8 @@ namespace JuNotes.Backend.Tests
         {
             var users = Services.GetRequiredService<Base.Accounts.UserStore>();
             var user = await users.CreateAsync(role + "-" + Guid.NewGuid().ToString("N")[..8], "not-a-hash", "TESTSECRET", confirmed: true, recoveryHashes: [], roles: [role], replacePending: false);
+            // The AI is off for a person until she switches it on (the base's switch); the tests that are not about it need it on.
+            await Services.GetRequiredService<Base.Web.Settings.SettingsStore>().SetAsync(user.Id, Base.Web.HubAi.EnabledKey, "true");
             var token = await Services.GetRequiredService<Base.Accounts.SessionStore>().CreateAsync(user.Id, "127.0.0.1", "tests");
             var client = Browser();
             client.DefaultRequestHeaders.Add("Cookie", "notes_sid=" + token);

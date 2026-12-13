@@ -24,8 +24,7 @@ namespace JuNotes.Backend.Tests
         private static async Task<(AdminHost Host, TestDatabase Database)> StartAsync()
         {
             var database = await TestDatabase.CreateAsync();
-            var fake = new FakeCodex("exit 0");
-            return (new AdminHost(database, fake.Executable), database);
+            return (new AdminHost(database), database);
         }
 
         private static HttpClient Api(AdminHost host)
@@ -527,8 +526,7 @@ namespace JuNotes.Backend.Tests
             }
 
             var asset = Guid.NewGuid();
-            var fake = new FakeCodex("exit 0");
-            using var host = new AdminHost(database, fake.Executable);
+            using var host = new AdminHost(database);
             var api = Api(host);
 
             // Starting the host ran the rest of the migrations.

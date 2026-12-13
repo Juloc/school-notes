@@ -32,7 +32,7 @@ namespace JuNotes.Backend.Tests
         private static SyncOwner Owner(Guid id, string name) => new(id, name, "test");
 
         // Two people with sessions, and the way to write as each of them.
-        private sealed record Scene(AdminHost Host, TestDatabase Database, FakeCodex Fake, Guid A, HttpClient AClient, Guid B, HttpClient BClient)
+        private sealed record Scene(AdminHost Host, TestDatabase Database, Guid A, HttpClient AClient, Guid B, HttpClient BClient)
         {
             public SyncService Sync => Host.Services.GetRequiredService<SyncService>();
 
@@ -53,17 +53,15 @@ namespace JuNotes.Backend.Tests
         private static async Task<Scene> StartAsync()
         {
             var database = await TestDatabase.CreateAsync();
-            var fake = new FakeCodex("exit 0");
-            var host = new AdminHost(database, fake.Executable);
+            var host = new AdminHost(database);
             var (a, aClient) = await host.SignedInPersonAsync();
             var (b, bClient) = await host.SignedInPersonAsync("member");
-            return new Scene(host, database, fake, a, aClient, b, bClient);
+            return new Scene(host, database, a, aClient, b, bClient);
         }
 
         private static async Task EndAsync(Scene scene)
         {
             scene.Host.Dispose();
-            scene.Fake.Dispose();
             await scene.Database.DisposeAsync();
         }
 
@@ -206,10 +204,8 @@ namespace JuNotes.Backend.Tests
         public async Task Rows_and_files_that_nobody_owned_go_to_the_first_administrator_when_the_first_account_is_there_and_to_nobody_else()
         {
             var database = await TestDatabase.CreateAsync();
-            var fake = new FakeCodex("exit 0");
-            using var host = new AdminHost(database, fake.Executable);
+            using var host = new AdminHost(database);
             await using (database)
-            using (fake)
             {
                 // Before any account everything is as it was: the token of the app writes rows and files that belong to nobody yet.
                 using var app = host.Browser();

@@ -23,13 +23,12 @@ namespace JuNotes.Backend.Tests
 
         private static SyncChange Row(string kind, Guid id, Guid? parent, string json) => new(kind, id, parent, JsonElement.Parse(json), false);
 
-        private sealed record Scene(AdminHost Host, TestDatabase Database, FakeCodex Fake, Guid A, HttpClient AClient, Guid B, HttpClient BClient);
+        private sealed record Scene(AdminHost Host, TestDatabase Database, Guid A, HttpClient AClient, Guid B, HttpClient BClient);
 
         private static async Task<Scene> StartAsync()
         {
             var database = await TestDatabase.CreateAsync();
-            var fake = new FakeCodex("exit 0");
-            var host = new AdminHost(database, fake.Executable);
+            var host = new AdminHost(database);
             var (a, aClient) = await host.SignedInPersonAsync();
             var (b, bClient) = await host.SignedInPersonAsync("member");
             var sync = host.Services.GetRequiredService<SyncService>();
@@ -44,13 +43,12 @@ namespace JuNotes.Backend.Tests
                 Row("card", Guid.NewGuid(), Folder, """{"front":"Vorderseite","back":"Rückseite"}"""),
             ]), new SyncOwner(a, "ada", "test"), null, default);
             await host.Services.GetRequiredService<AssetService>().SaveAsync(Scan, new MemoryStream(Jpeg), a, default);
-            return new Scene(host, database, fake, a, aClient, b, bClient);
+            return new Scene(host, database, a, aClient, b, bClient);
         }
 
         private static async Task EndAsync(Scene scene)
         {
             scene.Host.Dispose();
-            scene.Fake.Dispose();
             await scene.Database.DisposeAsync();
         }
 
@@ -330,10 +328,8 @@ namespace JuNotes.Backend.Tests
         public async Task The_first_person_sees_the_old_rows_in_the_web_even_if_nothing_else_has_touched_the_server_since_the_account_was_made()
         {
             var database = await TestDatabase.CreateAsync();
-            var fake = new FakeCodex("exit 0");
-            using var host = new AdminHost(database, fake.Executable);
+            using var host = new AdminHost(database);
             await using (database)
-            using (fake)
             {
                 // Rows made before any account exists, through the door of the app.
                 using var app = host.Browser();

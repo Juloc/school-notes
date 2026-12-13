@@ -66,7 +66,7 @@ namespace JuNotes.Backend.Tests
             private static HttpResponseMessage Json(string body) => new(HttpStatusCode.OK) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
         }
 
-        private sealed class Scene(AdminHost host, TestDatabase database, FakeCodex fake, FakeGoogle google) : IAsyncDisposable
+        private sealed class Scene(AdminHost host, TestDatabase database, FakeGoogle google) : IAsyncDisposable
         {
             public AdminHost Host { get; } = host;
 
@@ -85,7 +85,6 @@ namespace JuNotes.Backend.Tests
             public async ValueTask DisposeAsync()
             {
                 Host.Dispose();
-                fake.Dispose();
                 await Database.DisposeAsync();
             }
 
@@ -115,7 +114,6 @@ namespace JuNotes.Backend.Tests
         private async Task<Scene> StartAsync(Dictionary<string, string>? environment = null, string? pgDump = null)
         {
             var database = await TestDatabase.CreateAsync();
-            var fake = new FakeCodex("exit 0");
             var google = new FakeGoogle();
             var dump = pgDump;
             if (dump is null)
@@ -128,7 +126,7 @@ namespace JuNotes.Backend.Tests
                 }
             }
 
-            var host = new AdminHost(database, fake.Executable)
+            var host = new AdminHost(database)
             {
                 PgDump = dump,
                 Settings = environment ?? [],
@@ -138,7 +136,7 @@ namespace JuNotes.Backend.Tests
                     services.AddSingleton(provider => new GoogleDriveAuth(new HttpClient(google), provider.GetRequiredService<GoogleEndpoints>()));
                 },
             };
-            var scene = new Scene(host, database, fake, google);
+            var scene = new Scene(host, database, google);
             (scene.Ada, scene.AdaClient) = await host.SignedInPersonAsync();
             (_, scene.BeaClient) = await host.SignedInPersonAsync("member");
             return scene;
