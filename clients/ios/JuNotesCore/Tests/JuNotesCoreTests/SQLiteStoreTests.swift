@@ -385,7 +385,7 @@ struct SQLiteStoreTests {
         try await store.purge(notebook: uuid(2))
 
         let sent = try await store.pendingChanges(limit: 100).map(\.change)
-        #expect(sent.allSatisfy(\.deleted))
+        #expect(sent.allSatisfy { $0.deleted })
         #expect(Set(sent.map { "\($0.kind.rawValue):\($0.id)" }) == Set<String>([
             "notebook:\(uuid(2))", "page:\(uuid(5))", "page:\(uuid(6))", "stroke:\(uuid(101))", "object:\(uuid(201))",
         ]))
