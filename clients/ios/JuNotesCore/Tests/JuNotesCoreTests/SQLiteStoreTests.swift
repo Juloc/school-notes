@@ -420,5 +420,36 @@ struct SQLiteStoreTests {
 
         #expect(try await store.trashedPages().map(\.id) == [uuid(6)])
     }
+
+    /// I8: an outbox row that cannot be read is dropped and counted, and the readable ones around it still go out.
+    @Test func anUnreadableOutboxRowIsDroppedAndCountedNotFatal() async throws {
+        let path = NSTemporaryDirectory() + "outbox-\(UUID().uuidString).sqlite"
+        defer { for suffix in ["", "-wal", "-shm"] { try? FileManager.default.removeItem(atPath: path + suffix) } }
+        let store = try SQLiteStore(path: path)
+        try await store.put(Subject(id: uuid(1), name: "Mathe"))
+        let damage = try SQLiteConnection(path: path)
+        try damage.run("insert into outbox (kind, id, parent_id, payload, deleted) values ('hologram', ?, null, null, 0)", [.text(uuid(9).uuidString)])
+        try damage.run("insert into outbox (kind, id, parent_id, payload, deleted) values ('subject', ?, null, '{not json', 0)", [.text(uuid(8).uuidString)])
+        try await store.put(Subject(id: uuid(2), name: "Deutsch"))
+
+        let pending = try await store.pendingChanges(limit: 100)
+
+        #expect(pending.map(\.change.id) == [uuid(1), uuid(2)])
+        #expect(try await store.pendingCount() == 2)
+        #expect(try await store.takeDroppedCount() == 2)
+        #expect(try await store.takeDroppedCount() == 0)
+    }
+
+    @Test func aWholeBatchOfUnreadableRowsDoesNotHideTheRowsBehindIt() async throws {
+        let path = NSTemporaryDirectory() + "outbox-\(UUID().uuidString).sqlite"
+        defer { for suffix in ["", "-wal", "-shm"] { try? FileManager.default.removeItem(atPath: path + suffix) } }
+        let store = try SQLiteStore(path: path)
+        let damage = try SQLiteConnection(path: path)
+        for n in 1...2 { try damage.run("insert into outbox (kind, id, parent_id, payload, deleted) values ('hologram', ?, null, null, 0)", [.text(uuid(n).uuidString)]) }
+        try await store.put(Subject(id: uuid(3), name: "Mathe"))
+
+        #expect(try await store.pendingChanges(limit: 2).map(\.change.id) == [uuid(3)])
+        #expect(try await store.takeDroppedCount() == 2)
+    }
 }
 #endif

@@ -205,6 +205,18 @@ struct SyncEngineTests {
         #expect(await server.entities.keys.map(\.id).sorted { $0.uuidString < $1.uuidString } == [uuid(101), uuid(103)])
     }
 
+    @Test func unreadableOutboxRowsAreCountedAsRefused() async {
+        let ipad = InMemoryDevice()
+        await ipad.write(stroke(1))
+        await ipad.setDropped(3)
+        let sync = engine(ipad)
+
+        let result = await sync.sync()
+
+        guard case .synced = result else { Issue.record("not synced: \(result)"); return }
+        #expect(await sync.refused == 3)
+    }
+
     @Test func aSingleBadChangeIsDroppedAndCounted() async throws {
         let ipad = InMemoryDevice()
         await ipad.write(stroke(2))

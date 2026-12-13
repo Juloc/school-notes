@@ -83,6 +83,22 @@ public struct PullResponse: Sendable, Codable, Equatable {
         self.cursor = cursor
         self.more = more
     }
+
+    enum CodingKeys: String, CodingKey { case changes, cursor, more }
+
+    /// A newer server may send a kind of change this app does not know, or a change it cannot read. Such a change is skipped and the cursor still moves past it (I7):
+    /// one unknown record must not stop the whole sync for ever.
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        changes = try container.decode([Lenient].self, forKey: .changes).compactMap(\.record)
+        cursor = try container.decode(Int64.self, forKey: .cursor)
+        more = try container.decode(Bool.self, forKey: .more)
+    }
+
+    private struct Lenient: Decodable {
+        let record: SyncRecord?
+        init(from decoder: any Decoder) throws { record = try? SyncRecord(from: decoder) }
+    }
 }
 
 /// Why a request did not get through, in terms the status line can show.
@@ -116,8 +132,14 @@ public protocol SyncStore: Sendable {
     /// The oldest changes not yet sent, at most `limit`.
     func pendingChanges(limit: Int) async throws -> [PendingChange]
     func markPushed(_ outboxIDs: [Int64]) async throws
+    /// How many unreadable outbox rows `pendingChanges` dropped since the last call (I8); the engine counts them as refused.
+    func takeDroppedCount() async throws -> Int
     func cursor() async throws -> Int64
     func pendingCount() async throws -> Int
     /// Applies the records and moves the cursor in one step, so a crash never leaves one without the other.
     func apply(_ records: [SyncRecord], cursor: Int64) async throws
+}
+
+extension SyncStore {
+    public func takeDroppedCount() async throws -> Int { 0 }
 }

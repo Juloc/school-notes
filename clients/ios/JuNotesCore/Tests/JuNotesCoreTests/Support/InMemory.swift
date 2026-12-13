@@ -73,6 +73,13 @@ actor InMemoryDevice: SyncStore {
     private var cursorValue: Int64 = 0
     var failApply = false
 
+    private var dropped = 0
+    func setDropped(_ value: Int) { dropped = value }
+    func takeDroppedCount() async throws -> Int {
+        defer { dropped = 0 }
+        return dropped
+    }
+
     func setFailApply(_ value: Bool) { failApply = value }
 
     /// What she does on the device: it takes effect here at once and waits in the outbox.
