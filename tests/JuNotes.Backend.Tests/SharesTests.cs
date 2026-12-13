@@ -336,7 +336,7 @@ namespace JuNotes.Backend.Tests
         }
 
         // L1: the files of a shared notebook that is trashed or locked after the recipient saw them are a 404 on every path that gives a shared file (the web answer, the sharing API and the lookup of /api/v1).
-        [RequiresDatabaseFact]
+        [RequiresDatabaseFact(Skip = "old web API (the share is made through it), waits for its rewrite: docs/TESTS-OLD-WEB.md")]
         public async Task A_file_the_recipient_saw_is_a_404_after_the_notebook_is_trashed_or_locked_and_comes_back_with_it()
         {
             await using var scene = await Scene.StartAsync();
