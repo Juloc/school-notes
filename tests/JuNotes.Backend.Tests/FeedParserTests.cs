@@ -115,6 +115,6 @@ namespace JuNotes.Backend.Tests
         [InlineData("a &lt;script&gt;alert(1)")]
         [InlineData("a <img src=x onerror=alert(1)")]
         [InlineData("1 < 2 and more")]
-        public void Plain_leaves_no_angle_bracket(string html) => Assert.DoesNotContain('<', FeedParser.Plain(html));
+        public void Plain_leaves_no_angle_bracket(string html) => Assert.DoesNotContain('<', FeedParser.Plain(html)!);
     }
 }
