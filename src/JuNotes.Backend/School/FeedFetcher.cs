@@ -55,7 +55,7 @@ namespace JuNotes.Backend.School
                     }
                 }
 
-                return System.Text.Encoding.UTF8.GetString(buffer.GetBuffer(), 0, (int)buffer.Length);
+                return System.Text.Encoding.UTF8.GetString(buffer.GetBuffer(), 0, (int)buffer.Length).TrimStart('\uFEFF');
             }
             catch (HttpRequestException error)
             {

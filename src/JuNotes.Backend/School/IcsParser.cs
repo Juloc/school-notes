@@ -16,9 +16,16 @@ namespace JuNotes.Backend.School
             var events = new List<IcsEvent>();
             var skipped = 0;
             Dictionary<string, (Dictionary<string, string> Parameters, string Value)>? current = null;
+            var calendar = false;
 
             foreach (var line in Unfold(text))
             {
+                if (line.Equals("BEGIN:VCALENDAR", StringComparison.OrdinalIgnoreCase))
+                {
+                    calendar = true;
+                    continue;
+                }
+
                 if (line.Equals("BEGIN:VEVENT", StringComparison.OrdinalIgnoreCase))
                 {
                     current = new Dictionary<string, (Dictionary<string, string>, string)>(StringComparer.OrdinalIgnoreCase);
@@ -49,7 +56,8 @@ namespace JuNotes.Backend.School
                 }
             }
 
-            return new Result(events, skipped);
+            // A login page or an error page is not an empty calendar: it must not wipe the timetable that is stored.
+            return calendar ? new Result(events, skipped) : throw new FeedFetchException("The answer is not a calendar.");
         }
 
         // A line that continues on the next one starts with a space or a tab there.

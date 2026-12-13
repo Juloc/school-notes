@@ -51,7 +51,7 @@ namespace JuNotes.Backend.Tests
         [InlineData("")]
         [InlineData("not xml")]
         [InlineData("<html><body>captive portal</body></html>")]
-        public void Anything_else_gives_nothing(string text) => Assert.Empty(FeedParser.Parse(text));
+        public void Anything_else_is_a_failure_not_an_empty_feed(string text) => Assert.Throws<FeedFetchException>(() => FeedParser.Parse(text));
 
         [Fact]
         public void A_doctype_with_an_external_entity_is_not_followed()
