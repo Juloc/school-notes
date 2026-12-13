@@ -456,6 +456,33 @@ namespace JuNotes.Backend.Tests
             Assert.Equal(1, await scene.PushAsync(scene.AsCleo, Row("page", PageTwo, Shared, """{"sort":"g"}""")));
         }
 
+        [RequiresDatabaseFact]
+        public async Task A_writer_cannot_move_the_file_of_a_page_to_another_place_or_rewrite_an_object_that_names_a_file_but_may_trash_and_delete()
+        {
+            await using var scene = await Scene.StartAsync();
+            var pdf = FileCover.ToString();
+            await scene.PushAsync(scene.AsAda, Row("page", PageTwo, Shared, $$$"""{"sort":"b","heading":"Seite zwei","content":{"type":"pdf","assetID":"{{{pdf}}}","pageIndex":2}}"""));
+            await scene.PushAsync(scene.AsAda, Row("object", New(98), PageOne, $$$"""{"type":"image","assetID":"{{{pdf}}}","x":1,"y":1,"width":10,"height":10}"""));
+            await scene.ShareAsync(Shared, scene.Cleo, "write");
+
+            // the id is the same, the place is not: under `paper` instead of `content`, or with another page of the PDF
+            Assert.Equal(0, await scene.PushAsync(scene.AsCleo, Row("page", PageTwo, Shared, $$$"""{"sort":"b","paper":{"assetID":"{{{pdf}}}"}}""")));
+            Assert.Equal(0, await scene.PushAsync(scene.AsCleo, Row("page", PageTwo, Shared, $$$"""{"sort":"b","content":{"type":"pdf","assetID":"{{{pdf}}}","pageIndex":3}}""")));
+            // the same subtree in another order of keys and numbers written another way is the same
+            Assert.Equal(1, await scene.PushAsync(scene.AsCleo, Row("page", PageTwo, Shared, $$$"""{"heading":"Neu","sort":"b","content":{"pageIndex":2.0,"assetID":"{{{pdf.ToUpperInvariant()}}}","type":"pdf"}}""")));
+
+            // an object that names a file is not rewritten (nor moved to a text); deleting it is allowed
+            Assert.Equal(0, await scene.PushAsync(scene.AsCleo, Row("object", New(98), PageOne, """{"type":"text","text":"statt des Bildes","x":1,"y":1,"width":10,"height":10}""")));
+            Assert.Equal(0, await scene.PushAsync(scene.AsCleo, Row("object", New(98), PageOne, $$$"""{"type":"image","assetID":"{{{pdf}}}","x":50,"y":50,"width":10,"height":10}""")));
+            Assert.Equal(1, await scene.PushAsync(scene.AsCleo, Gone("object", New(98), PageOne)));
+            Assert.True((await scene.RowAsync("object", New(98)))!.Value.Deleted);
+
+            // a page without a file may be trashed and deleted by her
+            Assert.Equal(1, await scene.PushAsync(scene.AsCleo, Row("page", New(99), Shared, """{"sort":"x","trashedAt":"2026-12-01T08:00:00Z"}""")));
+            Assert.Equal(1, await scene.PushAsync(scene.AsCleo, Gone("page", New(99), Shared)));
+            Assert.True((await scene.RowAsync("page", New(99)))!.Value.Deleted);
+        }
+
         // ---------- files ----------
 
         [RequiresDatabaseFact]
