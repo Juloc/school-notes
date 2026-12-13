@@ -56,3 +56,11 @@ overrules is changed here.
 23. **Dev tags publish too:** a tag `vX.Y.Z-dev.N` must equal `<Version>` (`1.0.0-dev.1`) and builds and pushes like a release tag, so the store can be tried before 1.0.
 24. **The store gives no shared sync token:** a fresh instance starts without `Sync__Token`; the iPad pairs with its own key.
 25. **Covers get twelve templates as an additive style** (`style = "template"`, `template`, `title` in the cover JSON; the server draws the same SVG as the iPad in `CoverArt`), because the owner approved the mockup and the `/api/v1` contract only grows: an old app reads the unknown style as a gradient.
+
+## 11 Dec 2026 (pairing pages, slice 6)
+
+26. **The iPad's sign-in window is the server page `/app-login?state=&challenge=`**, not a fragment of the old web app: the base's own sign-in with return comes first, then one button; the path and query are the contract with `Pairing.signInURL`.
+27. **The button is the confirmation of a pairing (base decisions 465/466)**: the services `MakeAppPairingCode` and `MakePairingCode` declare a step-up and their forms name the purpose, so the five-minute session rule and the fresh code of the second factor of 3a are gone; the PKCE challenge still binds the code to the app.
+28. **The hand-back to `junotes://paired` is a stopgap (C-14)**: the kit refuses every address scheme but http, https and mailto, so the page builds the one fixed address itself (`AppHandBack`, shape-checked code and state) and answers with a `Refresh` header plus a link; the base chief is asked for a part.
+29. **`/devices` lists only the person's own devices (name, last seen)**; removing one or all goes through a question page whose button is the confirmation, and another person's device is a 404 like an unknown one.
+30. **The old rule "only a session of the last five minutes may connect an app" (`SignedInJustNowAsync`) was dropped on purpose and the method removed**: the press of the button is the confirmation (base decisions 465/466); the accepted risk is that an unattended, signed-in browser can pair a device, which the person sees under Devices and can remove.

@@ -32,6 +32,11 @@ namespace JuNotes.Backend.Tests
             ["GET /files/export"] = "file answer (stopgap): the ZIP of the person's own notebooks; session and notes.read in FileAnswer, one export per person at a time, 2 GB cap",
         };
 
+        private static readonly string[] PairingPages =
+        [
+            "GET /app-login", "POST /app-login", "GET /devices", "POST /devices", "GET /devices/{id:guid}/remove", "POST /devices/{id:guid}/remove", "GET /devices/remove-all", "POST /devices/remove-all",
+        ];
+
         // The files of the kit the base maps itself (Pwa.MapPwa, Assets.Map, MapAccent): plain files, nothing private.
         private static readonly string[] KitFiles =
         [
@@ -129,6 +134,10 @@ namespace JuNotes.Backend.Tests
                 accounted.AddRange(AllowedOutsideTheBase.Keys);
 
                 Assert.Equal([V1Door.Prefix], options.Doors.Select(door => door.Prefix));
+
+                // The pages that connect an iPad (the app's sign-in window and the devices) are found as pages of the base, with their posts (a page that overrides Post).
+                Assert.All(PairingPages,
+                    key => { Assert.Contains(key, accounted); Assert.Contains(key, mapped); });
 
                 var stray = Unaccounted(mapped, accounted, InTheDoor);
                 Assert.True(stray.Count == 0, "Mapped, but not a page or service of the base, not the /api/v1 door and not in the allow list: " + string.Join("; ", stray));

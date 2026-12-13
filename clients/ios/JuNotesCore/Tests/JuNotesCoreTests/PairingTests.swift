@@ -74,7 +74,8 @@ struct PairingRulesTests {
 
     @Test func theSignInWindowOpensTheAppLoginOfTheServer() {
         let url = Pairing.signInURL(server: URL(string: "https://notes.example/old/path?x=1")!, state: "S7ate", challenge: "C4all")
-        #expect(url?.absoluteString == "https://notes.example/#/app-login?state=S7ate&challenge=C4all")
+        #expect(url?.absoluteString == "https://notes.example/app-login?state=S7ate&challenge=C4all")
+        #expect(url?.fragment == nil)
     }
 
     /// The secret of RFC 7636 (appendix B), checked against Python's hashlib; the server tests use the same secret.
