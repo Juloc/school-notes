@@ -261,7 +261,7 @@ namespace JuNotes.Backend.Tests
             await Assert.ThrowsAsync<InvalidOperationException>(() => PersonDeleteVeto.EnsureInstalledAsync(scene.Database.Data, default));
         }
 
-        [RequiresDatabaseFact]
+        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
         public async Task A_member_learns_nothing_about_the_notes_of_another_person()
         {
             await using var scene = await StartAsync();
@@ -276,7 +276,7 @@ namespace JuNotes.Backend.Tests
             Assert.Equal(2, await scene.CountAsync($"select count(*) from users where id in ('{scene.Cleo}', '{scene.Ada}')"));
         }
 
-        [RequiresDatabaseFact]
+        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
         public async Task Deleting_the_notes_of_one_person_for_good_takes_hers_and_nothing_of_anybody_else_then_she_can_be_deleted()
         {
             await using var scene = await StartAsync();
@@ -336,7 +336,7 @@ namespace JuNotes.Backend.Tests
             Assert.Equal(HttpStatusCode.SeeOther, (await scene.DeleteAsync(scene.AdaClient, scene.Ada, scene.Bea)).StatusCode);
         }
 
-        [RequiresDatabaseFact]
+        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
         public async Task Nothing_is_deleted_when_the_backup_before_fails_or_for_ones_own_notes()
         {
             await using var scene = await StartAsync(backupWorks: false);

@@ -4,6 +4,7 @@ using System.Net.Sockets;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Text.Json;
+using JuNotes.Backend.Infrastructure;
 using JuNotes.Integrations.Codex;
 
 // STOPGAP (agent rules C-14): this client, AiHubSettings and the rules below are this app's own until it syncs to base v0.5.0; then switch to its HubAi (the call and the
@@ -23,55 +24,10 @@ namespace JuNotes.Backend.Ai
     public sealed record HubHttp(HttpClient Client)
     {
         // The real client: no redirect, no proxy from the environment, and never to a link-local address (where cloud metadata lives); the rule of the base's HubDirectory.
-        public static HubHttp Create() => new(new HttpClient(new SocketsHttpHandler { AllowAutoRedirect = false, UseProxy = false, ConnectCallback = GuardedConnectAsync, ConnectTimeout = TimeSpan.FromSeconds(5) })
+        public static HubHttp Create() => new(new HttpClient(OutboundGuard.CreateHandler(allowInternal: true))
         {
             Timeout = Timeout.InfiniteTimeSpan,
         });
-
-        internal static bool Allowed(IPAddress address)
-        {
-            if (address.IsIPv4MappedToIPv6)
-            {
-                address = address.MapToIPv4();
-            }
-
-            if (address.Equals(IPAddress.Any) || address.Equals(IPAddress.IPv6Any) || address.IsIPv6Multicast || address.IsIPv6LinkLocal)
-            {
-                return false;
-            }
-
-            if (address.AddressFamily == AddressFamily.InterNetwork)
-            {
-                var bytes = address.GetAddressBytes();
-                if ((bytes[0] == 169 && bytes[1] == 254) || bytes[0] >= 224)
-                {
-                    return false;
-                }
-            }
-
-            return true;
-        }
-
-        private static async ValueTask<Stream> GuardedConnectAsync(SocketsHttpConnectionContext context, CancellationToken ct)
-        {
-            var addresses = (await Dns.GetHostAddressesAsync(context.DnsEndPoint.Host, ct)).Where(Allowed).ToArray();
-            if (addresses.Length == 0)
-            {
-                throw new HttpRequestException("The address of the hub is not allowed.");
-            }
-
-            var socket = new Socket(SocketType.Stream, ProtocolType.Tcp) { NoDelay = true };
-            try
-            {
-                await socket.ConnectAsync(addresses, context.DnsEndPoint.Port, ct);
-                return new NetworkStream(socket, ownsSocket: true);
-            }
-            catch
-            {
-                socket.Dispose();
-                throw;
-            }
-        }
     }
 
     // The hub did not answer a call because the budget of this app is used up for now (or it is rate limited); `ResetsAt` is when it comes back, when the hub said.

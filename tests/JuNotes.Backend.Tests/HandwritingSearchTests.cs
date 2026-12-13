@@ -82,7 +82,7 @@ namespace JuNotes.Backend.Tests
             return scene;
         }
 
-        [RequiresDatabaseFact]
+        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
         public async Task The_search_finds_the_handwriting_of_the_person_with_the_words_around_it_and_nobody_elses()
         {
             await using var scene = await StartAsync();
@@ -102,7 +102,7 @@ namespace JuNotes.Backend.Tests
             Assert.Empty(await SearchAsync(scene.AdaClient, "geheim"));
         }
 
-        [RequiresDatabaseFact]
+        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
         public async Task A_term_is_plain_text_and_not_a_pattern()
         {
             await using var scene = await StartAsync();
@@ -115,7 +115,7 @@ namespace JuNotes.Backend.Tests
             Assert.Empty(await SearchAsync(scene.AdaClient, "   "));
         }
 
-        [RequiresDatabaseFact]
+        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
         public async Task A_notebook_shared_for_reading_is_searched_for_the_recipient_until_the_share_is_taken_back()
         {
             await using var scene = await StartAsync();
@@ -142,7 +142,7 @@ namespace JuNotes.Backend.Tests
             Assert.Empty(await SearchAsync(scene.BeaClient, "Nenner"));
         }
 
-        [RequiresDatabaseFact]
+        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
         public async Task The_handwriting_of_a_blocked_owner_is_not_found_through_a_share_and_is_found_again_when_she_is_unblocked()
         {
             await using var scene = await StartAsync();

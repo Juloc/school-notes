@@ -7,10 +7,10 @@ namespace JuNotes.Frontend.Service.Library
 {
     public sealed record SubjectCard(Guid Id, string Name, int Notebooks);
 
-    public sealed record LibraryStart(IReadOnlyList<NotebookCard> Recent, IReadOnlyList<SubjectCard> Subjects, IReadOnlyList<NotebookCard> Loose, IReadOnlyList<NotebookCard> Shared, DateTimeOffset? LastSynced, int Devices);
+    public sealed record LibraryStart(IReadOnlyList<NotebookCard> Recent, IReadOnlyList<SubjectCard> Subjects, IReadOnlyList<NotebookCard> Loose, int LooseTotal, IReadOnlyList<NotebookCard> Shared, int SharedTotal, DateTimeOffset? LastSynced, int Devices);
 
     /// <summary>
-    /// The start page of the library: the notebooks edited last, the subjects with the number of their notebooks, the notebooks without a subject, the notebooks shared with the person, and when a
+    /// The start page of the library: the notebooks edited last, the subjects with the number of their notebooks, the first 24 notebooks without a subject and the first 24 shared with the person (with their totals; the rest is on /loose and /shared, LIST-01), and when a
     /// device last synced. Only the person's own rows and live shares (<see cref="LibraryAccess"/>). A read, but Execute: it goes through the old readers of the app, which have their own connection
     /// (PERF-02: the page that calls it declares its budget with that reason).
     /// </summary>
@@ -31,10 +31,11 @@ namespace JuNotes.Frontend.Service.Library
             var known = everything.Select(subject => subject.Id).ToHashSet();
             var recent = own.OrderByDescending(notebook => notebook.Changed).ThenBy(notebook => notebook.Title, StringComparer.CurrentCultureIgnoreCase).Take(Recent).ToList();
             var cards = subjects.Select(subject => new SubjectCard(subject.Id, subject.Name, own.Count(notebook => notebook.SubjectId == subject.Id))).ToList();
-            var loose = own.Where(notebook => notebook.SubjectId is not { } s || !known.Contains(s)).OrderBy(notebook => notebook.Title, StringComparer.CurrentCultureIgnoreCase).ToList();
+            var loose = NotebookPaging.Slice(own.Where(notebook => notebook.SubjectId is not { } s || !known.Contains(s)), null);
+            var sharedFirst = NotebookPaging.Slice(shared, null);
 
             var list = await devices.ListAsync(c.UserId, c.Ct);
-            return new LibraryStart(recent, cards, loose, shared, list.Max(device => device.LastSeen), list.Count);
+            return new LibraryStart(recent, cards, loose.Notebooks, loose.Total, sharedFirst.Notebooks, sharedFirst.Total, list.Max(device => device.LastSeen), list.Count);
         }
     }
 }

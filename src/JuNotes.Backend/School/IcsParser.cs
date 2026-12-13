@@ -16,9 +16,16 @@ namespace JuNotes.Backend.School
             var events = new List<IcsEvent>();
             var skipped = 0;
             Dictionary<string, (Dictionary<string, string> Parameters, string Value)>? current = null;
+            var calendar = false;
 
             foreach (var line in Unfold(text))
             {
+                if (line.Equals("BEGIN:VCALENDAR", StringComparison.OrdinalIgnoreCase))
+                {
+                    calendar = true;
+                    continue;
+                }
+
                 if (line.Equals("BEGIN:VEVENT", StringComparison.OrdinalIgnoreCase))
                 {
                     current = new Dictionary<string, (Dictionary<string, string>, string)>(StringComparer.OrdinalIgnoreCase);
@@ -49,7 +56,8 @@ namespace JuNotes.Backend.School
                 }
             }
 
-            return new Result(events, skipped);
+            // A login page or an error page is not an empty calendar: it must not wipe the timetable that is stored.
+            return calendar ? new Result(events, skipped) : throw new FeedFetchException("The answer is not a calendar.");
         }
 
         // A line that continues on the next one starts with a space or a tab there.
@@ -140,7 +148,22 @@ namespace JuNotes.Backend.School
             }
             else
             {
-                to = allDay ? from.AddDays(1) : from;
+                if (allDay)
+                {
+                    // 9999-12-31 has no next day: that event is skipped, the import goes on.
+                    try
+                    {
+                        to = NextMidnight(from, defaultZone);
+                    }
+                    catch (ArgumentException)
+                    {
+                        return false;
+                    }
+                }
+                else
+                {
+                    to = from;
+                }
             }
 
             var summary = fields.TryGetValue("SUMMARY", out var title) ? Unescape(title.Value) : "";
@@ -158,7 +181,33 @@ namespace JuNotes.Backend.School
             return true;
         }
 
+        // The end of an all-day event: the next local date at midnight in the zone, so the day of a clock change is 23 or 25 hours long.
+        private static DateTimeOffset NextMidnight(DateTimeOffset day, TimeZoneInfo zone)
+        {
+            var next = DateTime.SpecifyKind(day.DateTime.Date.AddDays(1), DateTimeKind.Unspecified);
+            return new DateTimeOffset(next, zone.GetUtcOffset(next));
+        }
+
+        // One bad value skips its event (it counts as skipped); it never stops the whole file.
         private static bool TryTime(Dictionary<string, string> parameters, string value, TimeZoneInfo defaultZone, out DateTimeOffset time, out bool allDay)
+        {
+            try
+            {
+                return ReadTime(parameters, value, defaultZone, out time, out allDay);
+            }
+            catch (Exception failure) when (failure is ArgumentException or InvalidTimeZoneException)
+            {
+                time = default;
+                allDay = false;
+                return false;
+            }
+        }
+
+        // A zone name is letters, digits and a few signs between them: nothing that reaches outside the zone folder ("../", a leading "/").
+        private static bool IsZoneName(string tzid)
+            => tzid.Length is > 0 and <= 80 && !tzid.Contains("..", StringComparison.Ordinal) && !tzid.StartsWith('/') && tzid.All(character => char.IsAsciiLetterOrDigit(character) || character is '/' or '_' or '-' or '+' or ' ' or '.');
+
+        private static bool ReadTime(Dictionary<string, string> parameters, string value, TimeZoneInfo defaultZone, out DateTimeOffset time, out bool allDay)
         {
             time = default;
             allDay = parameters.TryGetValue("VALUE", out var kind) && kind.Equals("DATE", StringComparison.OrdinalIgnoreCase) || value.Length == 8;
@@ -187,7 +236,8 @@ namespace JuNotes.Backend.School
             }
 
             var zone = defaultZone;
-            if (parameters.TryGetValue("TZID", out var tzid))
+            // A TZID that is not a zone name is read like an unknown zone: in the school's own zone, the event is kept.
+            if (parameters.TryGetValue("TZID", out var tzid) && IsZoneName(tzid))
             {
                 try
                 {
