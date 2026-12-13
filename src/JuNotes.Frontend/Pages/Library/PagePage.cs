@@ -33,7 +33,13 @@ namespace JuNotes.Frontend.Pages.Library
 
             page.Add(new El(Tag.P, new Say("lib.page_of", ("n", opened.Number.ToString(System.Globalization.CultureInfo.InvariantCulture)), ("total", opened.Total.ToString(System.Globalization.CultureInfo.InvariantCulture)))).Class("muted"));
             page.Add(Nav(opened));
-            page.Add(new PageImage(opened.Id, "lib.page_alt", large: true));
+            page.Add(new PageImage(opened.Id, "lib.page_alt"));
+            if (opened.IsPdf)
+            {
+                // the picture holds the strokes only: a PDF cannot be drawn into it (PagePicture)
+                page.Add(new El(Tag.P, new T("lib.page_pdf")).Class("muted"));
+            }
+
             page.Add(Nav(opened));
         }
 

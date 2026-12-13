@@ -213,6 +213,49 @@ namespace JuNotes.Backend.Tests
         }
 
         [Fact]
+        public void Characters_xml_does_not_allow_are_dropped_and_an_emoji_stays()
+        {
+            var item = new ObjectInfo(Guid.NewGuid(), "text", 10, 10, 100, 30, 0, "a\uFFFEb\uFFFFc\uD800d\U0001F600e", null, "#336699", 14, 1);
+            var svg = PageRenderer.Svg("pages", "blank", [], [item]);
+            Assert.Contains(">abcd\U0001F600e<", svg, StringComparison.Ordinal);
+            System.Xml.Linq.XDocument.Parse(svg);
+        }
+
+        [Fact]
+        public void The_folder_path_of_a_notebook_walks_up_and_stops_at_a_gap_or_a_circle()
+        {
+            var top = new SubjectInfo(Guid.NewGuid(), "Schule", "#000000", "book", 0, null, false);
+            var sub = top with { Id = Guid.NewGuid(), Name = "Mathe", ParentId = top.Id };
+            var lost = top with { Id = Guid.NewGuid(), Name = "Verwaist", ParentId = Guid.NewGuid() };
+            var byId = new[] { top, sub, lost }.ToDictionary(item => item.Id);
+            Assert.Equal(["Schule", "Mathe"], FolderPath.Names(byId, sub.Id));
+            Assert.Equal(["Verwaist"], FolderPath.Names(byId, lost.Id));
+            Assert.Empty(FolderPath.Names(byId, null));
+            Assert.Empty(FolderPath.Names(byId, Guid.NewGuid()));
+            Assert.Equal("Schule / Mathe", FolderPath.Of(sub, byId));
+            byId[top.Id] = top with { ParentId = sub.Id };
+            Assert.Equal(["Schule", "Mathe"], FolderPath.Names(byId, sub.Id));
+        }
+
+        private sealed class FixedTime(DateTimeOffset now) : TimeProvider
+        {
+            public override DateTimeOffset GetUtcNow() => now;
+        }
+
+        [RequiresDatabaseFact]
+        public async Task The_manifest_takes_its_time_from_the_clock_of_the_app()
+        {
+            await using var scene = await StartAsync();
+            var services = scene.Host.Services;
+            var export = new OpenFormatExport(services.GetRequiredService<Libraries>(), services.GetRequiredService<AssetService>(), new FixedTime(new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero)));
+            using var output = new MemoryStream();
+            Assert.True(await export.WriteAsync(output, scene.AdaId, null, default));
+            output.Position = 0;
+            using var zip = new ZipArchive(output, ZipArchiveMode.Read);
+            Assert.Contains("2026-01-02T03:04:05", Text(zip, "manifest.json"), StringComparison.Ordinal);
+        }
+
+        [Fact]
         public void A_name_for_a_folder_never_leaves_the_folder_and_is_never_empty()
         {
             Assert.Equal("brueche-uebung-1", OpenFormatExport.Slug("Brüche: Übung 1"));
