@@ -64,7 +64,7 @@ namespace JuNotes.Backend.School
 
         // A link is kept only as an absolute http or https address: a javascript: or data: link must never reach a page.
         internal static string? WebLink(string? value)
-            => Uri.TryCreate(value?.Trim(), UriKind.Absolute, out var uri) && (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp) ? uri.AbsoluteUri : null;
+            => Uri.TryCreate(value?.Trim(), UriKind.Absolute, out var uri) && (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp) ? value!.Trim() : null;
 
         private static string? Text(XElement parent, string name) => parent.Elements().FirstOrDefault(element => element.Name.LocalName == name)?.Value.Trim();
 
