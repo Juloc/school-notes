@@ -175,5 +175,20 @@ namespace JuNotes.Backend.Tests
             protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
                 => throw new HttpRequestException("connect to 10.0.0.5:443 refused");
         }
+
+        [RequiresDatabaseFact]
+        public async Task A_nul_character_in_a_text_does_not_fail_the_import()
+        {
+            await using var database = await TestDatabase.CreateCurrentAsync();
+            var fetcher = new FakeFetcher();
+            fetcher.Answers[TimetableUrl] = Calendar(Lesson("1", "20261119T080000", "Mathe\0matik"));
+            var service = Service(database, fetcher, new SchoolOptions { TimetableIcsUrl = TimetableUrl });
+
+            var status = await service.ImportAsync(CancellationToken.None);
+
+            Assert.Null(status.LastError);
+            var store = new SchoolStore(database.Data);
+            Assert.Equal("Mathematik", Assert.Single(await store.EventsAsync(new DateTimeOffset(2026, 11, 19, 0, 0, 0, TimeSpan.Zero), new DateTimeOffset(2026, 11, 20, 0, 0, 0, TimeSpan.Zero), CancellationToken.None)).Summary);
+        }
     }
 }

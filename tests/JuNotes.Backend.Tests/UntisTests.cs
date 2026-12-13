@@ -181,5 +181,50 @@ namespace JuNotes.Backend.Tests
 
             public Task<byte[]> GetBytesAsync(string url, CancellationToken ct) => throw new FeedFetchException("must not be asked");
         }
+
+        [Theory]
+        [InlineData("""{"id":1,"date":20261323,"startTime":800,"endTime":845}""")]
+        [InlineData("""{"id":1,"date":20261132,"startTime":800,"endTime":845}""")]
+        [InlineData("""{"id":1,"date":20260230,"startTime":800,"endTime":845}""")]
+        [InlineData("""{"id":1,"date":20261123,"startTime":2500,"endTime":2600}""")]
+        [InlineData("""{"id":1,"date":20261123,"startTime":870,"endTime":990}""")]
+        [InlineData("""{"id":"x","date":20261123,"startTime":800,"endTime":845}""")]
+        [InlineData("""{"id":1,"date":"20261123","startTime":800,"endTime":845}""")]
+        [InlineData("""{"id":1,"date":20261123,"startTime":null,"endTime":845}""")]
+        public void A_lesson_with_an_impossible_value_is_skipped_not_fatal(string json)
+            => Assert.Null(UntisClient.Lesson(JsonElement.Parse(json), TimeZoneInfo.FindSystemTimeZoneById("Europe/Berlin")));
+
+        [Theory]
+        [InlineData("""{"id":"x","name":"F","startDate":20261222,"endDate":20270108}""")]
+        [InlineData("""{"id":3,"name":"F","startDate":20261322,"endDate":20270108}""")]
+        [InlineData("""{"id":3,"name":"F","startDate":20261222,"endDate":20270150}""")]
+        public void A_holiday_with_an_impossible_value_is_skipped(string json)
+            => Assert.Null(UntisClient.Holiday(JsonElement.Parse(json), TimeZoneInfo.FindSystemTimeZoneById("Europe/Berlin"), new DateOnly(2026, 11, 20), new DateOnly(2027, 1, 31)));
+
+        [Fact]
+        public async Task A_person_id_that_is_not_a_number_is_a_fetch_failure_not_a_crash()
+        {
+            var handler = new FakeUntis((method, cookie) => method == "authenticate" ? """{"result":{"sessionId":"S3SS","personType":5,"personId":"x"}}""" : Answer(method, cookie));
+
+            await Assert.ThrowsAsync<FeedFetchException>(() => Client(handler).FetchAsync(new DateOnly(2026, 11, 20), new DateOnly(2027, 1, 31), CancellationToken.None));
+        }
+
+        [Fact]
+        public async Task An_answer_over_five_megabytes_is_refused()
+        {
+            var handler = new FakeUntis((_, _) => "{\"result\":\"" + new string('x', FeedFetcher.MaxBytes + 10) + "\"}");
+
+            var failure = await Assert.ThrowsAsync<FeedFetchException>(() => Client(handler).FetchAsync(new DateOnly(2026, 11, 20), new DateOnly(2027, 1, 31), CancellationToken.None));
+
+            Assert.Contains("zu große", failure.Message, StringComparison.Ordinal);
+        }
+
+        [Fact]
+        public void The_holiday_ends_at_the_next_local_midnight_over_the_clock_change()
+        {
+            var holiday = UntisClient.Holiday(JsonElement.Parse("""{"id":3,"name":"Herbst","startDate":20261024,"endDate":20261025}"""), TimeZoneInfo.FindSystemTimeZoneById("Europe/Berlin"), new DateOnly(2026, 10, 1), new DateOnly(2026, 12, 1));
+
+            Assert.Equal(new DateTimeOffset(2026, 10, 26, 0, 0, 0, TimeSpan.FromHours(1)), holiday!.End);
+        }
     }
 }
