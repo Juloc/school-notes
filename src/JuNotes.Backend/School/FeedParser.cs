@@ -18,20 +18,17 @@ namespace JuNotes.Backend.School
             }
             catch (System.Xml.XmlException)
             {
-                return [];
+                // Not a feed (a login page, a portal): an error, so the news that are stored stay.
+                throw new FeedFetchException("The answer is not a news feed.");
             }
 
-            var root = document.Root;
-            if (root is null)
-            {
-                return [];
-            }
+            var root = document.Root ?? throw new FeedFetchException("The answer is not a news feed.");
 
             return root.Name.LocalName switch
             {
                 "rss" => root.Descendants().Where(element => element.Name.LocalName == "item").Select(Rss).OfType<NewsItem>().ToList(),
                 "feed" => root.Elements().Where(element => element.Name.LocalName == "entry").Select(Atom).OfType<NewsItem>().ToList(),
-                _ => [],
+                _ => throw new FeedFetchException("The answer is not a news feed."),
             };
         }
 

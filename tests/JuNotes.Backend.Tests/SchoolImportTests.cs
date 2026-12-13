@@ -79,6 +79,28 @@ namespace JuNotes.Backend.Tests
         }
 
         [RequiresDatabaseFact]
+        public async Task A_login_page_instead_of_the_files_keeps_the_old_data_and_sets_the_error()
+        {
+            await using var database = await TestDatabase.CreateCurrentAsync();
+            var fetcher = new FakeFetcher();
+            var service = Service(database, fetcher);
+            fetcher.Answers[TimetableUrl] = Calendar(Lesson("1", "20261119T080000", "Mathematik"));
+            fetcher.Answers[NewsUrl] = "<rss><channel><item><title>A</title></item></channel></rss>";
+            await service.ImportAsync(CancellationToken.None);
+
+            fetcher.Answers[TimetableUrl] = "<html><body>Please sign in</body></html>";
+            fetcher.Answers[NewsUrl] = "<html><body>Please sign in</body></html>";
+            var status = await service.ImportAsync(CancellationToken.None);
+
+            Assert.Equal(1, await database.CountAsync("calendar_events"));
+            Assert.Equal(1, await database.CountAsync("school_news"));
+            Assert.Contains("Stundenplan", status.LastError);
+            Assert.Contains("Schul-News", status.LastError);
+            Assert.Equal(1, status.EventCount);
+            Assert.Equal(1, status.NewsCount);
+        }
+
+        [RequiresDatabaseFact]
         public async Task One_failing_source_does_not_stop_the_other()
         {
             await using var database = await TestDatabase.CreateCurrentAsync();

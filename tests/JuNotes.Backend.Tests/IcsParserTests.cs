@@ -129,10 +129,15 @@ namespace JuNotes.Backend.Tests
         }
 
         [Fact]
-        public void Garbage_gives_no_events_and_no_crash()
+        public void Garbage_is_a_failure_not_an_empty_calendar()
         {
-            Assert.Empty(IcsParser.Parse("this is not a calendar", Berlin).Events);
-            Assert.Empty(IcsParser.Parse("", Berlin).Events);
+            Assert.Throws<FeedFetchException>(() => IcsParser.Parse("this is not a calendar", Berlin));
+            Assert.Throws<FeedFetchException>(() => IcsParser.Parse("", Berlin));
+            Assert.Throws<FeedFetchException>(() => IcsParser.Parse("<html><body>Login</body></html>", Berlin));
         }
+
+        [Fact]
+        public void A_calendar_without_events_is_an_empty_calendar()
+            => Assert.Empty(IcsParser.Parse("BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n", Berlin).Events);
     }
 }

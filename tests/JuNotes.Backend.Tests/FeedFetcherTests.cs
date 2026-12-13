@@ -32,6 +32,16 @@ namespace JuNotes.Backend.Tests
         }
 
         [Fact]
+        public async Task A_utf8_byte_order_mark_is_dropped()
+        {
+            var body = new byte[] { 0xEF, 0xBB, 0xBF }.Concat("BEGIN:VCALENDAR"u8.ToArray()).ToArray();
+
+            var text = await Fetcher(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(body) }).GetStringAsync("https://u.example/c.ics", CancellationToken.None);
+
+            Assert.Equal("BEGIN:VCALENDAR", text);
+        }
+
+        [Fact]
         public async Task An_error_status_is_explained()
         {
             var error = await Assert.ThrowsAsync<FeedFetchException>(() => Fetcher(_ => new HttpResponseMessage(HttpStatusCode.Forbidden)).GetStringAsync("https://u.example/c.ics", CancellationToken.None));
