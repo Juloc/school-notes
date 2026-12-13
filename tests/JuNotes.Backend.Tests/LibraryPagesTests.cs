@@ -273,6 +273,39 @@ namespace JuNotes.Backend.Tests
         }
 
         [RequiresDatabaseFact]
+        public async Task Another_persons_id_as_the_cursor_of_a_list_starts_at_the_top_of_the_own_list_and_shows_none_of_theirs()
+        {
+            var scene = await StartAsync();
+            try
+            {
+                var looseA = Guid.Parse("62000000-0000-0000-0000-0000000000a1");
+                var looseB = Guid.Parse("62000000-0000-0000-0000-0000000000b1");
+                var sharedB = Guid.Parse("62000000-0000-0000-0000-0000000000b2");
+                await PushAsync(scene, scene.A, "ada", Row("notebook", looseA, null, """{"title":"Lose-Eigen","type":"pages","template":"ruled","createdAt":"2026-11-12T08:00:00Z"}"""));
+                await PushAsync(scene, scene.B, "ben", Row("notebook", looseB, null, """{"title":"Lose-Fremd","type":"pages","template":"ruled","createdAt":"2026-11-12T08:00:00Z"}"""),
+                    Row("notebook", sharedB, null, """{"title":"Geteilt-Fremd","type":"pages","template":"ruled","createdAt":"2026-11-12T08:00:00Z"}"""));
+                var (_, share) = await scene.Host.Services.GetRequiredService<ShareStore>().CreateAsync(scene.B, sharedB, scene.A, ShareModes.Read, default);
+                Assert.NotNull(share);
+
+                // B's notebook ids, and one of A's own lists' ids on another list, are not in the list asked: the list starts at the top
+                var loose = await BodyAsync(scene.AClient, $"/loose?after={looseB}");
+                Assert.Contains("Lose-Eigen", loose, StringComparison.Ordinal);
+                Assert.DoesNotContain("Lose-Fremd", loose, StringComparison.Ordinal);
+                var shared = await BodyAsync(scene.AClient, $"/shared?after={looseB}");
+                Assert.Contains("Geteilt-Fremd", shared, StringComparison.Ordinal);
+                Assert.DoesNotContain("Lose-Fremd", shared, StringComparison.Ordinal);
+                var subject = await BodyAsync(scene.AClient, $"/subjects/{SubjectA}?after={NotebookB}");
+                Assert.Contains("Heft-Alpha", subject, StringComparison.Ordinal);
+                Assert.DoesNotContain("Heft-Beta", subject, StringComparison.Ordinal);
+                Assert.DoesNotContain("Lose-Eigen", await BodyAsync(scene.AClient, $"/shared?after={looseA}"), StringComparison.Ordinal);
+            }
+            finally
+            {
+                await EndAsync(scene);
+            }
+        }
+
+        [RequiresDatabaseFact]
         public async Task Fifty_loose_notebooks_come_out_over_three_pages_without_loss_or_repeat_and_the_start_page_links_to_all()
         {
             var scene = await StartAsync();
