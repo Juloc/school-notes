@@ -276,17 +276,17 @@ namespace JuNotes.Backend.Tests
             Assert.DoesNotContain(response.Headers, header => header.Key == "Set-Cookie");
         }
 
-        // ---------- the five addresses are accounted for ----------
+        // ---------- the six addresses are accounted for (the sixth is the face of a notebook for the library: own or shared notebook only, 404 for a foreign or locked one) ----------
 
         [Fact]
-        public void The_five_addresses_are_in_the_allow_list_of_the_endpoint_test_with_a_reason_and_nothing_else_of_the_files_is()
+        public void The_six_addresses_are_in_the_allow_list_of_the_endpoint_test_with_a_reason_and_nothing_else_of_the_files_is()
         {
             foreach (var route in FileEndpoints.Routes)
             {
                 Assert.True(EndpointListTests.AllowedOutsideTheBase.ContainsKey(route), route + " is mapped by the file answer but not in the allow list");
             }
 
-            Assert.Equal(5, FileEndpoints.Routes.Count);
+            Assert.Equal(6, FileEndpoints.Routes.Count);
             Assert.Equal(FileEndpoints.Routes.Order(StringComparer.Ordinal), EndpointListTests.AllowedOutsideTheBase.Keys.Where(key => key.Contains("/files/", StringComparison.Ordinal)).Order(StringComparer.Ordinal));
         }
 
