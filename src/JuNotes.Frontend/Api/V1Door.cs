@@ -13,7 +13,9 @@ using JuNotes.Backend.School;
 using JuNotes.Backend.Library;
 using JuNotes.Backend.Service;
 using JuNotes.Frontend.Admin;
-using JuNotes.Integrations.Codex;
+using Base.Web;
+using Base.Web.Settings;
+using JuNotes.Frontend.Ai;
 using JuNotes.Integrations.Paperless;
 
 namespace JuNotes.Frontend.Api
@@ -120,11 +122,15 @@ namespace JuNotes.Frontend.Api
 
         private sealed record AiSwitchRequest(bool? Enabled);
 
+        // The person's own switch, the one of the base (HubAi.EnabledKey): on only when it was switched on. Not "available": a missing hub does not turn the profiles away.
+        private static async Task<bool> AiIsOnAsync(SettingsStore settings, Guid person, CancellationToken ct) =>
+            (await settings.GetAllAsync(person, ct)).TryGetValue(HubAi.EnabledKey, out var value) && value == "true";
+
         // Off for this person: no AI at all, whatever else would allow it.
         private static async ValueTask<object?> AiMustBeOn(EndpointFilterInvocationContext invocation, EndpointFilterDelegate next)
         {
             var context = invocation.HttpContext;
-            if (PersonId(context) is { } person && !await context.RequestServices.GetRequiredService<AiSwitch>().IsOnAsync(person, context.RequestAborted))
+            if (PersonId(context) is { } person && !await AiIsOnAsync(context.RequestServices.GetRequiredService<SettingsStore>(), person, context.RequestAborted))
             {
                 return Results.Problem("Die KI ist für dein Konto ausgeschaltet. Du kannst sie unter Einstellungen wieder einschalten.", statusCode: 403);
             }
@@ -323,16 +329,16 @@ namespace JuNotes.Frontend.Api
             });
 
             // The switch for all AI functions of the person (PLAN-1.0 D3), additive: the app reads and sets its own person's.
-            secured.MapGet("/me/ai", async (HttpContext context, AiSwitch ai, CancellationToken ct) =>
-                Json(new { enabled = PersonId(context) is not { } person || await ai.IsOnAsync(person, ct) }));
-            secured.MapPut("/me/ai", async (AiSwitchRequest body, HttpContext context, AiSwitch ai, AuditStore audit, CancellationToken ct) =>
+            secured.MapGet("/me/ai", async (HttpContext context, SettingsStore settings, CancellationToken ct) =>
+                Json(new { enabled = PersonId(context) is not { } person || await AiIsOnAsync(settings, person, ct) }));
+            secured.MapPut("/me/ai", async (AiSwitchRequest body, HttpContext context, SettingsStore settings, AuditStore audit, CancellationToken ct) =>
             {
                 if (PersonId(context) is not { } person || body.Enabled is not { } enabled)
                 {
                     return Results.Problem("There is no person to set it for, or no value.", statusCode: 409);
                 }
 
-                await ai.SetAsync(person, enabled, ct);
+                await settings.SetAsync(person, HubAi.EnabledKey, enabled ? "true" : "false", ct);
                 await audit.AddAsync(OwnerOf(context).Person?.Name ?? "app", enabled ? "ai.switched_on" : "ai.switched_off", context.ClientIp(), null, ct);
                 return Json(new { enabled });
             });
@@ -353,13 +359,9 @@ namespace JuNotes.Frontend.Api
                 {
                     return Results.Problem(error.Message, statusCode: error.StatusCode);
                 }
-                catch (CodexUnavailableException)
+                catch (AiFailedException)
                 {
-                    return Results.Problem("Die KI ist auf dem Server noch nicht eingerichtet.", statusCode: 503);
-                }
-                catch (CodexFailedException error)
-                {
-                    return Results.Problem(error.Message, statusCode: 502);
+                    return Results.Problem("Die KI hat keine brauchbare Antwort gegeben.", statusCode: 502);
                 }
             });
 

@@ -14,7 +14,7 @@ using JuNotes.Backend.Data.Sync;
 using JuNotes.Backend.Database;
 using JuNotes.Backend.School;
 using JuNotes.Backend.Service;
-using JuNotes.Integrations.Codex;
+using JuNotes.Frontend.Ai;
 using JuNotes.Integrations.Paperless;
 using JuNotes.Workers;
 using Npgsql;
@@ -78,7 +78,6 @@ builder.AddBase(new BaseAppOptions("notes", "School Notes", typeof(Program).Asse
     // The contract with the iPad app: the instance token, no session (SEC-07).
     Doors = [new ApiDoor(V1Door.Prefix, V1Door.CheckAsync, V1Door.MaxBodyBytes)],
 });
-builder.Services.AddSingleton<CodexLoginSession>();
 // A connection of its own without a time limit for what may take long on a big table (the schema upgrade and the giving of old rows to their owner).
 var maintenanceConnection = new NpgsqlConnectionStringBuilder(builder.Configuration.GetConnectionString("JuNotes")) { CommandTimeout = 0, ApplicationName = "notes-maintenance", MaxPoolSize = 2 };
 var maintenance = new MaintenanceData(Base.Data.Database.Create(maintenanceConnection.ConnectionString, builder.Configuration["BASE_DB_PASSWORD_FILE"]));
@@ -91,9 +90,8 @@ builder.Services.AddSingleton<FreshSecondFactor>();
 builder.Services.AddSingleton<ISecurityLog, SecurityLog>();
 builder.Services.AddSingleton<PersonNotes>();
 builder.Services.AddSingleton<JuNotes.Frontend.Service.Library.LibraryAccess>();
-builder.Services.AddSingleton<AiSwitch>();
-builder.Services.AddSingleton<AiHubSettings>();
-builder.Services.AddSingleton<JuNotes.Backend.Ai.IHubSettings>(provider => provider.GetRequiredService<AiHubSettings>());
+// The AI only through the base's HubAi (AI-01); the learning helper of the iPad door is ours.
+builder.Services.AddSingleton<LearningService>();
 builder.Services.AddSingleton<BackupSettings>();
 builder.Services.AddSingleton<JuNotes.Backend.Backup.IBackupMirrorSource>(provider => provider.GetRequiredService<BackupSettings>());
 builder.Services.AddSingleton<DriveSignIns>();
@@ -154,7 +152,6 @@ app.MapFileAnswers();
 // app.MapDevicesAdminApi(); // becomes a service in slice 6 (BASE-MOVE.md): unmapped for now; in 1.x an unmapped door is safe, a mapped one is unguarded.
 // app.MapAdminApi(); // becomes a service in slice 6 (BASE-MOVE.md): unmapped for now; in 1.x an unmapped door is safe, a mapped one is unguarded.
 // app.MapBackupSettingsApi(); // becomes a service in slice 6 (BASE-MOVE.md): unmapped for now; in 1.x an unmapped door is safe, a mapped one is unguarded.
-// app.MapAiHubApi(); // becomes a service in slice 6 (BASE-MOVE.md): unmapped for now; in 1.x an unmapped door is safe, a mapped one is unguarded.
 app.MapGet("/health/live", () => Results.Ok());
 app.MapGet("/health/ready", async (HealthService health, CancellationToken ct) => await health.IsReadyAsync(ct) ? Results.Ok() : Results.StatusCode(503));
 
