@@ -18,8 +18,8 @@ namespace JuNotes.Backend.School
             XDocument document;
             try
             {
-                // The feed comes from outside: no external entities, nothing is loaded from anywhere.
-                using var reader = open(new System.Xml.XmlReaderSettings { XmlResolver = null, DtdProcessing = System.Xml.DtdProcessing.Parse });
+                // The feed comes from outside: a DOCTYPE is refused (DtdProcessing.Prohibit, so no entity is expanded or fetched) and no resolver is set.
+                using var reader = open(new System.Xml.XmlReaderSettings { XmlResolver = null, DtdProcessing = System.Xml.DtdProcessing.Prohibit });
                 document = XDocument.Load(reader, LoadOptions.None);
             }
             catch (System.Xml.XmlException)

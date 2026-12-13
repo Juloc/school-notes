@@ -53,14 +53,10 @@ namespace JuNotes.Backend.Tests
         [InlineData("<html><body>captive portal</body></html>")]
         public void Anything_else_is_a_failure_not_an_empty_feed(string text) => Assert.Throws<FeedFetchException>(() => FeedParser.Parse(text));
 
-        [Fact]
-        public void A_doctype_with_an_external_entity_is_not_followed()
-        {
-            // Entity expansion from outside must not read files or reach the network.
-            var items = FeedParser.Parse("""<?xml version="1.0"?><!DOCTYPE rss [<!ENTITY x SYSTEM "file:///etc/passwd">]><rss><channel><item><title>&x;</title></item></channel></rss>""");
-
-            Assert.DoesNotContain(items, item => item.Title.Contains("root:", StringComparison.Ordinal));
-        }
+        [Theory]
+        [InlineData("""<?xml version="1.0"?><!DOCTYPE rss [<!ENTITY x SYSTEM "file:///etc/passwd">]><rss><channel><item><title>&x;</title></item></channel></rss>""")]
+        [InlineData("""<?xml version="1.0"?><!DOCTYPE rss [<!ENTITY a "aaaa"><!ENTITY b "&a;&a;&a;&a;">]><rss><channel><item><title>&b;</title></item></channel></rss>""")]
+        public void A_doctype_is_refused_so_no_entity_is_read_or_expanded(string xml) => Assert.Throws<FeedFetchException>(() => FeedParser.Parse(xml));
 
         [Fact]
         public void A_feed_in_latin1_is_read_from_its_declaration()
