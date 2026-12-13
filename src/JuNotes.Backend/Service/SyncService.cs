@@ -381,26 +381,30 @@ namespace JuNotes.Backend.Service
 
             // what stands in the table for the ids and parents named here: kind, parent, owner
             var named = candidates.SelectMany(index => new[] { changes[index].Id, changes[index].ParentId ?? Guid.Empty }).Where(id => id != Guid.Empty).Distinct().ToArray();
-            var rows = new Dictionary<Guid, (string Kind, Guid? Parent, Guid? Owner, string? Payload)>();
+            // (the key is kind and id: the table allows one id under several kinds, and a change is judged by the row of its own kind)
+            var rows = new Dictionary<(string Kind, Guid Id), (Guid? Parent, Guid? Owner, string? Payload)>();
             await using (var found = new NpgsqlCommand("select id, kind, parent_id, owner_id, case when kind = 'page' then payload::text end from entities where id = any($1::uuid[])", connection, transaction))
             {
                 found.Parameters.Add(new NpgsqlParameter { Value = named, NpgsqlDbType = NpgsqlDbType.Array | NpgsqlDbType.Uuid });
                 await using var reader = await found.ExecuteReaderAsync(ct);
                 while (await reader.ReadAsync(ct))
                 {
-                    rows[reader.GetGuid(0)] = (reader.GetString(1), reader.IsDBNull(2) ? null : reader.GetGuid(2), reader.IsDBNull(3) ? null : reader.GetGuid(3), reader.IsDBNull(4) ? null : reader.GetString(4));
+                    rows[(reader.GetString(1), reader.GetGuid(0))] = (reader.IsDBNull(2) ? null : reader.GetGuid(2), reader.IsDBNull(3) ? null : reader.GetGuid(3), reader.IsDBNull(4) ? null : reader.GetString(4));
                 }
             }
 
             // the pages in such notebooks (in the table, and the ones this batch makes) with the owner of their notebook
             var pages = new Dictionary<Guid, Guid>();
-            foreach (var (id, row) in rows)
+            foreach (var ((kind, id), row) in rows)
             {
-                if (row.Kind == EntityKinds.Page && row.Parent is { } notebook && notebooks.TryGetValue(notebook, out var notebookOwner) && row.Owner == notebookOwner)
+                if (kind == EntityKinds.Page && row.Parent is { } notebook && notebooks.TryGetValue(notebook, out var notebookOwner) && row.Owner == notebookOwner)
                 {
                     pages[id] = notebookOwner;
                 }
             }
+
+            // another kind under the id of a change: nothing is written there
+            bool OtherKindStands(SyncChange change) => rows.Keys.Any(key => key.Id == change.Id && key.Kind != change.Kind);
 
             // pages first, so the strokes of the same batch find them
             foreach (var index in candidates.Where(index => changes[index].Kind == EntityKinds.Page))
@@ -413,13 +417,13 @@ namespace JuNotes.Backend.Service
 
                 // A file the page names stays as the owner has it: a new page names none, and a page that exists keeps exactly the files it names (a writer neither adds one nor drops
                 // the PDF or the scan under the page).
-                if (!SameFiles(change.Payload, rows.TryGetValue(change.Id, out var stored) && stored.Kind == EntityKinds.Page ? stored.Payload : null))
+                if (OtherKindStands(change) || !SameFiles(change.Payload, rows.TryGetValue((EntityKinds.Page, change.Id), out var stored) ? stored.Payload : null))
                 {
                     continue;
                 }
 
-                // a page that exists has to be in such a notebook of the same owner already (no taking pages out of other places), and no other kind may stand under the id
-                if (rows.TryGetValue(change.Id, out var existing) && !(existing.Kind == EntityKinds.Page && pages.TryGetValue(change.Id, out var current) && current == owner))
+                // a page that exists has to be in such a notebook of the same owner already (no taking pages out of other places)
+                if (rows.ContainsKey((EntityKinds.Page, change.Id)) && !(pages.TryGetValue(change.Id, out var current) && current == owner))
                 {
                     continue;
                 }
@@ -431,13 +435,13 @@ namespace JuNotes.Backend.Service
             foreach (var index in candidates.Where(index => changes[index].Kind is EntityKinds.Stroke or EntityKinds.PageObject))
             {
                 var change = changes[index];
-                if (change.ParentId is not { } page || !pages.TryGetValue(page, out var owner) || NamesAFile(change.Payload))
+                if (change.ParentId is not { } page || !pages.TryGetValue(page, out var owner) || NamesAFile(change.Payload) || OtherKindStands(change))
                 {
                     continue;
                 }
 
-                // a row that exists has to be of this kind, of this owner and on a page of such a notebook already
-                if (rows.TryGetValue(change.Id, out var existing) && !(existing.Kind == change.Kind && existing.Owner == owner && existing.Parent is { } at && pages.ContainsKey(at)))
+                // a row that exists has to be of this owner and on a page of such a notebook already
+                if (rows.TryGetValue((change.Kind, change.Id), out var existing) && !(existing.Owner == owner && existing.Parent is { } at && pages.ContainsKey(at)))
                 {
                     continue;
                 }

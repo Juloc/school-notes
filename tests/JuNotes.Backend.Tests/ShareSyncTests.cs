@@ -437,6 +437,25 @@ namespace JuNotes.Backend.Tests
             Assert.Equal(1, await scene.PushAsync(scene.AsAda, Row("page", New(96), Shared, """{"sort":"d"}""")));
         }
 
+        [RequiresDatabaseFact]
+        public async Task An_id_that_stands_under_two_kinds_is_not_written_by_a_writer_whichever_kind_she_names()
+        {
+            await using var scene = await Scene.StartAsync();
+            await scene.ShareAsync(Shared, scene.Cleo, "write");
+            // Ada's own rows: a page and an object under the one id
+            Assert.Equal(2, await scene.PushAsync(scene.AsAda,
+                Row("page", New(97), Shared, """{"sort":"e"}"""),
+                Row("object", New(97), PageOne, """{"type":"text","text":"Hallo","x":1,"y":1,"width":10,"height":10}""")));
+
+            Assert.Equal(0, await scene.PushAsync(scene.AsCleo, Row("page", New(97), Shared, """{"sort":"f"}""")));
+            Assert.Equal(0, await scene.PushAsync(scene.AsCleo, Row("object", New(97), PageOne, """{"type":"text","text":"Neu","x":1,"y":1,"width":10,"height":10}""")));
+            Assert.Equal(0, await scene.PushAsync(scene.AsCleo, Gone("object", New(97), PageOne)));
+            Assert.Equal("e", (await scene.PullAllAsync(scene.Ada)).Changes.Single(record => record.Kind == "page" && record.Id == New(97)).Payload!.Value.GetProperty("sort").GetString());
+            Assert.False((await scene.RowAsync("object", New(97)))!.Value.Deleted);
+            // a page that has an id of its own is still written
+            Assert.Equal(1, await scene.PushAsync(scene.AsCleo, Row("page", PageTwo, Shared, """{"sort":"g"}""")));
+        }
+
         // ---------- files ----------
 
         [RequiresDatabaseFact]
