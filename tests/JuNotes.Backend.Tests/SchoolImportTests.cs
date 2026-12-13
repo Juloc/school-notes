@@ -157,5 +157,23 @@ namespace JuNotes.Backend.Tests
             Assert.True(events.Single(item => item.Summary == "Englisch").Cancelled);
             Assert.True(events.Single(item => item.Summary == "Studientag").AllDay);
         }
+
+        [Fact]
+        public async Task The_status_text_of_a_network_failure_has_no_detail()
+        {
+            var handler = new ThrowingHandler();
+            var fetcher = new FeedFetcher(new HttpClient(handler));
+            var service = new SchoolImportService(new SchoolOptions { TimetableIcsUrl = TimetableUrl }, fetcher, new SchoolStore(Npgsql.NpgsqlDataSource.Create("Host=127.0.0.1;Port=1;Database=x")), TimeProvider.System, NullLogger<SchoolImportService>.Instance);
+
+            var status = await service.ImportAsync(CancellationToken.None);
+
+            Assert.Equal("Stundenplan: The server could not be reached.", status.LastError);
+        }
+
+        private sealed class ThrowingHandler : HttpMessageHandler
+        {
+            protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+                => throw new HttpRequestException("connect to 10.0.0.5:443 refused");
+        }
     }
 }

@@ -69,7 +69,9 @@ namespace JuNotes.Backend.Tests
 
             var error = await Assert.ThrowsAsync<FeedFetchException>(() => failing.GetStringAsync("https://u.example/c.ics", CancellationToken.None));
 
-            Assert.Contains("could not be reached", error.Message);
+            Assert.Equal("The server could not be reached.", error.Message);
+            Assert.DoesNotContain("no route", error.Message);
+            Assert.Equal("no route", error.InnerException?.Message);
         }
 
         [Fact]
