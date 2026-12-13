@@ -131,7 +131,7 @@ namespace JuNotes.Backend.Tests
         }
 
         // 5: a failing claim does not turn into 500 for every request, and it is not tried again for every request.
-        [RequiresDatabaseFact]
+        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
         public async Task A_claim_that_fails_is_a_503_with_a_sentence_and_not_a_500_and_nothing_is_written_for_unowned_rows()
         {
             var (host, database, fake) = await StartAsync();

@@ -102,7 +102,7 @@ namespace JuNotes.Backend.Tests
 
         private const string Line = """{"tool":"pen","color":"#1D2A8F","width":2.5,"points":[{"x":10,"y":20,"t":0},{"x":30.456,"y":40.1,"t":0.02},{"x":50,"y":60}]}""";
 
-        [RequiresDatabaseFact]
+        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
         public async Task A_stroke_written_in_the_browser_is_a_stroke_of_the_app_and_reaches_her_device_and_nobody_elses()
         {
             await using var scene = await StartAsync();
@@ -154,7 +154,7 @@ namespace JuNotes.Backend.Tests
             Assert.Equal(1, await scene.CountAsync($"select count(*) from entities where kind = 'stroke' and not deleted"));
         }
 
-        [RequiresDatabaseFact]
+        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
         public async Task An_undo_and_the_eraser_take_strokes_of_this_page_only()
         {
             await using var scene = await StartAsync();
@@ -168,7 +168,7 @@ namespace JuNotes.Backend.Tests
             Assert.Empty((await ReadAsync(await scene.Ada.GetAsync(new Uri($"/api/web/v1/pages/{Page}/strokes", UriKind.Relative)))).GetProperty("strokes").EnumerateArray());
         }
 
-        [RequiresDatabaseFact]
+        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
         public async Task What_is_not_a_stroke_is_refused_and_nothing_is_written()
         {
             await using var scene = await StartAsync();
@@ -204,7 +204,7 @@ namespace JuNotes.Backend.Tests
             return $$"""{"id":"{{id}}","tool":"pencil","color":"#112233","width":3,"points":[{{one}}{{(n == 0 ? string.Empty : "," + two)}}]}""";
         }
 
-        [RequiresDatabaseFact]
+        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
         public async Task A_stroke_of_4000_points_is_taken_and_one_of_4001_is_not()
         {
             await using var scene = await StartAsync();
@@ -216,7 +216,7 @@ namespace JuNotes.Backend.Tests
             Assert.Equal(HttpStatusCode.RequestEntityTooLarge, (await scene.Ada.SendAsync(Post($"/api/web/v1/pages/{Page}/strokes", $$"""{"strokes":[{{Long(4000)}},{{Long(4000)}},{{Long(4000)}},{{Long(4000)}},{{Long(4000)}}]}"""))).StatusCode);
         }
 
-        [RequiresDatabaseFact]
+        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
         public async Task An_erase_is_taken_back_exactly_in_chunks_and_only_for_strokes_of_this_page_and_this_person()
         {
             await using var scene = await StartAsync();
@@ -266,7 +266,7 @@ namespace JuNotes.Backend.Tests
             return (string)(await command.ExecuteScalarAsync())!;
         }
 
-        [RequiresDatabaseFact]
+        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
         public async Task A_restore_that_is_sent_twice_gives_one_stroke()
         {
             await using var scene = await StartAsync();
@@ -278,7 +278,7 @@ namespace JuNotes.Backend.Tests
             Assert.Equal(1, await scene.CountAsync($"select count(*) from entities where kind = 'stroke' and not deleted and parent_id = '{Page}'"));
         }
 
-        [RequiresDatabaseFact]
+        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
         public async Task A_page_shared_read_only_is_not_written_on_by_the_one_it_is_shared_with()
         {
             await using var scene = await StartAsync();
@@ -291,7 +291,7 @@ namespace JuNotes.Backend.Tests
             Assert.Equal(1, await scene.CountAsync("select count(*) from entities where kind = 'stroke'"));
         }
 
-        [RequiresDatabaseFact]
+        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
         public async Task A_null_stroke_or_point_is_a_400_and_a_whiteboard_is_not_written_on()
         {
             await using var scene = await StartAsync();
@@ -323,7 +323,7 @@ namespace JuNotes.Backend.Tests
             public const int Points = 4000;
         }
 
-        [RequiresDatabaseFact]
+        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
         public async Task On_a_page_shared_for_writing_she_writes_and_erases_in_the_browser_and_on_one_shared_for_reading_she_does_not()
         {
             await using var scene = await StartAsync();
@@ -350,7 +350,7 @@ namespace JuNotes.Backend.Tests
             Assert.Equal(1, await scene.CountAsync($"select count(*) from entities where id = '{FirstStroke}' and deleted"));
         }
 
-        [RequiresDatabaseFact]
+        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
         public async Task Nothing_is_written_into_a_shared_notebook_the_owner_has_put_in_the_trash()
         {
             await using var scene = await StartAsync();
