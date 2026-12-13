@@ -4,12 +4,13 @@
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Konscious.Security.Cryptography.Argon2" />
+    <PackageReference Include="Fido2" />
   </ItemGroup>
   <ItemGroup>
     <!-- The numbered SQL scripts of this module travel inside the library (DATA-02) -->
     <EmbeddedResource Include="Migrations\*.sql" LogicalName="migrations/accounts/%(Filename)%(Extension)" />
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="..\Base.Data\Base.Data.csproj" />
+    <ProjectReference Include="..\Base.Service\Base.Service.csproj" />
   </ItemGroup>
 </Project>

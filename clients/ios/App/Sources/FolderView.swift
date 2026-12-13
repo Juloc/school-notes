@@ -363,7 +363,7 @@ struct FolderEditorSheet: View {
                 } footer: {
                     Text("Ohne eigenes Cover zeigt der Ordner seine Farbe und sein Symbol.")
                 }
-                if customCover { CoverEditor(cover: $cover, aspect: 1.35) }
+                if customCover { CoverEditor(cover: $cover, aspect: 1.35, templates: false) }
             }
             .navigationTitle(target.folder == nil ? (isSubject ? "Neues Fach" : "Neuer Ordner") : "Bearbeiten")
             .navigationBarTitleDisplayMode(.inline)
@@ -449,7 +449,7 @@ struct NotebookEditorSheet: View {
                 } footer: {
                     Text("Ohne eigenes Cover zeigt das Heft seine erste Seite.")
                 }
-                if customCover { CoverEditor(cover: $cover) }
+                if customCover { CoverEditor(cover: $cover, title: title) }
             }
             .navigationTitle("Name und Cover")
             .navigationBarTitleDisplayMode(.inline)

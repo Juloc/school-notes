@@ -1,6 +1,8 @@
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using Base.Accounts;
+using Base.Service;
 
 namespace Base.Web.Settings;
 
@@ -32,6 +34,18 @@ public sealed record SettingRule(string Key, SettingScope Scope, Func<JsonElemen
 
     public static SettingRule Int(string key, SettingScope scope, int min, int max) => new(key, scope, v =>
         v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out var n) && n >= min && n <= max ? n.ToString() : null);
+
+    /// <summary>A whole number of 64 bits (a size in bytes, a count that outgrows an int), stored as it is written.</summary>
+    public static SettingRule Long(string key, SettingScope scope, long min, long max) => new(key, scope, v =>
+        v.ValueKind == JsonValueKind.Number && v.TryGetInt64(out var n) && n >= min && n <= max ? n.ToString(System.Globalization.CultureInfo.InvariantCulture) : null);
+
+    /// <summary>A colour as <c>#rrggbb</c> (0.5.1, COLOR-01), stored in lower case.</summary>
+    public static SettingRule Colour(string key, SettingScope scope) => new(key, scope, v =>
+        v.ValueKind == JsonValueKind.String && v.GetString() is { Length: 7 } s && s[0] == '#' && s.Skip(1).All(char.IsAsciiHexDigit) ? Write(w => w.WriteStringValue(s.ToLowerInvariant())) : null);
+
+    /// <summary>The name of a time zone the system knows (<see cref="Zones.IsKnown"/>), stored as it is written.</summary>
+    public static SettingRule Zone(string key, SettingScope scope) => new(key, scope, v =>
+        v.ValueKind == JsonValueKind.String && v.GetString() is { } s && Zones.IsKnown(s) ? Write(w => w.WriteStringValue(s)) : null);
 
     /// <summary>A short text without control characters.</summary>
     public static SettingRule Text(string key, SettingScope scope, int max) => new(key, scope, v =>
@@ -65,11 +79,29 @@ public sealed class SettingRules
 
     public SettingRule? Find(SettingScope scope, string key) => _rules.GetValueOrDefault((scope, key));
 
-    /// <summary>The settings every app has: language and light or dark per person, the trusted proxies for the installation.</summary>
+    /// <summary>The setting of an app that takes people in by itself (<see cref="BaseAppOptions.Registration"/>, decision 401): one of the four words of <see cref="RegistrationWords"/>; the rule is not there for any other app.</summary>
+    public static IReadOnlyList<SettingRule> OfRegistration => [SettingRule.OneOf(RegistrationPolicy.SettingKey, SettingScope.Instance, [.. RegistrationWords.All])];
+
+    /// <summary>The two settings of the file part (decision 407, FILE-01), only for an app that sets <see cref="BaseAppOptions.Files"/>: the largest file and the space of a person, in megabytes. They are changed on <c>/settings/installation</c>.</summary>
+    public static IReadOnlyList<SettingRule> OfFiles =>
+    [
+        SettingRule.Int(FileRules.MaxMbKey, SettingScope.Instance, 1, FileRules.MaxMbLimit),
+        SettingRule.Int(FileRules.QuotaMbKey, SettingScope.Instance, 1, FileRules.QuotaMbLimit),
+    ];
+
+    /// <summary>The settings every app has: language, light or dark, the own colour (0.5.1) and the time zone (1.0) per person, the trusted proxies and the address of the app (for passkeys) for the installation, and those of the AI (<see cref="HubAi.Rules"/>).</summary>
     public static IReadOnlyList<SettingRule> OfTheBase =>
     [
         SettingRule.OneOf("lang", SettingScope.Person, "de", "en", "system"),
         SettingRule.OneOf("scheme", SettingScope.Person, "auto", "light", "dark"),
+        SettingRule.Colour("accent", SettingScope.Person),
+        SettingRule.OneOf("density", SettingScope.Person, "app", "compact", "normal", "airy"),     // the person's density wins over the app's; "app" gives it back (COLOR-01)
+        SettingRule.OneOf(Zones.Key, SettingScope.Person, [Zones.Device, .. Zones.Offered]),
+        SettingRule.Zone(Zones.DeviceKey, SettingScope.Person),
+        SettingRule.Zone(Zones.Key, SettingScope.Instance),
+        new(PasskeySite.SettingKey, SettingScope.Instance, PasskeySite.NormalizeSetting),       // the address of the app, the one thing passkeys are bound to (AUTH-17): an origin with a host name, nothing else
         SettingRule.TextList(ProxyTrust.SettingKey, SettingScope.Instance, maxItems: 20, maxLength: 50, itemOk: s => ProxyTrust.TryParseNetwork(s, out _)),
+        SettingRule.Int(AiChangeJob.KeepDaysKey, SettingScope.Instance, AiChangeJob.MinKeepDays, AiChangeJob.MaxKeepDays),         // how many days the archive and the changes of an AI are kept (TOOL-06)
+        .. HubAi.Rules,
     ];
 }

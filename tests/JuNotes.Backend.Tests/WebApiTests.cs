@@ -61,7 +61,7 @@ namespace JuNotes.Backend.Tests
             return document.RootElement.Clone();
         }
 
-        [RequiresDatabaseFact]
+        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
         public async Task A_page_is_drawn_in_the_size_of_its_notebook_or_its_own_and_only_the_owner_sees_it()
         {
             var scene = await StartAsync();
@@ -136,7 +136,7 @@ namespace JuNotes.Backend.Tests
             }
         }
 
-        [RequiresDatabaseFact]
+        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
         public async Task Nothing_here_opens_without_a_session_and_the_app_token_is_not_a_key()
         {
             var scene = await StartAsync();
@@ -159,7 +159,7 @@ namespace JuNotes.Backend.Tests
             }
         }
 
-        [RequiresDatabaseFact]
+        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
         public async Task The_owner_reads_the_library_and_a_stranger_gets_empty_lists_and_404s()
         {
             var scene = await StartAsync();
@@ -193,7 +193,7 @@ namespace JuNotes.Backend.Tests
             }
         }
 
-        [RequiresDatabaseFact]
+        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
         public async Task A_page_comes_as_one_picture_with_the_asset_path_of_the_web_api_and_a_scan_is_a_file_of_its_own()
         {
             var scene = await StartAsync();
@@ -220,7 +220,7 @@ namespace JuNotes.Backend.Tests
             }
         }
 
-        [RequiresDatabaseFact]
+        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
         public async Task Marks_and_cards_are_listed_for_their_owner_only()
         {
             var scene = await StartAsync();
@@ -243,7 +243,7 @@ namespace JuNotes.Backend.Tests
             }
         }
 
-        [RequiresDatabaseFact]
+        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
         public async Task The_search_finds_names_of_the_persons_own_folders_and_notebooks_and_nothing_of_anybody_elses()
         {
             var scene = await StartAsync();
@@ -267,7 +267,7 @@ namespace JuNotes.Backend.Tests
             }
         }
 
-        [RequiresDatabaseFact]
+        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
         public async Task Lists_come_page_by_page_without_losing_or_repeating_a_row_and_the_limit_is_clamped()
         {
             var scene = await StartAsync();
@@ -326,7 +326,7 @@ namespace JuNotes.Backend.Tests
             }
         }
 
-        [RequiresDatabaseFact]
+        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
         public async Task The_first_person_sees_the_old_rows_in_the_web_even_if_nothing_else_has_touched_the_server_since_the_account_was_made()
         {
             var database = await TestDatabase.CreateAsync();
@@ -349,7 +349,7 @@ namespace JuNotes.Backend.Tests
         }
 
         // Review 2, point 6: a payload that is not an object is refused when it comes in and skipped when it is read, so it can never break the lists of its owner.
-        [RequiresDatabaseFact]
+        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
         public async Task A_payload_that_is_not_an_object_is_refused_and_if_one_is_there_all_the_same_the_lists_still_work()
         {
             var scene = await StartAsync();

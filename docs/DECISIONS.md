@@ -41,3 +41,29 @@ overrules is changed here.
 16. **Timetable: both ways in 1.0**, the iCal link and the text of the QR code; the owner says the school allows it.
 17. **Rehearsal before 1.0: seed data only**, then a backup of the live database right before installing.
 18. **Store image and install block (2026-12-11):** the store installs it from `ghcr.io/juloc/school-notes` with the install block in `store/install.json`; a GitHub workflow builds and pushes that image on every version tag, dev tags (`-dev.N`) included. Reason: the docker app's store runs the image by digest, and the owner decided on 2026-12-11 that GitHub builds public images.
+
+## 5 Dec 2026 (lead, during the move)
+
+19. **A person is refused deletion only when they own notes or files; their devices alone do not block it** and are revoked in the same step, because a
+    device without notes protects nothing and a refused delete would keep a gone person's token alive.
+20. **Tests stay on xunit 2 until the owner decides** (moving to xunit.v3 like the base is a package change); `global.json` has no test runner line.
+
+## 11 Dec 2026 (lead, during the move)
+
+21. **Microsoft.Bcl.Cryptography is pinned to the patched 10.0.16** (transitive pinning in `Directory.Packages.props`), because 10.0.2, which the token
+    library brings, has a high advisory (GHSA-jhxf-6qff-p2jg) and breaks the build; the base pins it the same way, and no new package comes in.
+22. **The image is called `school-notes`** (`ghcr.io/juloc/school-notes`), like the repository and the store service (C-18).
+23. **Dev tags publish too:** a tag `vX.Y.Z-dev.N` must equal `<Version>` (`1.0.0-dev.1`) and builds and pushes like a release tag, so the store can be tried before 1.0.
+24. **The store gives no shared sync token:** a fresh instance starts without `Sync__Token`; the iPad pairs with its own key.
+25. **Covers get twelve templates as an additive style** (`style = "template"`, `template`, `title` in the cover JSON; the server draws the same SVG as the iPad in `CoverArt`), because the owner approved the mockup and the `/api/v1` contract only grows: an old app reads the unknown style as a gradient.
+
+## 11 Dec 2026 (pairing pages, slice 6)
+
+26. **The iPad's sign-in window is the server page `/app-login?state=&challenge=`**, not a fragment of the old web app: the base's own sign-in with return comes first, then one button; the path and query are the contract with `Pairing.signInURL`.
+27. **The button is the confirmation of a pairing (base decisions 465/466)**: the services `MakeAppPairingCode` and `MakePairingCode` declare a step-up and their forms name the purpose, so the five-minute session rule and the fresh code of the second factor of 3a are gone; the PKCE challenge still binds the code to the app.
+28. **The hand-back to `junotes://paired` is a stopgap (C-14)**: the kit refuses every address scheme but http, https and mailto, so the page builds the one fixed address itself (`AppHandBack`, shape-checked code and state) and answers with a `Refresh` header plus a link; the base chief is asked for a part.
+29. **`/devices` lists only the person's own devices (name, last seen)**; removing one or all goes through a question page whose button is the confirmation, and another person's device is a 404 like an unknown one.
+30. **The old rule "only a session of the last five minutes may connect an app" (`SignedInJustNowAsync`) was dropped on purpose and the method removed**: the press of the button is the confirmation (base decisions 465/466); the accepted risk is that an unattended, signed-in browser can pair a device, which the person sees under Devices and can remove.
+31. **The library pages read through `LibraryAccess` and the old readers, as Execute services, not through the request's connection**, because the readers (own and shared, handwriting search) are tested and filter by owner; rewriting them as base SQL now would repeat that security work. Each page declares its `[Budget]` with that reason (PERF-02).
+32. **A notebook's face is drawn on the server (`/files/notebooks/{id}/face`, an SVG) and shown as the tile picture**, because the kit's tile takes an image address and a cover of colours has no file; one function is `CoverArt.Svg`, the twelve templates.
+33. **A notebook locked on the iPad (Face ID) shows on the web as a tile with a lock and its title, no cover picture; opening it or one of its pages or files gives a plain "locked on the iPad" page (200, no content) for the owner, title search leaves it out, and for anybody it is shared with it does not exist (404)**, because the lock means the notebook is not opened without the owner at the device (chief's decision, 12 Dec).

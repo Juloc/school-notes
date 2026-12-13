@@ -92,6 +92,7 @@ namespace JuNotes.Backend.Service
             services.AddSingleton<NotebookHistory>();
             services.AddSingleton<OpenFormatExport>();
             services.AddSingleton<HandwritingSearch>();
+            services.AddSingleton<LibraryActivity>();
             services.AddSingleton<HealthService>();
             services.AddSingleton<SyncService>();
             services.AddSingleton(new SyncAccess(configuration["Sync:Token"]));
