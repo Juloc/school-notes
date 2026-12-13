@@ -67,6 +67,12 @@ namespace JuNotes.Backend.School
             try
             {
                 using var response = await client.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, limit.Token);
+                if ((int)response.StatusCode is >= 300 and < 400)
+                {
+                    // Redirects are never followed (the target could be an inner address); a fixed text.
+                    throw new FeedFetchException("The server redirects; the address must be the final one.");
+                }
+
                 if (!response.IsSuccessStatusCode)
                 {
                     throw new FeedFetchException($"The server answered {(int)response.StatusCode}.");

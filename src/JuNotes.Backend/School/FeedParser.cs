@@ -82,6 +82,13 @@ namespace JuNotes.Backend.School
             // Entities are decoded first, so escaped markup ("&lt;b&gt;") is stripped as well and no tag is left for the page to show.
             var text = System.Net.WebUtility.HtmlDecode(html);
             text = System.Text.RegularExpressions.Regex.Replace(text, "<[^>]*>", " ", System.Text.RegularExpressions.RegexOptions.None, TimeSpan.FromSeconds(1));
+            // A broken tag with no closing ">" is dropped to its end: no "<" stays.
+            var open = text.IndexOf('<', StringComparison.Ordinal);
+            if (open >= 0)
+            {
+                text = text[..open];
+            }
+
             text = System.Text.RegularExpressions.Regex.Replace(text, @"\s+", " ", System.Text.RegularExpressions.RegexOptions.None, TimeSpan.FromSeconds(1)).Trim();
             return text.Length > 600 ? text[..600].TrimEnd() + " …" : text;
         }

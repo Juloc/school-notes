@@ -95,5 +95,51 @@ namespace JuNotes.Backend.Tests
 
             Assert.Equal(body, await Fetcher(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(body) }).GetBytesAsync("https://u.example/f.xml", CancellationToken.None));
         }
+
+        [Theory]
+        [InlineData("127.0.0.1", false)]
+        [InlineData("169.254.169.254", false)]
+        [InlineData("10.1.2.3", false)]
+        [InlineData("172.16.0.1", false)]
+        [InlineData("192.168.1.1", false)]
+        [InlineData("100.64.0.1", false)]
+        [InlineData("::1", false)]
+        [InlineData("fd00::1", false)]
+        [InlineData("::ffff:10.0.0.1", false)]
+        [InlineData("203.0.113.5", true)]
+        public void The_guard_refuses_inner_addresses(string address, bool allowed)
+            => Assert.Equal(allowed, JuNotes.Backend.Infrastructure.OutboundGuard.Allowed(IPAddress.Parse(address)));
+
+        [Theory]
+        [InlineData("127.0.0.1")]
+        [InlineData("169.254.169.254")]
+        [InlineData("10.0.0.5")]
+        public async Task A_feed_that_resolves_to_an_inner_address_is_refused_at_connect_time(string address)
+        {
+            // A real connection through the guarded handler: the host is a literal inner address, so the check on the resolved address must stop it.
+            using var client = new HttpClient(JuNotes.Backend.Infrastructure.OutboundGuard.CreateHandler(allowInternal: false));
+            var error = await Assert.ThrowsAsync<FeedFetchException>(() => new FeedFetcher(client).GetStringAsync($"https://{address}:9/c.ics", CancellationToken.None));
+
+            Assert.Equal("The server could not be reached.", error.Message);
+            Assert.Contains("not allowed", error.InnerException?.Message);
+        }
+
+        [Fact]
+        public async Task A_redirect_is_refused_with_a_fixed_text()
+        {
+            var error = await Assert.ThrowsAsync<FeedFetchException>(() => Fetcher(_ =>
+            {
+                var response = new HttpResponseMessage(HttpStatusCode.Found);
+                response.Headers.Location = new Uri("https://10.0.0.1/x");
+                return response;
+            }).GetStringAsync("https://u.example/c.ics", CancellationToken.None));
+
+            Assert.DoesNotContain("10.0.0.1", error.Message);
+            Assert.Contains("redirect", error.Message);
+        }
+
+        [Fact]
+        public void The_school_clients_do_not_follow_redirects()
+            => Assert.False(JuNotes.Backend.Infrastructure.OutboundGuard.CreateHandler(allowInternal: false).AllowAutoRedirect);
     }
 }

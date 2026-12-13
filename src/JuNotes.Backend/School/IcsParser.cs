@@ -148,7 +148,22 @@ namespace JuNotes.Backend.School
             }
             else
             {
-                to = allDay ? NextMidnight(from, defaultZone) : from;
+                if (allDay)
+                {
+                    // 9999-12-31 has no next day: that event is skipped, the import goes on.
+                    try
+                    {
+                        to = NextMidnight(from, defaultZone);
+                    }
+                    catch (ArgumentException)
+                    {
+                        return false;
+                    }
+                }
+                else
+                {
+                    to = from;
+                }
             }
 
             var summary = fields.TryGetValue("SUMMARY", out var title) ? Unescape(title.Value) : "";
@@ -221,13 +236,9 @@ namespace JuNotes.Backend.School
             }
 
             var zone = defaultZone;
-            if (parameters.TryGetValue("TZID", out var tzid))
+            // A TZID that is not a zone name is read like an unknown zone: in the school's own zone, the event is kept.
+            if (parameters.TryGetValue("TZID", out var tzid) && IsZoneName(tzid))
             {
-                if (!IsZoneName(tzid))
-                {
-                    return false;
-                }
-
                 try
                 {
                     zone = TimeZoneInfo.FindSystemTimeZoneById(tzid);
