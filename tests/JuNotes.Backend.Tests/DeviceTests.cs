@@ -258,7 +258,6 @@ namespace JuNotes.Backend.Tests
             Assert.Equal("0 device(s)", entry.Detail);
         }
 
-<<<<<<< HEAD
         [RequiresDatabaseFact]
         public async Task A_code_made_before_remove_all_no_longer_redeems_and_the_code_of_the_other_person_stays()
         {
@@ -285,10 +284,7 @@ namespace JuNotes.Backend.Tests
             Assert.Equal(1, await scene.CountAsync("pairing_codes"));
         }
 
-        [RequiresDatabaseFact]
-=======
         [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
->>>>>>> origin/build/tests-200
         public async Task Device_tokens_survive_a_new_password_and_a_new_second_factor_and_signing_out_the_other_sessions_on_purpose()
         {
             await using var scene = await Scene.StartAsync();
