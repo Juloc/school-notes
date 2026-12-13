@@ -190,3 +190,39 @@ struct TemplateCoverArt: View {
         put(&c, 150, 125, mode == "big" ? 40 : (mode == "small" ? 22 : 30), .regular, "#3b2f25", 200, anchor: .bottom, design: .serif, italic: true)
     }
 }
+
+/// The name on a plain cover (colour, gradient, picture), in the same three modes and places as `CoverArt` on the server: a label, big, or small at the foot; the ink is white
+/// on a dark colour and dark on a light one.
+struct PlainCoverTitle: View {
+    let title: String
+    /// One of "label", "big", "small".
+    let mode: String
+    let color: String
+
+    var body: some View {
+        Canvas { context, size in
+            guard !title.isEmpty else { return }
+            var c = context
+            c.scaleBy(x: size.width / 300, y: size.height / 400)
+            let ink = CoverTint.luminance(color) < 0.5 ? "#ffffff" : "#1d1a16"
+            switch mode {
+            case "label":
+                c.fill(Path(roundedRect: CGRect(x: 40, y: 250, width: 220, height: 64), cornerRadius: 14), with: .color(.white.opacity(0.92)))
+                put(&c, 150, 291, 26, .bold, "#1d1a16", 196, anchor: .bottom)
+            case "big": put(&c, 28, 340, 56, .heavy, ink, 244)
+            case "small": put(&c, 28, 368, 24, .bold, ink, 244)
+            default: break
+            }
+        }
+        .allowsHitTesting(false)
+    }
+
+    private func fitted(_ size: Double, _ width: Double) -> Double {
+        min(size, max(9, (width / (0.58 * Double(title.count))).rounded(.down)))
+    }
+
+    private func put(_ c: inout GraphicsContext, _ x: Double, _ baseline: Double, _ size: Double, _ weight: Font.Weight, _ hex: String, _ width: Double, anchor: UnitPoint = .bottomLeading) {
+        let s = fitted(size, width)
+        c.draw(Text(title).font(.system(size: s, weight: weight)).foregroundColor(Color(hex: hex)), at: CGPoint(x: x, y: baseline + s * 0.2), anchor: anchor)
+    }
+}

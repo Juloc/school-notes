@@ -15,11 +15,21 @@ enum Choices {
 
 /// The front of a folder or notebook: colour, gradient or her picture, with a pattern and a symbol or emoji on top.
 struct CoverView: View {
-    let cover: Cover
+    let designed: Cover
     var title: String?
+    /// The folder's colour: what a cover without a colour of its own is drawn in (the server takes the same).
+    var fallback: String
 
     @Environment(AppModel.self) private var model
     @State private var picture: UIImage?
+
+    init(cover: Cover, title: String? = nil, fallback: String = Cover.fallbackColor) {
+        designed = cover
+        self.title = title
+        self.fallback = fallback
+    }
+
+    private var cover: Cover { designed.resolved(fallback: fallback) }
 
     var body: some View {
         GeometryReader { proxy in
@@ -27,18 +37,9 @@ struct CoverView: View {
                 background
                 patternLayer
                 glyph(size: proxy.size.width)
-                if let title, !title.isEmpty, cover.style != .template {
-                    VStack {
-                        Spacer()
-                        Text(title)
-                            .font(.system(size: max(11, proxy.size.width * 0.095), weight: .bold, design: .rounded))
-                            .foregroundStyle(.white)
-                            .shadow(color: .black.opacity(0.35), radius: 2, y: 1)
-                            .lineLimit(2)
-                            .multilineTextAlignment(.leading)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(max(8, proxy.size.width * 0.07))
-                    }
+                // A plain cover shows the name only with a mode other than none, drawn as on the web (a template draws its own).
+                if let title, cover.style != .template, let mode = cover.plainTitleMode {
+                    PlainCoverTitle(title: Cover.shownTitle(title), mode: mode, color: cover.colorA)
                 }
             }
             .frame(width: proxy.size.width, height: proxy.size.height)
@@ -68,7 +69,7 @@ struct CoverView: View {
             gradient
         case .template:
             if let id = cover.template, Cover.templates.contains(where: { $0.id == id }) {
-                TemplateCoverArt(template: id, color: cover.colorA, title: title ?? "", mode: cover.titleMode)
+                TemplateCoverArt(template: id, color: cover.colorA, title: Cover.shownTitle(title ?? ""), mode: cover.titleMode)
             } else {
                 gradient // an id this app does not know is drawn as a gradient, like the server does
             }
@@ -146,7 +147,7 @@ struct NotebookCover: View {
         VStack(alignment: .leading, spacing: 8) {
             ZStack(alignment: .topLeading) {
                 if let cover = notebook.cover {
-                    CoverView(cover: cover, title: cover.style == .template ? notebook.title : nil)
+                    CoverView(cover: cover, title: notebook.title, fallback: subject?.color ?? Cover.fallbackColor)
                         .aspectRatio(PageGeometry.width / PageGeometry.height, contentMode: .fit)
                 } else if notebook.locked {
                     Color(.secondarySystemFill)
@@ -216,7 +217,7 @@ struct CoverEditor: View {
                         let chosen = cover.style == .template && cover.template == template.id
                         Button { choose(template: template.id, main: template.main) } label: {
                             VStack(spacing: 4) {
-                                TemplateCoverArt(template: template.id, color: chosen ? cover.colorA : template.main, title: title, mode: chosen ? cover.titleMode : Cover.defaultTitleMode(for: template.id))
+                                TemplateCoverArt(template: template.id, color: chosen ? cover.colorA : template.main, title: Cover.shownTitle(title), mode: chosen ? cover.titleMode : Cover.defaultTitleMode(for: template.id))
                                     .aspectRatio(3.0 / 4.0, contentMode: .fit)
                                     .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                                     .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).stroke(Brand.accent, lineWidth: chosen ? 3 : 0).padding(-3))

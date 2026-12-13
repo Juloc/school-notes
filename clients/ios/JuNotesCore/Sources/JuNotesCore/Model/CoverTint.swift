@@ -73,3 +73,33 @@ extension Cover {
         return Cover.defaultTitleMode(for: template)
     }
 }
+
+extension Cover {
+    /// The longest name a cover shows; the server cuts at the same place (`CoverArt`).
+    public static let maxTitleLength = 40
+
+    /// The name as a cover shows it: trimmed and at most `maxTitleLength` characters as she sees them (an emoji is one).
+    public static func shownTitle(_ title: String) -> String {
+        String(title.trimmingCharacters(in: .whitespacesAndNewlines).prefix(maxTitleLength))
+    }
+
+    /// On a plain cover (colour, gradient, picture) the name shows only when she asked for a mode other than none (I9); the same rule on the shelf, in the editor and on the web.
+    public var plainTitleMode: String? {
+        guard let title, ["label", "big", "small"].contains(title) else { return nil }
+        return title
+    }
+
+    /// A colour as "#rrggbb", or `fallback` when it is not one (a cover without a colour takes the folder's colour, I11).
+    public static func colorOrFallback(_ hex: String, _ fallback: String) -> String {
+        let digits = hex.dropFirst()
+        return hex.hasPrefix("#") && digits.count == 6 && digits.allSatisfy(\.isHexDigit) ? hex : fallback
+    }
+
+    /// The same cover with its colours made safe: the first falls back to `fallback` (the folder's colour), the second to the first.
+    public func resolved(fallback: String) -> Cover {
+        var copy = self
+        copy.colorA = Cover.colorOrFallback(colorA, Cover.colorOrFallback(fallback, Cover.fallbackColor))
+        copy.colorB = Cover.colorOrFallback(colorB, copy.colorA)
+        return copy
+    }
+}
