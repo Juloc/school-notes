@@ -7,7 +7,7 @@ using Npgsql;
 namespace JuNotes.Frontend.Admin
 {
     // A device of a person as the person sees it. Never the token and never its hash.
-    public sealed record DeviceInfo(Guid Id, string Name, DateTimeOffset CreatedAt, DateTimeOffset? LastSeen, string? LastAddress);
+    public sealed record DeviceInfo(Guid Id, string Name, DateTimeOffset CreatedAt, DateTimeOffset? LastSeen);
 
     // What the door needs when a device token is sent: the device and the person it stands for (active, not blocked).
     public sealed record DeviceHit(Guid DeviceId, string DeviceName, Guid PersonId, string PersonName, bool IsAdmin);
@@ -44,22 +44,25 @@ namespace JuNotes.Frontend.Admin
             var expires = now + CodeLifetime;
             await using var connection = await data.OpenConnectionAsync(ct);
             await using var transaction = await connection.BeginTransactionAsync(ct);
-            await using (var sweep = new NpgsqlCommand("delete from pairing_codes where person_id = $1 or expires_at <= $2", connection, transaction))
+            await using (var sweep = new NpgsqlCommand("delete from pairing_codes where expires_at <= $1", connection, transaction))
             {
-                sweep.Parameters.Add(new NpgsqlParameter { Value = person });
                 sweep.Parameters.Add(new NpgsqlParameter { Value = now });
                 await sweep.ExecuteNonQueryAsync(ct);
             }
 
-            await using (var insert = new NpgsqlCommand("insert into pairing_codes (id, person_id, hash, expires_at, created_at, challenge) values ($1, $2, $3, $4, $5, $6)", connection, transaction))
+            // One statement for the person's code (the unique index on person_id): two requests at once cannot make the second fail, the later one replaces the earlier.
+            await using (var upsert = new NpgsqlCommand(
+                "insert into pairing_codes (id, person_id, hash, expires_at, created_at, challenge) values ($1, $2, $3, $4, $5, $6) "
+                + "on conflict (person_id) do update set hash = excluded.hash, expires_at = excluded.expires_at, created_at = excluded.created_at, challenge = excluded.challenge",
+                connection, transaction))
             {
-                insert.Parameters.Add(new NpgsqlParameter { Value = Guid.NewGuid() });
-                insert.Parameters.Add(new NpgsqlParameter { Value = person });
-                insert.Parameters.Add(new NpgsqlParameter { Value = HashOf(code) });
-                insert.Parameters.Add(new NpgsqlParameter { Value = expires });
-                insert.Parameters.Add(new NpgsqlParameter { Value = now });
-                insert.Parameters.Add(new NpgsqlParameter { Value = (object?)challenge ?? DBNull.Value, NpgsqlDbType = NpgsqlTypes.NpgsqlDbType.Text });
-                await insert.ExecuteNonQueryAsync(ct);
+                upsert.Parameters.Add(new NpgsqlParameter { Value = Guid.NewGuid() });
+                upsert.Parameters.Add(new NpgsqlParameter { Value = person });
+                upsert.Parameters.Add(new NpgsqlParameter { Value = HashOf(code) });
+                upsert.Parameters.Add(new NpgsqlParameter { Value = expires });
+                upsert.Parameters.Add(new NpgsqlParameter { Value = now });
+                upsert.Parameters.Add(new NpgsqlParameter { Value = (object?)challenge ?? DBNull.Value, NpgsqlDbType = NpgsqlTypes.NpgsqlDbType.Text });
+                await upsert.ExecuteNonQueryAsync(ct);
             }
 
             await transaction.CommitAsync(ct);
@@ -171,7 +174,7 @@ namespace JuNotes.Frontend.Admin
         // The devices of one person that still work, newest first.
         public async Task<IReadOnlyList<DeviceInfo>> ListAsync(Guid person, CancellationToken ct)
         {
-            await using var command = data.CreateCommand("select id, name, created_at, last_seen, last_address from device_tokens where person_id = $1 and revoked_at is null order by created_at desc, id");
+            await using var command = data.CreateCommand("select id, name, created_at, last_seen from device_tokens where person_id = $1 and revoked_at is null order by created_at desc, id");
             command.Parameters.Add(new NpgsqlParameter { Value = person });
             await using var reader = await command.ExecuteReaderAsync(ct);
             var list = new List<DeviceInfo>();
@@ -181,8 +184,7 @@ namespace JuNotes.Frontend.Admin
                     reader.GetGuid(0),
                     reader.GetString(1),
                     reader.GetFieldValue<DateTimeOffset>(2),
-                    reader.IsDBNull(3) ? null : reader.GetFieldValue<DateTimeOffset>(3),
-                    reader.IsDBNull(4) ? null : reader.GetString(4)));
+                    reader.IsDBNull(3) ? null : reader.GetFieldValue<DateTimeOffset>(3)));
             }
 
             return list;
@@ -245,10 +247,25 @@ namespace JuNotes.Frontend.Admin
                 return null;
             }
 
-            await using var revoke = data.CreateCommand("update device_tokens set revoked_at = $2 where person_id = $1 and revoked_at is null");
-            revoke.Parameters.Add(new NpgsqlParameter { Value = person });
-            revoke.Parameters.Add(new NpgsqlParameter { Value = time.GetUtcNow() });
-            return (await revoke.ExecuteNonQueryAsync(ct), name);
+            // A live pairing code goes with the devices: "remove all" must not leave a code that still pairs a new device.
+            await using var connection = await data.OpenConnectionAsync(ct);
+            await using var transaction = await connection.BeginTransactionAsync(ct);
+            int revoked;
+            await using (var revoke = new NpgsqlCommand("update device_tokens set revoked_at = $2 where person_id = $1 and revoked_at is null", connection, transaction))
+            {
+                revoke.Parameters.Add(new NpgsqlParameter { Value = person });
+                revoke.Parameters.Add(new NpgsqlParameter { Value = time.GetUtcNow() });
+                revoked = await revoke.ExecuteNonQueryAsync(ct);
+            }
+
+            await using (var codes = new NpgsqlCommand("delete from pairing_codes where person_id = $1", connection, transaction))
+            {
+                codes.Parameters.Add(new NpgsqlParameter { Value = person });
+                await codes.ExecuteNonQueryAsync(ct);
+            }
+
+            await transaction.CommitAsync(ct);
+            return (revoked, name);
         }
 
         // The name of a person who exists here, or null.
@@ -296,26 +313,6 @@ namespace JuNotes.Frontend.Admin
 
             var result = text.ToString().TrimEnd();
             return result.Length == 0 ? "Gerät" : result;
-        }
-
-        // The address as shown to the person: the last part is cut off (a device is recognised by its network, not by a full address).
-        public static string? Shorten(string? address)
-        {
-            if (string.IsNullOrEmpty(address))
-            {
-                return null;
-            }
-
-            var slash = address.IndexOf('/', StringComparison.Ordinal);
-            var bare = slash > 0 ? address[..slash] : address;
-            var dot = bare.LastIndexOf('.');
-            if (dot > 0 && !bare.Contains(':', StringComparison.Ordinal))
-            {
-                return bare[..dot] + ".x";
-            }
-
-            var colons = bare.Split(':');
-            return colons.Length > 3 ? string.Join(':', colons.Take(3)) + "::" : bare;
         }
 
         private static string HashOf(string text) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
