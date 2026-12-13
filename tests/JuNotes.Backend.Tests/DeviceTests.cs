@@ -273,6 +273,18 @@ namespace JuNotes.Backend.Tests
         }
 
         [RequiresDatabaseFact]
+        public async Task Two_parallel_new_codes_of_one_person_both_answer_and_leave_one_live_code()
+        {
+            await using var scene = await Scene.StartAsync();
+            var store = new DeviceStore(scene.Database.Data, TimeProvider.System);
+
+            var answers = await Task.WhenAll(Enumerable.Range(0, 2).Select(_ => store.NewCodeAsync(scene.A, default)));
+
+            Assert.Equal(2, answers.Length);
+            Assert.Equal(1, await scene.CountAsync("pairing_codes"));
+        }
+
+        [RequiresDatabaseFact]
         public async Task Device_tokens_survive_a_new_password_and_a_new_second_factor_and_signing_out_the_other_sessions_on_purpose()
         {
             await using var scene = await Scene.StartAsync();

@@ -44,22 +44,25 @@ namespace JuNotes.Frontend.Admin
             var expires = now + CodeLifetime;
             await using var connection = await data.OpenConnectionAsync(ct);
             await using var transaction = await connection.BeginTransactionAsync(ct);
-            await using (var sweep = new NpgsqlCommand("delete from pairing_codes where person_id = $1 or expires_at <= $2", connection, transaction))
+            await using (var sweep = new NpgsqlCommand("delete from pairing_codes where expires_at <= $1", connection, transaction))
             {
-                sweep.Parameters.Add(new NpgsqlParameter { Value = person });
                 sweep.Parameters.Add(new NpgsqlParameter { Value = now });
                 await sweep.ExecuteNonQueryAsync(ct);
             }
 
-            await using (var insert = new NpgsqlCommand("insert into pairing_codes (id, person_id, hash, expires_at, created_at, challenge) values ($1, $2, $3, $4, $5, $6)", connection, transaction))
+            // One statement for the person's code (the unique index on person_id): two requests at once cannot make the second fail, the later one replaces the earlier.
+            await using (var upsert = new NpgsqlCommand(
+                "insert into pairing_codes (id, person_id, hash, expires_at, created_at, challenge) values ($1, $2, $3, $4, $5, $6) "
+                + "on conflict (person_id) do update set hash = excluded.hash, expires_at = excluded.expires_at, created_at = excluded.created_at, challenge = excluded.challenge",
+                connection, transaction))
             {
-                insert.Parameters.Add(new NpgsqlParameter { Value = Guid.NewGuid() });
-                insert.Parameters.Add(new NpgsqlParameter { Value = person });
-                insert.Parameters.Add(new NpgsqlParameter { Value = HashOf(code) });
-                insert.Parameters.Add(new NpgsqlParameter { Value = expires });
-                insert.Parameters.Add(new NpgsqlParameter { Value = now });
-                insert.Parameters.Add(new NpgsqlParameter { Value = (object?)challenge ?? DBNull.Value, NpgsqlDbType = NpgsqlTypes.NpgsqlDbType.Text });
-                await insert.ExecuteNonQueryAsync(ct);
+                upsert.Parameters.Add(new NpgsqlParameter { Value = Guid.NewGuid() });
+                upsert.Parameters.Add(new NpgsqlParameter { Value = person });
+                upsert.Parameters.Add(new NpgsqlParameter { Value = HashOf(code) });
+                upsert.Parameters.Add(new NpgsqlParameter { Value = expires });
+                upsert.Parameters.Add(new NpgsqlParameter { Value = now });
+                upsert.Parameters.Add(new NpgsqlParameter { Value = (object?)challenge ?? DBNull.Value, NpgsqlDbType = NpgsqlTypes.NpgsqlDbType.Text });
+                await upsert.ExecuteNonQueryAsync(ct);
             }
 
             await transaction.CommitAsync(ct);
