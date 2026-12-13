@@ -368,5 +368,57 @@ struct SQLiteStoreTests {
         #expect(try await store.pendingCount() == 0)
         #expect(try await store.cursor() == 0)
     }
+
+    /// I4: the pages of a notebook that goes for good, also those in the trash, and what lies on them, are deleted on the server too.
+    @Test func purgingANotebookDeletesItsPagesStrokesAndObjectsToo() async throws {
+        let store = try store()
+        try await store.put(Notebook(id: uuid(2), title: "Mathe", createdAt: created))
+        try await store.put(Page(id: uuid(5), notebookID: uuid(2), sort: "a"))
+        try await store.put(Page(id: uuid(6), notebookID: uuid(2), sort: "b", trashedAt: created))
+        try await store.put(Stroke(id: uuid(101), points: [StrokePoint(x: 1, y: 2)]), on: uuid(5))
+        try await store.put(PageObject(id: uuid(201), pageID: uuid(6), type: .text, x: 1, y: 1, text: "x"))
+        try await store.index(pageID: uuid(5), notebookID: uuid(2), text: "Bruch")
+        try await store.put(Notebook(id: uuid(3), title: "Deutsch", createdAt: created))
+        try await store.put(Page(id: uuid(7), notebookID: uuid(3), sort: "a"))
+        try await store.markPushed(try await store.pendingChanges(limit: 100).map(\.outboxID))
+
+        try await store.purge(notebook: uuid(2))
+
+        let sent = try await store.pendingChanges(limit: 100).map(\.change)
+        #expect(sent.allSatisfy(\.deleted))
+        #expect(Set(sent.map { "\($0.kind.rawValue):\($0.id)" }) == Set<String>([
+            "notebook:\(uuid(2))", "page:\(uuid(5))", "page:\(uuid(6))", "stroke:\(uuid(101))", "object:\(uuid(201))",
+        ]))
+        #expect(try await store.notebook(id: uuid(2)) == nil)
+        #expect(try await store.trashedPages().isEmpty)
+        #expect(try await store.strokes(pageID: uuid(5)).isEmpty)
+        #expect(try await store.search("Bruch").isEmpty)
+        // the other notebook is untouched
+        #expect(try await store.pages(notebookID: uuid(3)).map(\.id) == [uuid(7)])
+    }
+
+    @Test func aNotebookSharedWithHerIsNotPurgedByHer() async throws {
+        let store = try store()
+        let payload: JSONValue = .object(["title": .string("Brüche"), "createdAt": .string("2026-11-01T08:00:00Z"), "sharedBy": .string("Ada"), "shareMode": .string("write")])
+        try await store.apply([SyncRecord(kind: .notebook, id: uuid(2), payload: payload, seq: 1)], cursor: 1)
+
+        try await store.purge(notebook: uuid(2))
+
+        #expect(try await store.pendingCount() == 0)
+        #expect(try await store.notebook(id: uuid(2)) != nil)
+    }
+
+    /// I5: the trash page of the app lists only what she can restore.
+    @Test func trashedPagesLeaveOutThoseOfSharedNotebooks() async throws {
+        let store = try store()
+        let shared: JSONValue = .object(["title": .string("Brüche"), "createdAt": .string("2026-11-01T08:00:00Z"), "sharedBy": .string("Ada"), "shareMode": .string("write")])
+        try await store.apply([SyncRecord(kind: .notebook, id: uuid(2), payload: shared, seq: 1)], cursor: 1)
+        let theirs = Page(id: uuid(5), notebookID: uuid(2), sort: "a", trashedAt: created)
+        try await store.apply([SyncRecord(kind: .page, id: uuid(5), parentID: uuid(2), payload: theirs.change().payload, seq: 2)], cursor: 2)
+        try await store.put(Notebook(id: uuid(3), title: "Deutsch", createdAt: created))
+        try await store.put(Page(id: uuid(6), notebookID: uuid(3), sort: "a", trashedAt: created))
+
+        #expect(try await store.trashedPages().map(\.id) == [uuid(6)])
+    }
 }
 #endif

@@ -287,7 +287,7 @@ final class AppModel {
     func purgeTrash() async {
         let now = Date()
         for notebook in (try? await store.trashedNotebooks()) ?? [] where Trash.isPurgeable(trashedAt: notebook.trashedAt, now: now) {
-            await write { try await self.store.write(notebook.deletion()) }
+            await write { try await self.store.purge(notebook: notebook.id) }
         }
         for page in (try? await store.trashedPages()) ?? [] where Trash.isPurgeable(trashedAt: page.trashedAt, now: now) {
             await write { try await self.store.write(page.deletion()) }

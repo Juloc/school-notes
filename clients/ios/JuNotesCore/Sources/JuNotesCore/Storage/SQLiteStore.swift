@@ -128,8 +128,33 @@ public actor SQLiteStore: SyncStore {
         }
     }
 
+    /// Shows the change and puts it in the outbox; the caller has the transaction and has checked that the change is allowed.
+    private func enqueue(_ change: SyncChange) throws {
+        try upsert(change, fromServer: false)
+        try database.run("insert into outbox (kind, id, parent_id, payload, deleted) values (?, ?, ?, ?, ?)", values(of: change))
+    }
+
     public func write(_ changes: [SyncChange]) throws {
         for change in changes { try write(change) }
+    }
+
+    /// Deletes a notebook of hers for good (its thirty days in the trash are over): the notebook, all its pages (also those in the trash), their strokes and objects go to the
+    /// server as deletions, and the search text of the pages goes. Deleting only the notebook would leave its pages, strokes and objects on the server for good (I4).
+    /// A notebook that is not hers (shared) is left alone.
+    public func purge(notebook id: UUID) throws {
+        guard let book = try notebook(id: id), !book.isShared else { return }
+        try database.transaction {
+            let pages = try database.query("select id from entities where kind = 'page' and parent_id = ? and deleted = 0", [.text(id.uuidString)]) { $0.text(0).flatMap(UUID.init(uuidString:)) }.compactMap { $0 }
+            for page in pages {
+                for kind in [EntityKind.stroke, .object] {
+                    let children = try database.query("select id from entities where kind = ? and parent_id = ? and deleted = 0", [.text(kind.rawValue), .text(page.uuidString)]) { $0.text(0).flatMap(UUID.init(uuidString:)) }.compactMap { $0 }
+                    for child in children { try enqueue(SyncChange(kind: kind, id: child, parentID: page, payload: nil, deleted: true)) }
+                }
+                try enqueue(SyncChange(kind: .page, id: page, parentID: id, payload: nil, deleted: true))
+            }
+            try database.run("delete from page_text where notebook_id = ?", [.text(id.uuidString)])
+            try enqueue(book.deletion())
+        }
     }
 
     public func put(_ entity: some SyncEntity) throws { try write(entity.change()) }
@@ -162,8 +187,10 @@ public actor SQLiteStore: SyncStore {
     }
 
     /// Every page in the trash, of any notebook (PLAN-1.0 A2).
+    /// Pages of a notebook somebody shared with her are left out: she cannot restore or delete them, and the owner's trash is not hers (I5).
     public func trashedPages() throws -> [Page] {
-        try decoded(kind: .page, parent: nil, filterParent: false).compactMap { try? Page.decode($0) }.filter { $0.trashedAt != nil }
+        let shared = Set(try decoded(kind: .notebook, parent: nil, filterParent: false).compactMap { try? Notebook.decode($0) }.filter(\.isShared).map(\.id))
+        return try decoded(kind: .page, parent: nil, filterParent: false).compactMap { try? Page.decode($0) }.filter { $0.trashedAt != nil && !shared.contains($0.notebookID) }
     }
 
     public func pages(notebookID: UUID, includeTrashed: Bool = false) throws -> [Page] {
