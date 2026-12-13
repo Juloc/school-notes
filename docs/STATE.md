@@ -44,6 +44,8 @@ Full tables (door, rule, code, test) are in the history file under "Für die Sic
 
 ## Not verified
 
+Server tests that still call the gone `/api/web/v1` routes (about 100, plus 5 without `pg_dump` and 1 page budget): see [TESTS-OLD-WEB.md](TESTS-OLD-WEB.md).
+
 The iPad app on a device (never started: Pencil feel, handwriting recognition, document camera, background fetch, the lasso, cover strips, learning view, double page, PDF links, export on device, share handling on the device); sideloading (sign-in in SideStore 0.6.x failed with 503 / ADI -45063, the 0.7.0 alpha was loaded, result open); the app sign-in window on an iPad, the return through the hub, scanning the QR with a camera; Google Drive, Paperless and WebUntis against the real services (stand-ins only; no timetable source exists, the WebUntis client is unchecked against the real school and conflicts with the school's rules); image generation by Codex (covers use the SVG fallback); the hub AI (`/api/ai/v1`) against a real hub; anything with several people on devices; HTTPS and real proxies; Safari, narrow and dark views of the newer pages, screen readers; the SQLite performance tests (run only in the CI's Mac run); the real `pg_restore` test on this machine (six backup tests fail locally because `pg_dump` is 17 and the server 18; the CI runs them).
 
 ## Open points and questions for the owner
