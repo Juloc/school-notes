@@ -39,6 +39,75 @@ namespace JuNotes.Backend.Tests
             }
         }
 
+        // hands out one byte per read, as a slow connection may
+        private sealed class OneByteStream(byte[] content) : Stream
+        {
+            private int _position;
+
+            public override bool CanRead => true;
+
+            public override bool CanSeek => false;
+
+            public override bool CanWrite => false;
+
+            public override long Length => throw new NotSupportedException();
+
+            public override long Position { get => _position; set => throw new NotSupportedException(); }
+
+            public override void Flush()
+            {
+            }
+
+            public override int Read(byte[] buffer, int offset, int count) => Read(buffer.AsSpan(offset, count));
+
+            public override int Read(Span<byte> buffer)
+            {
+                if (_position >= content.Length || buffer.Length == 0)
+                {
+                    return 0;
+                }
+
+                buffer[0] = content[_position++];
+                return 1;
+            }
+
+            public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) => ValueTask.FromResult(Read(buffer.Span));
+
+            public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+            public override void SetLength(long value) => throw new NotSupportedException();
+
+            public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        }
+
+        [Theory]
+        [InlineData("png")]
+        [InlineData("jpeg")]
+        [InlineData("pdf")]
+        public async Task A_file_that_arrives_one_byte_at_a_time_is_still_recognised_by_its_head(string kind)
+        {
+            var service = Service();
+            var id = Guid.NewGuid();
+            var content = kind switch { "png" => Png, "jpeg" => Jpeg, _ => Pdf };
+
+            await service.SaveAsync(id, new OneByteStream(content), CancellationToken.None);
+
+            var (stream, _) = service.Open(id)!.Value;
+            await using (stream)
+            {
+                var copy = new MemoryStream();
+                await stream.CopyToAsync(copy);
+                Assert.Equal(content, copy.ToArray());
+            }
+        }
+
+        [Fact]
+        public async Task A_file_of_the_wrong_kind_that_arrives_one_byte_at_a_time_is_still_refused()
+        {
+            var error = await Assert.ThrowsAsync<AssetException>(() => Service().SaveAsync(Guid.NewGuid(), new OneByteStream("not a file at all"u8.ToArray()), CancellationToken.None));
+            Assert.Equal(415, error.StatusCode);
+        }
+
         [Theory]
         [InlineData("png")]
         [InlineData("pdf")]
