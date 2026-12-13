@@ -245,10 +245,25 @@ namespace JuNotes.Frontend.Admin
                 return null;
             }
 
-            await using var revoke = data.CreateCommand("update device_tokens set revoked_at = $2 where person_id = $1 and revoked_at is null");
-            revoke.Parameters.Add(new NpgsqlParameter { Value = person });
-            revoke.Parameters.Add(new NpgsqlParameter { Value = time.GetUtcNow() });
-            return (await revoke.ExecuteNonQueryAsync(ct), name);
+            // A live pairing code goes with the devices: "remove all" must not leave a code that still pairs a new device.
+            await using var connection = await data.OpenConnectionAsync(ct);
+            await using var transaction = await connection.BeginTransactionAsync(ct);
+            int revoked;
+            await using (var revoke = new NpgsqlCommand("update device_tokens set revoked_at = $2 where person_id = $1 and revoked_at is null", connection, transaction))
+            {
+                revoke.Parameters.Add(new NpgsqlParameter { Value = person });
+                revoke.Parameters.Add(new NpgsqlParameter { Value = time.GetUtcNow() });
+                revoked = await revoke.ExecuteNonQueryAsync(ct);
+            }
+
+            await using (var codes = new NpgsqlCommand("delete from pairing_codes where person_id = $1", connection, transaction))
+            {
+                codes.Parameters.Add(new NpgsqlParameter { Value = person });
+                await codes.ExecuteNonQueryAsync(ct);
+            }
+
+            await transaction.CommitAsync(ct);
+            return (revoked, name);
         }
 
         // The name of a person who exists here, or null.
