@@ -9,7 +9,7 @@ namespace JuNotes.Backend.School
         Task<byte[]> GetBytesAsync(string url, CancellationToken ct);
     }
 
-    public sealed class FeedFetchException(string message) : Exception(message);
+    public sealed class FeedFetchException(string message, Exception? inner = null) : Exception(message, inner);
 
     // Fetches a calendar or a feed. Only https (webcal:// is read as https), at most 5 MB, at most 20 seconds.
     public sealed class FeedFetcher(HttpClient client) : IFeedFetcher
@@ -89,7 +89,8 @@ namespace JuNotes.Backend.School
             }
             catch (HttpRequestException error)
             {
-                throw new FeedFetchException("The server could not be reached: " + error.Message);
+                // A fixed text for the status page; the detail (it may name the host or the address) is in the inner exception, which the import logs.
+                throw new FeedFetchException("The server could not be reached.", error);
             }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested)
             {
