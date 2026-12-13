@@ -241,6 +241,29 @@ namespace JuNotes.Backend.Library
             return (bool)(await command.ExecuteScalarAsync(ct))!;
         }
 
+        // Is this file of the owner used only in locked notebooks (it occurs in at least one and in no unlocked one)? DECISIONS 33: a locked notebook gives no content on the web, also not to its owner,
+        // so such a file is not served by id. A file no notebook uses is not "in a locked notebook" and stays the owner's.
+        public async Task<bool> OnlyInLockedNotebooksAsync(Guid owner, Guid asset, CancellationToken ct)
+        {
+            await using var command = data.CreateCommand("""
+                with refs as (
+                    select n.id as notebook_id from entities n
+                    where n.kind = 'notebook' and n.owner_id = $1 and not n.deleted and lower(n.payload->'cover'->>'assetID') = $2
+                  union
+                    select p.parent_id from entities p
+                    where p.kind = 'page' and p.owner_id = $1 and not p.deleted and (lower(p.payload->'content'->>'assetID') = $2 or lower(p.payload->'paper'->>'assetID') = $2)
+                  union
+                    select p.parent_id from entities o join entities p on p.id = o.parent_id and p.kind = 'page' and p.owner_id = $1
+                    where o.kind = 'object' and o.owner_id = $1 and not o.deleted and not p.deleted and lower(o.payload->>'assetID') = $2),
+                 books as (
+                    select coalesce(n.payload->>'locked', 'false') = 'true' as locked from refs r join entities n on n.id = r.notebook_id and n.kind = 'notebook' and n.owner_id = $1 and not n.deleted)
+                select exists (select 1 from books where locked) and not exists (select 1 from books where not locked)
+                """);
+            command.Parameters.Add(new NpgsqlParameter { Value = owner });
+            command.Parameters.Add(new NpgsqlParameter { Value = asset.ToString("D") });
+            return (bool)(await command.ExecuteScalarAsync(ct))!;
+        }
+
         // Whose file this is, when it occurs in a notebook that is shared with this person (the owner has to hold the file; the answer is nothing for any other file).
         public async Task<Guid?> OwnerOfSharedAssetAsync(Guid recipient, Guid asset, CancellationToken ct)
         {

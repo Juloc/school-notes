@@ -340,6 +340,7 @@ lib.shared_by = · shared by {name}
 lib.notebooks_n.one = {n} notebook
 lib.notebooks_n.other = {n} notebooks
 lib.page_alt = The page as a picture
+lib.page_pdf = This page is a PDF that you see on the iPad. Only what you wrote on it shows here.
 lib.locked_short = Locked
 lib.locked.title = Locked on the iPad
 lib.locked.text = This notebook is locked on the iPad. Open it there.

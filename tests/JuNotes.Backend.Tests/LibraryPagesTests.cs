@@ -1,5 +1,7 @@
+using System.IO.Compression;
 using System.Net;
 using System.Text.Json;
+using JuNotes.Backend.Assets;
 using JuNotes.Backend.Data.Sync;
 using JuNotes.Backend.Library;
 using JuNotes.Backend.Service;
@@ -225,6 +227,105 @@ namespace JuNotes.Backend.Tests
                 Assert.NotNull((await shares.CreateAsync(scene.B, lockedB, scene.A, ShareModes.Read, default)).Share);
                 Assert.DoesNotContain("Beta-Gesperrt", await BodyAsync(scene.AClient, "/"), StringComparison.Ordinal);
                 await NotFoundAsync(scene.AClient, $"/notebooks/{lockedB}", $"/pages/{lockedPageB}", $"/files/pages/{lockedPageB}", $"/files/notebooks/{lockedB}/face");
+            }
+            finally
+            {
+                await EndAsync(scene);
+            }
+        }
+
+        private static readonly byte[] Jpeg = [0xFF, 0xD8, 0xFF, 0xE0, 0, 16, (byte)'J', (byte)'F', (byte)'I', (byte)'F', 0, 1, 1, 0, 0, 1, 0, 1];
+
+        // L2 (DECISIONS 33): a locked notebook gives no content on the web, also not to its owner: no export of it, and a file only locked notebooks use is a 404 by id.
+        [RequiresDatabaseFact]
+        public async Task A_locked_notebook_is_not_exported_and_a_file_only_locked_notebooks_use_is_a_404_for_its_owner()
+        {
+            var scene = await StartAsync();
+            try
+            {
+                var lockedBook = Guid.Parse("60000000-0000-0000-0000-0000000000a5");
+                var lockedPage = Guid.Parse("60000000-0000-0000-0000-0000000000a6");
+                var onlyLocked = Guid.Parse("60000000-0000-0000-0000-0000000000f1");
+                var both = Guid.Parse("60000000-0000-0000-0000-0000000000f2");
+                var loose = Guid.Parse("60000000-0000-0000-0000-0000000000f3");
+                var ofB = Guid.Parse("60000000-0000-0000-0000-0000000000f4");
+                var assets = scene.Host.Services.GetRequiredService<AssetService>();
+                foreach (var (file, owner) in new[] { (onlyLocked, scene.A), (both, scene.A), (loose, scene.A), (ofB, scene.B) })
+                {
+                    Assert.True(await assets.SaveAsync(file, new MemoryStream(Jpeg), owner, default));
+                }
+
+                await PushAsync(scene, scene.A, "ada",
+                    Row("notebook", lockedBook, null, """{"title":"Heft-Gesperrt","type":"pages","template":"ruled","createdAt":"2026-11-12T08:00:00Z","locked":true}"""),
+                    Row("page", lockedPage, lockedBook, $$"""{"sort":"a","content":{"type":"scan","assetID":"{{onlyLocked}}"}}"""),
+                    Row("page", Guid.Parse("60000000-0000-0000-0000-0000000000a8"), lockedBook, $$"""{"sort":"b","content":{"type":"scan","assetID":"{{both}}"}}"""),
+                    Row("page", Guid.Parse("60000000-0000-0000-0000-0000000000a9"), NotebookA, $$"""{"sort":"b","content":{"type":"scan","assetID":"{{both}}"}}"""));
+                await PushAsync(scene, scene.B, "ben", Row("page", Guid.Parse("60000000-0000-0000-0000-0000000000b8"), NotebookB, $$"""{"sort":"b","content":{"type":"scan","assetID":"{{ofB}}"}}"""));
+
+                async Task<HttpStatusCode> CodeAsync(HttpClient client, string path) => (await client.GetAsync(Url(path))).StatusCode;
+                Assert.Equal(HttpStatusCode.NotFound, await CodeAsync(scene.AClient, $"/files/assets/{onlyLocked}"));
+                Assert.Equal(HttpStatusCode.OK, await CodeAsync(scene.AClient, $"/files/assets/{both}"));
+                Assert.Equal(HttpStatusCode.OK, await CodeAsync(scene.AClient, $"/files/assets/{loose}"));
+                // nobody else gets her files, locked or not
+                Assert.Equal(HttpStatusCode.NotFound, await CodeAsync(scene.BClient, $"/files/assets/{onlyLocked}"));
+                Assert.Equal(HttpStatusCode.OK, await CodeAsync(scene.BClient, $"/files/assets/{ofB}"));
+
+                Assert.Equal(HttpStatusCode.NotFound, await CodeAsync(scene.AClient, $"/files/notebooks/{lockedBook}/export"));
+                Assert.Equal(HttpStatusCode.OK, await CodeAsync(scene.AClient, $"/files/notebooks/{NotebookA}/export"));
+                var all = await scene.AClient.GetAsync(Url("/files/export"));
+                Assert.Equal(HttpStatusCode.OK, all.StatusCode);
+                using var zip = new ZipArchive(new MemoryStream(await all.Content.ReadAsByteArrayAsync()), ZipArchiveMode.Read);
+                var names = string.Join('\n', zip.Entries.Select(entry => entry.FullName));
+                Assert.Contains("notebooks/", names, StringComparison.Ordinal);
+                Assert.DoesNotContain("heft-gesperrt", names, StringComparison.Ordinal);
+                Assert.DoesNotContain(onlyLocked.ToString("N"), names, StringComparison.Ordinal);
+                using var manifest = new StreamReader(zip.GetEntry("manifest.json")!.Open());
+                Assert.DoesNotContain("Heft-Gesperrt", await manifest.ReadToEndAsync(), StringComparison.Ordinal);
+            }
+            finally
+            {
+                await EndAsync(scene);
+            }
+        }
+
+        // L3: the scan the page was written on is under the strokes in the page picture; a PDF page says on the web page that it is a PDF.
+        [RequiresDatabaseFact]
+        public async Task The_picture_of_a_scan_page_holds_the_scan_and_a_pdf_page_says_it_is_a_pdf_on_the_ipad()
+        {
+            var scene = await StartAsync();
+            try
+            {
+                var scanPage = Guid.Parse("60000000-0000-0000-0000-0000000000a3");
+                var pdfPage = Guid.Parse("60000000-0000-0000-0000-0000000000a4");
+                var scan = Guid.Parse("60000000-0000-0000-0000-0000000000f5");
+                Assert.True(await scene.Host.Services.GetRequiredService<AssetService>().SaveAsync(scan, new MemoryStream(Jpeg), scene.A, default));
+                await PushAsync(scene, scene.A, "ada",
+                    Row("page", scanPage, NotebookA, $$"""{"sort":"b","content":{"type":"scan","assetID":"{{scan}}"}}"""),
+                    Row("page", pdfPage, NotebookA, $$"""{"sort":"c","content":{"type":"pdf","assetID":"{{scan}}","pageIndex":0}}"""));
+
+                var picture = await BodyAsync(scene.AClient, $"/files/pages/{scanPage}");
+                Assert.Contains("href=\"data:image/jpeg;base64," + Convert.ToBase64String(Jpeg) + "\"", picture, StringComparison.Ordinal);
+                Assert.DoesNotContain("/api/", picture, StringComparison.Ordinal);
+                Assert.DoesNotContain("iPad", await BodyAsync(scene.AClient, $"/pages/{scanPage}"), StringComparison.Ordinal);
+                Assert.Contains("iPad", await BodyAsync(scene.AClient, $"/pages/{pdfPage}"), StringComparison.Ordinal);
+            }
+            finally
+            {
+                await EndAsync(scene);
+            }
+        }
+
+        // L6: a term longer than the limit is cut to it and searched, not answered with nothing.
+        [RequiresDatabaseFact]
+        public async Task A_search_term_longer_than_the_limit_is_cut_and_searched()
+        {
+            var scene = await StartAsync();
+            try
+            {
+                var title = new string('q', HandwritingSearch.MaxTerm);
+                await PushAsync(scene, scene.A, "ada", Row("notebook", Guid.Parse("60000000-0000-0000-0000-0000000000a3"), null, $$"""{"title":"{{title}}","type":"pages","template":"ruled","createdAt":"2026-11-12T08:00:00Z"}"""));
+                Assert.Contains(title, await BodyAsync(scene.AClient, "/search?q=" + title + new string('q', 50)), StringComparison.Ordinal);
+                Assert.DoesNotContain(title, await BodyAsync(scene.BClient, "/search?q=" + title + new string('q', 50)), StringComparison.Ordinal);
             }
             finally
             {
