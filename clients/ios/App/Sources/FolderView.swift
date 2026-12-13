@@ -204,7 +204,7 @@ struct FolderView: View {
         if folder.closed { parts.append("abgeschlossen") }
         return Button { Task { await model.select(.folder(folder.id)) } } label: {
             VStack(alignment: .leading, spacing: 8) {
-                CoverView(cover: cover)
+                CoverView(cover: cover, fallback: folder.color)
                     .aspectRatio(1.35, contentMode: .fit)
                     .overlay(alignment: .topTrailing) {
                         if folder.schoolYear != nil {

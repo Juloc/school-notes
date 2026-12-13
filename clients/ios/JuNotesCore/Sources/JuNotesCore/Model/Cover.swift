@@ -42,7 +42,8 @@ public struct Cover: Sendable, Codable, Equatable {
     public init(from decoder: any Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         style = (try? values.decodeIfPresent(Style.self, forKey: .style)) ?? .gradient
-        colorA = try values.decodeIfPresent(String.self, forKey: .colorA) ?? Cover.fallbackColor
+        // a cover without a colour stays without one; whoever draws it takes the folder's colour (`resolved(fallback:)`)
+        colorA = try values.decodeIfPresent(String.self, forKey: .colorA) ?? ""
         colorB = try values.decodeIfPresent(String.self, forKey: .colorB) ?? colorA
         assetID = try values.decodeIfPresent(UUID.self, forKey: .assetID)
         symbol = try values.decodeIfPresent(String.self, forKey: .symbol)

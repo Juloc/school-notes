@@ -80,3 +80,31 @@ struct CoverTintTests {
         #expect(Cover(style: .template, colorA: "#bdb2ff", template: "arcs", title: "weird").titleMode == "big")
     }
 }
+
+/// I9 to I11: one rule for the name and the colour on every cover, the same as the server's `CoverArt`.
+struct CoverSameAsWebTests {
+    @Test func aPlainCoverShowsTheNameOnlyWithAModeOtherThanNone() {
+        #expect(Cover(style: .color, colorA: "#112233").plainTitleMode == nil)
+        #expect(Cover(style: .gradient, colorA: "#112233", title: "none").plainTitleMode == nil)
+        #expect(Cover(style: .gradient, colorA: "#112233", title: "weird").plainTitleMode == nil)
+        #expect(Cover(style: .image, colorA: "#112233", title: "big").plainTitleMode == "big")
+        #expect(Cover(style: .color, colorA: "#112233", title: "label").plainTitleMode == "label")
+    }
+
+    @Test func theNameIsCutToFortyCharactersAsSheSeesThem() {
+        #expect(Cover.shownTitle("  Heft  ") == "Heft")
+        #expect(Cover.shownTitle(String(repeating: "a", count: 50)).count == 40)
+        #expect(Cover.shownTitle(String(repeating: "👨‍👩‍👧", count: 41)).count == 40)
+    }
+
+    @Test func aCoverWithoutAColourTakesTheFolderColour() throws {
+        let cover = try JSONDecoder().decode(Cover.self, from: Data(##"{"style":"color"}"##.utf8))
+        let shown = cover.resolved(fallback: "#a1b2c3")
+        #expect(shown.colorA == "#a1b2c3" && shown.colorB == "#a1b2c3")
+        // her own colours stay, a broken one falls back
+        let own = Cover(style: .gradient, colorA: "#112233", colorB: "red;}").resolved(fallback: "#a1b2c3")
+        #expect(own.colorA == "#112233" && own.colorB == "#112233")
+        // a broken folder colour falls back to the grey
+        #expect(cover.resolved(fallback: "nope").colorA == Cover.fallbackColor)
+    }
+}
