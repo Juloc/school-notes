@@ -20,6 +20,13 @@ namespace JuNotes.Backend.Tests
         public void An_empty_push_is_rejected() => Rejects();
 
         [Fact]
+        public void A_missing_change_in_the_list_is_a_bad_body_not_a_crash()
+        {
+            var error = Assert.Throws<SyncValidationException>(() => SyncService.Validate(new PushRequest([new SyncChange(EntityKinds.Subject, Guid.NewGuid(), null, Empty, false), null!])));
+            Assert.Equal("A change is missing.", error.Message);
+        }
+
+        [Fact]
         public void An_unknown_kind_is_rejected() => Rejects(new SyncChange("folder", Guid.NewGuid(), null, Empty, false));
 
         [Fact]

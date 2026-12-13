@@ -279,6 +279,12 @@ namespace JuNotes.Backend.Service
 
             foreach (var change in request.Changes)
             {
+                // a `null` in the list of a body is a bad body (400), not a crash
+                if (change is null)
+                {
+                    throw new SyncValidationException("A change is missing.");
+                }
+
                 if (!EntityKinds.All.Contains(change.Kind))
                 {
                     throw new SyncValidationException($"Unknown kind '{change.Kind}'.");
