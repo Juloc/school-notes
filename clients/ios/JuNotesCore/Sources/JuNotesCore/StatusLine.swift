@@ -5,6 +5,8 @@ public enum Connection: Sendable, Equatable {
     case online
     case noNetwork
     case serverUnreachable
+    /// The server answered but did not take the request (a 4xx): not a network problem, and sending the same again will not help.
+    case serverRefused
     /// The server no longer knows the key of this device (it was removed, or the person blocked): she has to sign in again.
     case signedOut
 }
@@ -46,6 +48,7 @@ public enum SyncState: Sendable, Equatable {
     case pending(count: Int)
     case waitingForNetwork(pending: Int)
     case serverUnreachable(pending: Int)
+    case serverRefused(pending: Int)
     case signedOut(pending: Int)
     case never
 }
@@ -75,6 +78,8 @@ public struct StatusLine: Sendable, Equatable {
             sync = .waitingForNetwork(pending: snapshot.pendingChanges)
         case .serverUnreachable:
             sync = .serverUnreachable(pending: snapshot.pendingChanges)
+        case .serverRefused:
+            sync = .serverRefused(pending: snapshot.pendingChanges)
         case .signedOut:
             sync = .signedOut(pending: snapshot.pendingChanges)
         case .online:
@@ -100,7 +105,7 @@ public struct StatusLine: Sendable, Equatable {
         switch sync {
         case .synced: .ok
         case .pending, .waitingForNetwork, .never, .notConfigured: .waiting
-        case .serverUnreachable, .signedOut: .problem
+        case .serverUnreachable, .serverRefused, .signedOut: .problem
         }
     }
 

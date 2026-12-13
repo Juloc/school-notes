@@ -21,12 +21,21 @@ struct SyncSnapshotTests {
         #expect(StatusLine(snapshot, now: now).sync == .waitingForNetwork(pending: 3))
     }
 
-    @Test func aRefusedServerShowsAsUnreachable() {
-        for result in [SyncResult.serverUnreachable, .rejected("x")] {
-            var snapshot = SyncSnapshot()
-            snapshot.record(result, pending: 1)
-            #expect(StatusLine(snapshot, now: now).sync == .serverUnreachable(pending: 1))
-        }
+    @Test func anUnreachableServerShowsAsUnreachable() {
+        var snapshot = SyncSnapshot()
+        snapshot.record(.serverUnreachable, pending: 1)
+        #expect(StatusLine(snapshot, now: now).sync == .serverUnreachable(pending: 1))
+    }
+
+    /// A server that answers but refuses is not "not reachable": it has its own words and counts as a problem (I1).
+    @Test func aServerThatRefusesHasItsOwnStatus() {
+        var snapshot = SyncSnapshot()
+        snapshot.record(.rejected("x"), pending: 1)
+        let line = StatusLine(snapshot, now: now)
+        #expect(line.sync == .serverRefused(pending: 1))
+        #expect(line.syncLevel == .problem)
+        #expect(line.isWorkSafe)
+        #expect(StatusLineText(now: now).sync(line.sync) == "Der Server nimmt die Anfrage nicht an, alles ist sicher auf dem iPad")
     }
 
     /// A key the server no longer knows (device removed, person blocked) asks her to sign in again, and the work stays safe on the iPad.
