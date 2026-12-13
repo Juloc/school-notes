@@ -56,6 +56,21 @@ namespace JuNotes.Backend.School
                     LogFailed(logger, TimetableSource, failure);
                 }
             }
+            else
+            {
+                // No address any more: what an earlier import stored goes away, so a removed source does not leave old lessons on the page.
+                try
+                {
+                    await store.ReplaceEventsAsync(TimetableSource, [], ct);
+                    events = 0;
+                    skipped = 0;
+                }
+                catch (Exception failure) when (failure is not OperationCanceledException)
+                {
+                    error = "Stundenplan: " + Describe(failure);
+                    LogFailed(logger, TimetableSource, failure);
+                }
+            }
 
             if (!string.IsNullOrWhiteSpace(options.NewsFeedUrl))
             {
@@ -64,6 +79,19 @@ namespace JuNotes.Backend.School
                     var items = FeedParser.Parse(await fetcher.GetBytesAsync(options.NewsFeedUrl, ct));
                     await store.ReplaceNewsAsync(NewsSource, items, ct);
                     news = items.Count;
+                }
+                catch (Exception failure) when (failure is not OperationCanceledException)
+                {
+                    error = (error is null ? "" : error + " ") + "Schul-News: " + Describe(failure);
+                    LogFailed(logger, NewsSource, failure);
+                }
+            }
+            else
+            {
+                try
+                {
+                    await store.ReplaceNewsAsync(NewsSource, [], ct);
+                    news = 0;
                 }
                 catch (Exception failure) when (failure is not OperationCanceledException)
                 {
