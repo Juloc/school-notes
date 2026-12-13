@@ -419,6 +419,24 @@ namespace JuNotes.Backend.Tests
             Assert.Equal(1, await scene.PushAsync(scene.AsCleo, Row("page", New(95), Shared, """{"sort":"c"}""")));
         }
 
+        [RequiresDatabaseFact]
+        public async Task One_id_in_a_batch_never_gets_two_owners_a_row_under_the_id_of_a_shared_write_is_left_out()
+        {
+            await using var scene = await Scene.StartAsync();
+            await scene.ShareAsync(Shared, scene.Cleo, "write");
+
+            // the crafted batch: a page under Ada's shared notebook and a notebook of her own under the same id
+            var accepted = await scene.PushAsync(scene.AsCleo,
+                Row("page", New(96), Shared, """{"sort":"c"}"""),
+                Row("notebook", New(96), null, """{"title":"Mein","type":"pages","template":"ruled","createdAt":"2026-11-01T08:00:00Z"}"""));
+
+            Assert.Equal(1, accepted);
+            Assert.Equal(scene.Ada, (await scene.RowAsync("page", New(96)))!.Value.Owner);
+            Assert.Null(await scene.RowAsync("notebook", New(96)));
+            // Ada can still write the page: nothing of Cleo's stands under its id
+            Assert.Equal(1, await scene.PushAsync(scene.AsAda, Row("page", New(96), Shared, """{"sort":"d"}""")));
+        }
+
         // ---------- files ----------
 
         [RequiresDatabaseFact]
