@@ -254,9 +254,8 @@ namespace JuNotes.Frontend.Admin
 
 namespace JuNotes.Frontend.Admin
 {
-    // Wrong tokens are counted for each address. More than ten in a minute marks the address as "locked" for the rest of the minute: that only means the wrong ones are
-    // answered without further ado; **a right token always gets through**, whatever the address did before (an address is often shared: the same network, a mobile
-    // provider, or a proxy). The first lock of an address is written to the security log, and at most once an hour for the same address, so nobody can push the real entries
+    // Wrong tokens are counted for each address. More than ten in a minute marks the address as "locked" for the rest of the minute: the door
+    // then refuses every token from it, a right one too, until the minute is over (V1Door; another address is not touched, a device token is not either). The first lock of an address is written to the security log, and at most once an hour for the same address, so nobody can push the real entries
     // (sign-ins, new devices, password changes) out of the log. Never the token that was tried.
     public sealed class TokenBrake
     {
@@ -265,12 +264,12 @@ namespace JuNotes.Frontend.Admin
         private readonly HourlyLines _pairLines;
         private readonly HourlyLines _tokenLines;
 
-        public TokenBrake(Base.Web.RateLimit limit, AuditStore audit, TimeProvider time)
+        public TokenBrake(Base.Web.RateLimit limit, AuditStore audit, TimeProvider time, ILogger<TokenBrake>? log = null)
         {
             this.limit = limit;
             this.time = time;
-            _pairLines = new HourlyLines(audit);
-            _tokenLines = new HourlyLines(audit);
+            _pairLines = new HourlyLines(audit, log);
+            _tokenLines = new HourlyLines(audit, log);
         }
 
         public const int FailuresPerMinute = 10;
@@ -362,7 +361,7 @@ namespace JuNotes.Frontend.Admin
     // Lines of the log for locked addresses, with a budget: an address gets at most one line an hour (the callers see to that), and all addresses together at most three lines
     // an hour for one kind of event. What is left out is counted and written as one line when the next hour begins, so a flood of addresses cannot push the other entries out of
     // the log, and a person reading it still sees that it happened and how often.
-    internal sealed class HourlyLines(AuditStore audit)
+    internal sealed partial class HourlyLines(AuditStore audit, ILogger? log)
     {
         public const int LinesPerHour = 3;
         private readonly object _gate = new();
@@ -397,12 +396,30 @@ namespace JuNotes.Frontend.Admin
 
             if (summary is { } many)
             {
-                _ = audit.AddAsync("app-token", evt + "_summary", null, $"{many} more address(es) were locked in the previous hour (only the first {LinesPerHour} an hour get a line of their own)");
+                _ = TryAddAsync(evt + "_summary", null, $"{many} more address(es) were locked in the previous hour (only the first {LinesPerHour} an hour get a line of their own)");
             }
 
             if (own)
             {
-                _ = audit.AddAsync("app-token", evt, address, detail);
+                _ = TryAddAsync(evt, address, detail);
+            }
+        }
+
+        [LoggerMessage(Level = LogLevel.Warning, Message = "The security log could not be written: {Message}")]
+        private static partial void LogFailed(ILogger logger, string message);
+
+        private async Task TryAddAsync(string evt, string? address, string detail)
+        {
+            try
+            {
+                await audit.AddAsync("app-token", evt, address, detail);
+            }
+            catch (Exception error) when (error is NpgsqlException or InvalidOperationException)
+            {
+                if (log is not null)
+                {
+                    LogFailed(log, error.Message);
+                }
             }
         }
     }

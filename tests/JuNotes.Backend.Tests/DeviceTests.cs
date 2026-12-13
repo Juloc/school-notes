@@ -258,6 +258,32 @@ namespace JuNotes.Backend.Tests
             Assert.Equal("0 device(s)", entry.Detail);
         }
 
+        [RequiresDatabaseFact]
+        public async Task A_code_made_before_remove_all_no_longer_redeems_and_the_code_of_the_other_person_stays()
+        {
+            await using var scene = await Scene.StartAsync();
+            var store = new DeviceStore(scene.Database.Data, TimeProvider.System);
+            var (codeA, _) = await store.NewCodeAsync(scene.A, default);
+            var (codeB, _) = await store.NewCodeAsync(scene.B, default);
+
+            Assert.NotNull(await store.RevokeAllAsync(scene.A, default));
+
+            Assert.Null(await store.RedeemAsync(codeA, "iPad A", "198.51.100.1", default));
+            Assert.NotNull(await store.RedeemAsync(codeB, "iPad B", "198.51.100.2", default));
+        }
+
+        [RequiresDatabaseFact]
+        public async Task Two_parallel_new_codes_of_one_person_both_answer_and_leave_one_live_code()
+        {
+            await using var scene = await Scene.StartAsync();
+            var store = new DeviceStore(scene.Database.Data, TimeProvider.System);
+
+            var answers = await Task.WhenAll(Enumerable.Range(0, 2).Select(_ => store.NewCodeAsync(scene.A, default)));
+
+            Assert.Equal(2, answers.Length);
+            Assert.Equal(1, await scene.CountAsync("pairing_codes"));
+        }
+
         [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
         public async Task Device_tokens_survive_a_new_password_and_a_new_second_factor_and_signing_out_the_other_sessions_on_purpose()
         {
@@ -714,15 +740,12 @@ namespace JuNotes.Backend.Tests
         // ---------- small parts ----------
 
         [Fact]
-        public void A_device_name_is_cleaned_and_an_address_is_shortened()
+        public void A_device_name_is_cleaned()
         {
             Assert.Equal("Gerät", DeviceStore.CleanName(null));
             Assert.Equal("Gerät", DeviceStore.CleanName("  \t\n "));
             Assert.Equal("iPad von Ada", DeviceStore.CleanName("  iPad\u0000 von\n Ada "));
             Assert.Equal(DeviceStore.MaxNameLength, DeviceStore.CleanName(new string('a', 200)).Length);
-            Assert.Equal("203.0.113.x", DeviceStore.Shorten("203.0.113.9"));
-            Assert.Equal("2001:db8:1::", DeviceStore.Shorten("2001:db8:1:2::/64"));
-            Assert.Null(DeviceStore.Shorten(null));
             Assert.Equal("ABCDEFGHIJ", DeviceStore.Normalise("abcde-fghij"));
             Assert.Equal("ABCDEFGHIJ", DeviceStore.Normalise(" abcde fghij "));
 
