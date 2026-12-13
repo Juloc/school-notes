@@ -167,7 +167,9 @@ namespace JuNotes.Backend.Tests
 
             var status = await service.ImportAsync(CancellationToken.None);
 
-            Assert.Equal("Stundenplan: The server could not be reached.", status.LastError);
+            // The unconfigured news source is cleared on purpose (S11) and this test's database is unreachable, so its own line may follow; the timetable line is the fixed text without detail.
+            Assert.StartsWith("Stundenplan: The server could not be reached.", status.LastError);
+            Assert.DoesNotContain("10.0.0.5", status.LastError);
         }
 
         private sealed class ThrowingHandler : HttpMessageHandler
