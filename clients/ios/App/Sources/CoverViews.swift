@@ -27,7 +27,7 @@ struct CoverView: View {
                 background
                 patternLayer
                 glyph(size: proxy.size.width)
-                if let title, !title.isEmpty {
+                if let title, !title.isEmpty, cover.style != .template {
                     VStack {
                         Spacer()
                         Text(title)
@@ -66,6 +66,12 @@ struct CoverView: View {
             Color(hex: cover.colorA)
         case .gradient:
             gradient
+        case .template:
+            if let id = cover.template, Cover.templates.contains(where: { $0.id == id }) {
+                TemplateCoverArt(template: id, color: cover.colorA, title: title ?? "", mode: cover.titleMode)
+            } else {
+                gradient // an id this app does not know is drawn as a gradient, like the server does
+            }
         case .image:
             if let picture {
                 Color.clear.overlay { Image(uiImage: picture).resizable().scaledToFill() }.clipped()
@@ -140,7 +146,7 @@ struct NotebookCover: View {
         VStack(alignment: .leading, spacing: 8) {
             ZStack(alignment: .topLeading) {
                 if let cover = notebook.cover {
-                    CoverView(cover: cover)
+                    CoverView(cover: cover, title: cover.style == .template ? notebook.title : nil)
                         .aspectRatio(PageGeometry.width / PageGeometry.height, contentMode: .fit)
                 } else if notebook.locked {
                     Color(.secondarySystemFill)
@@ -179,6 +185,10 @@ struct NotebookCover: View {
 struct CoverEditor: View {
     @Binding var cover: Cover
     var aspect: CGFloat = PageGeometry.width / PageGeometry.height
+    /// The notebook's name, shown on a template in the preview.
+    var title: String = ""
+    /// The twelve templates fit a notebook's upright front; a folder's wide tile offers its own designs only.
+    var templates = true
 
     @Environment(AppModel.self) private var model
     @State private var photo: PhotosPickerItem?
@@ -191,12 +201,56 @@ struct CoverEditor: View {
         Section {
             HStack {
                 Spacer()
-                CoverView(cover: cover)
+                CoverView(cover: cover, title: title)
                     .aspectRatio(aspect, contentMode: .fit)
                     .frame(height: 180)
                 Spacer()
             }
             .listRowBackground(Color.clear)
+        }
+
+        if templates {
+            Section {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 4), spacing: 12) {
+                    ForEach(Cover.templates, id: \.id) { template in
+                        let chosen = cover.style == .template && cover.template == template.id
+                        Button { choose(template: template.id, main: template.main) } label: {
+                            VStack(spacing: 4) {
+                                TemplateCoverArt(template: template.id, color: chosen ? cover.colorA : template.main, title: title, mode: chosen ? cover.titleMode : Cover.defaultTitleMode(for: template.id))
+                                    .aspectRatio(3.0 / 4.0, contentMode: .fit)
+                                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                                    .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).stroke(Brand.accent, lineWidth: chosen ? 3 : 0).padding(-3))
+                                Text(template.name).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(template.name)
+                        .accessibilityAddTraits(chosen ? [.isButton, .isSelected] : .isButton)
+                    }
+                }
+                .padding(.vertical, 6)
+            } header: {
+                Text("Vorlagen")
+            } footer: {
+                Text("Jede Vorlage nimmt die Farbe, die du unten wählst. Der Name des Hefts steht darauf.")
+            }
+        }
+
+        Section {
+            PhotosPicker(selection: $photo, matching: .images) {
+                Label(loadingPhoto ? "Bild wird geladen" : "Foto aus der Mediathek wählen", systemImage: "photo")
+            }
+            if cover.style == .image {
+                Button("Bild entfernen", systemImage: "trash", role: .destructive) { cover = cover.withImage(nil) }
+            }
+        } header: {
+            Text("Eigenes Foto")
+        } footer: {
+            Text("Das Foto wird auf eine handliche Größe verkleinert und mit dem nächsten Sync auf den Server gelegt.")
+        }
+        .onChange(of: photo) { _, item in
+            guard let item else { return }
+            Task { await load(item) }
         }
 
         if model.aiEnabled {
@@ -217,7 +271,7 @@ struct CoverEditor: View {
         }
         }
 
-        Section("Verlauf") {
+        Section("Eigenes Design: Verlauf") {
             LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 6), spacing: 12) {
                 ForEach(Cover.presets, id: \.name) { preset in
                     let chosen = cover.style == .gradient && cover.colorA == preset.a && cover.colorB == preset.b
@@ -243,27 +297,23 @@ struct CoverEditor: View {
                 Text("Verlauf").tag(Cover.Style.gradient)
                 Text("Farbe").tag(Cover.Style.color)
                 Text("Bild").tag(Cover.Style.image)
+                if templates { Text("Vorlage").tag(Cover.Style.template) }
             }
             .pickerStyle(.segmented)
             ColorPicker("Farbe", selection: colorBinding(\.colorA), supportsOpacity: false)
             if cover.style == .gradient { ColorPicker("Zweite Farbe", selection: colorBinding(\.colorB), supportsOpacity: false) }
         }
 
-        Section {
-            PhotosPicker(selection: $photo, matching: .images) {
-                Label(loadingPhoto ? "Bild wird geladen" : "Foto aus der Mediathek wählen", systemImage: "photo")
+        if cover.style == .template {
+            Section("Titel") {
+                Picker("Titel", selection: Binding(get: { cover.titleMode }, set: { cover.title = $0 })) {
+                    Text("Etikett").tag("label")
+                    Text("Groß").tag("big")
+                    Text("Unten").tag("small")
+                    Text("Ohne").tag("none")
+                }
+                .pickerStyle(.segmented)
             }
-            if cover.style == .image {
-                Button("Bild entfernen", systemImage: "trash", role: .destructive) { cover = cover.withImage(nil) }
-            }
-        } header: {
-            Text("Bild")
-        } footer: {
-            Text("Das Foto wird auf eine handliche Größe verkleinert und mit dem nächsten Sync auf den Server gelegt.")
-        }
-        .onChange(of: photo) { _, item in
-            guard let item else { return }
-            Task { await load(item) }
         }
 
         Section("Symbol") {
@@ -301,6 +351,14 @@ struct CoverEditor: View {
             }
             .pickerStyle(.segmented)
         }
+    }
+
+    private func choose(template id: String, main: String) {
+        // the first time the template shows in its own colour; choosing another one keeps the colour she picked
+        if cover.style != .template { cover.colorA = main }
+        cover.colorB = cover.colorA
+        cover.style = .template
+        cover.template = id
     }
 
     private func colorBinding(_ keyPath: WritableKeyPath<Cover, String>) -> Binding<Color> {

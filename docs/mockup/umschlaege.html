@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mockup: Umschläge · School Notes</title>
+<style>
+  :root { color-scheme: light dark; --bg: #fbf8f3; --card: #fff; --text: #1d1a16; --text-2: #6f675d; --line: #e9e2d8; --accent: #c4661f; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #17130f; --card: #231d17; --text: #f3ede5; --text-2: #a99f92; --line: #3a3128; --accent: #f0a35e; } }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 "Inter Tight", system-ui, sans-serif; }
+  main { max-width: 1100px; margin: 0 auto; padding: 24px 20px 48px; }
+  h1 { font-size: 28px; font-weight: 500; margin: 0 0 4px; letter-spacing: -0.01em; }
+  p.lead { color: var(--text-2); margin: 0 0 20px; }
+  h2 { font-size: 15px; margin: 22px 0 10px; }
+  .grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 14px; }
+  @media (max-width: 480px) { .grid { grid-template-columns: repeat(3, 1fr); gap: 10px; } }
+  .tile { display: flex; flex-direction: column; gap: 6px; }
+  .tile svg, .own { width: 100%; aspect-ratio: 3/4; border-radius: 6px 14px 14px 6px; box-shadow: 0 1px 2px rgb(0 0 0 / .12), 0 6px 16px rgb(0 0 0 / .10); display: block; }
+  .tile.on svg { outline: 3px solid var(--accent); outline-offset: 3px; }
+  .name { font-size: 12.5px; font-weight: 600; padding: 0 2px; }
+  .own { display: grid; place-items: center; text-align: center; background: var(--card); border: 1.5px dashed var(--line); box-shadow: none; color: var(--text-2); font-size: 12.5px; }
+  .own b { display: block; font-size: 26px; color: var(--text); margin-bottom: 4px; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chip { padding: 7px 12px; border-radius: 999px; background: var(--card); border: 1px solid var(--line); font-size: 13px; }
+  .chip.on { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+  .sw { width: 30px; height: 30px; border-radius: 50%; border: 2px solid var(--card); box-shadow: 0 0 0 1px var(--line); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Umschlag wählen</h1>
+  <p class="lead">Mockup mit erfundenen Daten. Jede Vorlage nimmt die Farbe des Fachs; Titel, Symbol oder Emoji kommen oben drauf. Gleich auf iPad und im Web.</p>
+
+  <h2>Vorlagen</h2>
+  <ul class="grid" id="tpl"></ul>
+
+  <h2>Eigenes</h2>
+  <ul class="grid">
+    <li class="tile"><div class="own"><span><b>+</b>Eigenes Foto<br>oder Bild</span></div><span class="name">Foto, Kamera, Datei</span></li>
+    <li class="tile"><div class="own"><span><b>✎</b>Selbst gestalten</span></div><span class="name">Farbe, Muster, Emoji</span></li>
+    <li class="tile"><div class="own"><span><b>✦</b>Von der KI<br>entwerfen lassen</span></div><span class="name">aus dem Heftthema</span></li>
+  </ul>
+
+  <h2>Farbe des Umschlags</h2>
+  <div class="row" id="sw"></div>
+  <h2>Titel</h2>
+  <div class="row"><span class="chip on">Etikett</span><span class="chip">Groß</span><span class="chip">Unten</span><span class="chip">Ohne</span></div>
+</main>
+<script>
+const W = 300, H = 400;
+const T = (t, mode = "label", ink = "#1d1a16") => mode === "label"
+  ? `<rect x="40" y="250" width="220" height="64" rx="14" fill="#fff" fill-opacity=".92"/><text x="150" y="291" font-family="Inter Tight,system-ui,sans-serif" font-size="26" font-weight="700" text-anchor="middle" fill="#1d1a16">${t}</text>`
+  : mode === "big"
+  ? `<text x="28" y="340" font-family="Inter Tight,system-ui,sans-serif" font-size="56" font-weight="800" letter-spacing="-2" fill="${ink}">${t}</text>`
+  : `<text x="28" y="368" font-family="Inter Tight,system-ui,sans-serif" font-size="24" font-weight="700" fill="${ink}">${t}</text>`;
+const spine = `<rect width="14" height="${H}" fill="#000" fill-opacity=".10"/>`;
+const svg = (body, id) => `<svg viewBox="0 0 ${W} ${H}" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">${body}${spine}</svg>`;
+let n = 0; const uid = () => "g" + (n++);
+
+const templates = [
+  ["Pastell-Mesh", () => { const a = uid(), b = uid(); return `<defs><filter id="${b}"><feGaussianBlur stdDeviation="40"/></filter></defs><rect width="${W}" height="${H}" fill="#f6d5e4"/><g filter="url(#${b})"><circle cx="60" cy="80" r="120" fill="#ffd6a5"/><circle cx="260" cy="140" r="120" fill="#bdb2ff"/><circle cx="120" cy="360" r="140" fill="#a0e7e5"/></g>${T("Deutsch")}`; }],
+  ["Wellen", () => `<rect width="${W}" height="${H}" fill="#0f4c5c"/><path d="M0 230 C80 200 160 270 300 220 V400 H0Z" fill="#1d7874"/><path d="M0 280 C90 250 190 320 300 270 V400 H0Z" fill="#5fb49c"/><path d="M0 330 C100 300 200 370 300 320 V400 H0Z" fill="#c4f1be"/><text x="28" y="90" font-family="Inter Tight,system-ui" font-size="44" font-weight="800" fill="#fff">Biologie</text><text x="30" y="120" font-family="Inter Tight,system-ui" font-size="16" fill="#cfe9e4">Klasse 11 · 2026</text>`],
+  ["Terrazzo", () => { let s = ""; const c = ["#e07a5f", "#3d405b", "#81b29a", "#f2cc8f"]; for (let i = 0; i < 46; i++) { const x = (i * 97) % 300, y = (i * 53 + (i % 7) * 31) % 400, r = 4 + (i % 5) * 2; s += `<ellipse cx="${x}" cy="${y}" rx="${r + 3}" ry="${r}" transform="rotate(${i * 37} ${x} ${y})" fill="${c[i % 4]}"/>`; } return `<rect width="${W}" height="${H}" fill="#f4f1de"/>${s}${T("Kunst")}`; }],
+  ["Bauhaus", () => `<rect width="${W}" height="${H}" fill="#f1e9da"/><circle cx="210" cy="110" r="70" fill="#e63946"/><path d="M40 190 A80 80 0 0 1 200 190 Z" fill="#1d3557"/><rect x="40" y="190" width="160" height="40" fill="#f4a261"/><rect x="200" y="190" width="60" height="130" fill="#2a9d8f"/>${T("Mathe", "small", "#1d3557")}`],
+  ["Streifen", () => { const a = uid(); return `<defs><pattern id="${a}" width="40" height="40" patternUnits="userSpaceOnUse" patternTransform="rotate(35)"><rect width="40" height="40" fill="#ffb4a2"/><rect width="18" height="40" fill="#e5989b"/></pattern></defs><rect width="${W}" height="${H}" fill="url(#${a})"/>${T("Musik")}`; }],
+  ["Sonnenuntergang", () => { const a = uid(), f = uid(); return `<defs><linearGradient id="${a}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff7e5f"/><stop offset=".6" stop-color="#feb47b"/><stop offset="1" stop-color="#ffe29a"/></linearGradient><filter id="${f}"><feTurbulence type="fractalNoise" baseFrequency=".9" numOctaves="2"/><feColorMatrix values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 .18 0"/></filter></defs><rect width="${W}" height="${H}" fill="url(#${a})"/><circle cx="150" cy="250" r="70" fill="#fff6e0" fill-opacity=".8"/><rect width="${W}" height="${H}" filter="url(#${f})"/>${T("Geschichte", "small", "#5b2a1c")}`; }],
+  ["Linien-Bögen", () => { let s = ""; for (let i = 0; i < 9; i++) s += `<circle cx="300" cy="0" r="${60 + i * 34}" fill="none" stroke="#e9c46a" stroke-width="3"/>`; return `<rect width="${W}" height="${H}" fill="#264653"/>${s}${T("Physik", "big", "#fff")}`; }],
+  ["Blätter", () => { let s = ""; const c = ["#588157", "#a3b18a", "#3a5a40"]; for (let i = 0; i < 9; i++) { const x = 40 + (i % 3) * 110, y = 40 + Math.floor(i / 3) * 70; s += `<path d="M${x} ${y} q30 -40 60 0 q-30 40 -60 0z" fill="${c[i % 3]}" transform="rotate(${-30 + i * 17} ${x + 30} ${y})"/>`; } return `<rect width="${W}" height="${H}" fill="#dad7cd"/>${s}${T("Pädagogik")}`; }],
+  ["Vichy-Karo", () => { const a = uid(); return `<defs><pattern id="${a}" width="36" height="36" patternUnits="userSpaceOnUse"><rect width="36" height="36" fill="#fff"/><rect width="18" height="36" fill="#9bb7e0" fill-opacity=".55"/><rect width="36" height="18" fill="#9bb7e0" fill-opacity=".55"/></pattern></defs><rect width="${W}" height="${H}" fill="url(#${a})"/>${T("Praxis")}`; }],
+  ["Sternenhimmel", () => { let s = ""; for (let i = 0; i < 60; i++) s += `<circle cx="${(i * 71) % 300}" cy="${(i * 113) % 330}" r="${(i % 3) * .8 + .6}" fill="#fff" fill-opacity="${.4 + (i % 4) * .15}"/>`; return `<rect width="${W}" height="${H}" fill="#14213d"/>${s}<circle cx="220" cy="80" r="28" fill="#fca311"/>${T("Erdkunde", "small", "#fff")}`; }],
+  ["Konfetti", () => { let s = ""; const c = ["#ff595e", "#ffca3a", "#8ac926", "#1982c4", "#6a4c93"]; for (let i = 0; i < 40; i++) s += `<rect x="${(i * 89) % 290}" y="${(i * 61) % 390}" width="10" height="4" rx="2" fill="${c[i % 5]}" transform="rotate(${i * 29} ${(i * 89) % 290} ${(i * 61) % 390})"/>`; return `<rect width="${W}" height="${H}" fill="#fffaf0"/>${s}${T("Lose Blätter")}`; }],
+  ["Kraftpapier", () => { const f = uid(); return `<defs><filter id="${f}"><feTurbulence type="fractalNoise" baseFrequency=".6" numOctaves="3"/><feColorMatrix values="0 0 0 0 .3  0 0 0 0 .2  0 0 0 0 .1  0 0 0 .22 0"/></filter></defs><rect width="${W}" height="${H}" fill="#c8a27a"/><rect width="${W}" height="${H}" filter="url(#${f})"/><rect x="36" y="70" width="228" height="110" rx="8" fill="#fffdf7"/><line x1="56" y1="140" x2="244" y2="140" stroke="#d9cbb7" stroke-width="2"/><text x="150" y="125" font-family="Georgia,serif" font-size="30" font-style="italic" text-anchor="middle" fill="#3b2f25">Tagebuch</text><text x="150" y="165" font-family="Inter Tight,system-ui" font-size="13" text-anchor="middle" fill="#8a7a66">Praktikum 2026</text>`; }],
+];
+document.getElementById("tpl").innerHTML = templates.map(([name, f], i) => `<li class="tile${i === 0 ? " on" : ""}">${svg(f())}<span class="name">${name}</span></li>`).join("");
+document.getElementById("sw").innerHTML = ["#e07a5f", "#f2cc8f", "#81b29a", "#3d405b", "#bdb2ff", "#a0e7e5", "#ff7e5f", "#264653", "#1d1a16"].map(c => `<span class="sw" style="background:${c}"></span>`).join("") + `<span class="chip">Eigene Farbe…</span>`;
+</script>
+</body>
+</html>

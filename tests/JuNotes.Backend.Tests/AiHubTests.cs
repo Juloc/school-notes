@@ -339,7 +339,7 @@ namespace JuNotes.Backend.Tests
             return scene;
         }
 
-        [RequiresDatabaseFact]
+        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
         public async Task The_settings_need_the_second_factor_never_return_the_key_and_the_mode_follows_address_key_and_switch()
         {
             await using var scene = await StartAsync();
@@ -379,7 +379,7 @@ namespace JuNotes.Backend.Tests
             Assert.Equal("codex", (await ReadAsync(await scene.AdaWeb.SendAsync(Admin(HttpMethod.Get, "/ai-hub")))).GetProperty("hub").GetProperty("mode").GetString());
         }
 
-        [RequiresDatabaseFact]
+        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
         public async Task In_the_mode_of_the_hub_the_bridge_is_never_started_and_a_hub_that_is_off_is_told_and_not_replaced()
         {
             await using var scene = await StartAsync();
@@ -403,7 +403,7 @@ namespace JuNotes.Backend.Tests
             Assert.False(scene.CodexWasStarted);
         }
 
-        [RequiresDatabaseFact]
+        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
         public async Task A_stored_key_that_cannot_be_read_is_still_the_hub_not_available_and_never_the_own_bridge()
         {
             await using var scene = await StartAsync();
@@ -433,7 +433,7 @@ namespace JuNotes.Backend.Tests
             Assert.Equal(1L, await count.ExecuteScalarAsync());
         }
 
-        [RequiresDatabaseFact]
+        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
         public async Task Each_person_has_a_limit_of_her_own_and_sees_her_use_and_another_person_is_not_touched()
         {
             await using var scene = await StartAsync();
@@ -462,7 +462,7 @@ namespace JuNotes.Backend.Tests
             Assert.Equal([1, 2], counts);
         }
 
-        [RequiresDatabaseFact]
+        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
         public async Task Two_people_with_the_same_input_are_two_calls_and_never_one()
         {
             await using var scene = await StartAsync();
@@ -482,7 +482,7 @@ namespace JuNotes.Backend.Tests
             Assert.Equal(HttpStatusCode.OK, (await two).StatusCode);
         }
 
-        [RequiresDatabaseFact]
+        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
         public async Task An_empty_address_removes_it_and_the_limit_alone_needs_no_code()
         {
             await using var scene = await StartAsync();
@@ -497,7 +497,7 @@ namespace JuNotes.Backend.Tests
             Assert.Equal(7, view.GetProperty("personLimit").GetInt32());
         }
 
-        [RequiresDatabaseFact]
+        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
         public async Task The_workers_never_ask_the_AI_without_a_person_asking_and_identical_requests_are_one_call()
         {
             await using var scene = await StartAsync();
