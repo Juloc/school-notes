@@ -7,7 +7,7 @@ using Npgsql;
 namespace JuNotes.Frontend.Admin
 {
     // A device of a person as the person sees it. Never the token and never its hash.
-    public sealed record DeviceInfo(Guid Id, string Name, DateTimeOffset CreatedAt, DateTimeOffset? LastSeen, string? LastAddress);
+    public sealed record DeviceInfo(Guid Id, string Name, DateTimeOffset CreatedAt, DateTimeOffset? LastSeen);
 
     // What the door needs when a device token is sent: the device and the person it stands for (active, not blocked).
     public sealed record DeviceHit(Guid DeviceId, string DeviceName, Guid PersonId, string PersonName, bool IsAdmin);
@@ -174,7 +174,7 @@ namespace JuNotes.Frontend.Admin
         // The devices of one person that still work, newest first.
         public async Task<IReadOnlyList<DeviceInfo>> ListAsync(Guid person, CancellationToken ct)
         {
-            await using var command = data.CreateCommand("select id, name, created_at, last_seen, last_address from device_tokens where person_id = $1 and revoked_at is null order by created_at desc, id");
+            await using var command = data.CreateCommand("select id, name, created_at, last_seen from device_tokens where person_id = $1 and revoked_at is null order by created_at desc, id");
             command.Parameters.Add(new NpgsqlParameter { Value = person });
             await using var reader = await command.ExecuteReaderAsync(ct);
             var list = new List<DeviceInfo>();
@@ -184,8 +184,7 @@ namespace JuNotes.Frontend.Admin
                     reader.GetGuid(0),
                     reader.GetString(1),
                     reader.GetFieldValue<DateTimeOffset>(2),
-                    reader.IsDBNull(3) ? null : reader.GetFieldValue<DateTimeOffset>(3),
-                    reader.IsDBNull(4) ? null : reader.GetString(4)));
+                    reader.IsDBNull(3) ? null : reader.GetFieldValue<DateTimeOffset>(3)));
             }
 
             return list;
@@ -314,26 +313,6 @@ namespace JuNotes.Frontend.Admin
 
             var result = text.ToString().TrimEnd();
             return result.Length == 0 ? "Gerät" : result;
-        }
-
-        // The address as shown to the person: the last part is cut off (a device is recognised by its network, not by a full address).
-        public static string? Shorten(string? address)
-        {
-            if (string.IsNullOrEmpty(address))
-            {
-                return null;
-            }
-
-            var slash = address.IndexOf('/', StringComparison.Ordinal);
-            var bare = slash > 0 ? address[..slash] : address;
-            var dot = bare.LastIndexOf('.');
-            if (dot > 0 && !bare.Contains(':', StringComparison.Ordinal))
-            {
-                return bare[..dot] + ".x";
-            }
-
-            var colons = bare.Split(':');
-            return colons.Length > 3 ? string.Join(':', colons.Take(3)) + "::" : bare;
         }
 
         private static string HashOf(string text) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)));

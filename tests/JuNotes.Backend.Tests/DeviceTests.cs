@@ -740,15 +740,12 @@ namespace JuNotes.Backend.Tests
         // ---------- small parts ----------
 
         [Fact]
-        public void A_device_name_is_cleaned_and_an_address_is_shortened()
+        public void A_device_name_is_cleaned()
         {
             Assert.Equal("Gerät", DeviceStore.CleanName(null));
             Assert.Equal("Gerät", DeviceStore.CleanName("  \t\n "));
             Assert.Equal("iPad von Ada", DeviceStore.CleanName("  iPad\u0000 von\n Ada "));
             Assert.Equal(DeviceStore.MaxNameLength, DeviceStore.CleanName(new string('a', 200)).Length);
-            Assert.Equal("203.0.113.x", DeviceStore.Shorten("203.0.113.9"));
-            Assert.Equal("2001:db8:1::", DeviceStore.Shorten("2001:db8:1:2::/64"));
-            Assert.Null(DeviceStore.Shorten(null));
             Assert.Equal("ABCDEFGHIJ", DeviceStore.Normalise("abcde-fghij"));
             Assert.Equal("ABCDEFGHIJ", DeviceStore.Normalise(" abcde fghij "));
 
