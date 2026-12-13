@@ -130,12 +130,15 @@ namespace JuNotes.Backend.Tests
             Assert.Equal(0, Count(unknown, "<line ") + Count(unknown, "r=\"1.5\""));
         }
 
+        private static readonly string[] EmojiPair = ["\U0001F9F8\U0001F600"];
+        private static readonly string[] EmojiAndTitle = ["\U0001F9F8", "Heft"];
+
         [Fact]
         public void An_emoji_is_drawn_in_the_middle_two_at_most_and_an_sf_symbol_is_not_drawn()
         {
             var svg = CoverArt.Svg(new CoverInfo("gradient", "#336699", "#112233", null, "\U0001F9F8\u0001\U0001F600\U0001F680", Symbol: "function"), "#8e8e93", "Heft");
             Assert.Contains("x=\"150\" y=\"200\" font-size=\"102\"", svg, StringComparison.Ordinal);
-            Assert.Equal(new[] { "\U0001F9F8\U0001F600" }, TextsOf(svg));
+            Assert.Equal(EmojiPair, TextsOf(svg));
             Assert.DoesNotContain("function", svg, StringComparison.Ordinal);
 
             var onlySymbol = CoverArt.Svg(new CoverInfo("gradient", "#336699", "#112233", null, null, Symbol: "function"), "#8e8e93", "Heft");
@@ -147,7 +150,7 @@ namespace JuNotes.Backend.Tests
         public void On_a_plain_cover_the_title_comes_after_the_pattern_and_the_emoji()
         {
             var svg = CoverArt.Svg(new CoverInfo("color", "#336699", "#336699", null, "\U0001F9F8", Title: "big", Pattern: "lines"), "#8e8e93", "Heft");
-            Assert.Equal(new[] { "\U0001F9F8", "Heft" }, TextsOf(svg));
+            Assert.Equal(EmojiAndTitle, TextsOf(svg));
             Assert.True(svg.LastIndexOf("<line ", StringComparison.Ordinal) < svg.IndexOf("font-size=\"102\"", StringComparison.Ordinal));
             Assert.True(svg.IndexOf("font-size=\"102\"", StringComparison.Ordinal) < svg.IndexOf("font-size=\"56\"", StringComparison.Ordinal));
         }
