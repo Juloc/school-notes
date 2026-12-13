@@ -371,7 +371,7 @@ final class AppModel {
     }
 
     func apply(_ new: ServerSettings) async {
-        new.save()
+        if !new.save() { notice = "Der Schlüssel dieses iPads konnte nicht im Schlüsselbund gespeichert werden. Bis zum Neustart geht es noch; danach melde dich bitte neu an." }
         settings = new
         await syncNow()
     }
