@@ -129,10 +129,60 @@ namespace JuNotes.Backend.Tests
         }
 
         [Fact]
-        public void Garbage_gives_no_events_and_no_crash()
+        public void Garbage_is_a_failure_not_an_empty_calendar()
         {
-            Assert.Empty(IcsParser.Parse("this is not a calendar", Berlin).Events);
-            Assert.Empty(IcsParser.Parse("", Berlin).Events);
+            Assert.Throws<FeedFetchException>(() => IcsParser.Parse("this is not a calendar", Berlin));
+            Assert.Throws<FeedFetchException>(() => IcsParser.Parse("", Berlin));
+            Assert.Throws<FeedFetchException>(() => IcsParser.Parse("<html><body>Login</body></html>", Berlin));
+        }
+
+        [Fact]
+        public void A_calendar_without_events_is_an_empty_calendar()
+            => Assert.Empty(IcsParser.Parse("BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n", Berlin).Events);
+
+        [Theory]
+        [InlineData("")]
+        [InlineData("../../etc/passwd")]
+        [InlineData("/etc/passwd")]
+        [InlineData("Europe/Berlin/..")]
+        [InlineData("Europe\\Berlin")]
+        [InlineData("Europe/Ber\0lin")]
+        public void A_time_zone_that_is_not_a_zone_name_is_read_in_the_school_zone(string tzid)
+        {
+            var result = IcsParser.Parse(Calendar(Event("UID:bad", $"DTSTART;TZID={tzid}:20261119T080000", "DTEND:20261119T090000Z", "SUMMARY:x")), Berlin);
+
+            var lesson = Assert.Single(result.Events);
+            Assert.Equal(new DateTimeOffset(2026, 11, 19, 8, 0, 0, TimeSpan.FromHours(1)), lesson.Start);
+            Assert.Equal(0, result.Skipped);
+        }
+
+        [Fact]
+        public void An_all_day_event_on_the_last_day_is_skipped_and_the_import_goes_on()
+        {
+            var result = IcsParser.Parse(Calendar(
+                Event("UID:end", "DTSTART;VALUE=DATE:99991231", "SUMMARY:x"),
+                Event("UID:good", "DTSTART:20261119T070000Z", "DTEND:20261119T074500Z", "SUMMARY:y")), Berlin);
+
+            Assert.Equal("good", Assert.Single(result.Events).Uid);
+            Assert.Equal(1, result.Skipped);
+        }
+
+        [Fact]
+        public void An_all_day_event_without_an_end_lasts_until_the_next_local_midnight()
+        {
+            // The clocks go back on 25 October 2026: that day has 25 hours.
+            var day = Assert.Single(IcsParser.Parse(Calendar(Event("UID:d", "DTSTART;VALUE=DATE:20261025", "SUMMARY:Studientag")), Berlin).Events);
+
+            Assert.Equal(new DateTimeOffset(2026, 10, 25, 0, 0, 0, TimeSpan.FromHours(2)), day.Start);
+            Assert.Equal(new DateTimeOffset(2026, 10, 26, 0, 0, 0, TimeSpan.FromHours(1)), day.End);
+        }
+
+        [Fact]
+        public void An_all_day_event_with_an_end_date_over_the_clock_change_ends_at_that_midnight()
+        {
+            var days = Assert.Single(IcsParser.Parse(Calendar(Event("UID:h", "DTSTART;VALUE=DATE:20261024", "DTEND;VALUE=DATE:20261026", "SUMMARY:Ferien")), Berlin).Events);
+
+            Assert.Equal(new DateTimeOffset(2026, 10, 26, 0, 0, 0, TimeSpan.FromHours(1)), days.End);
         }
     }
 }
