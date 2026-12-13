@@ -10,7 +10,7 @@ namespace JuNotes.Backend.School
         private const string NewsSource = "news";
         // CLAUDE.md rule 5, ARCHITECTURE.md (WebUntis), PLAN-1.0.md (school data): the clear-text WebUntis login stays inactive until milestone 4 rebuilds it.
         // The client stays in the code; nothing reads School:Untis here.
-        private static readonly bool UntisActive = false;
+        private static bool UntisActive => false;
         private SchoolImportStatus _status = new(false, false, null, null, 0, 0, 0);
 
         public SchoolImportStatus Status => _status with { TimetableConfigured = !string.IsNullOrWhiteSpace(options.TimetableIcsUrl) || (UntisActive && options.Untis.IsConfigured), NewsConfigured = !string.IsNullOrWhiteSpace(options.NewsFeedUrl) };

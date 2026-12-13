@@ -13,7 +13,7 @@ namespace JuNotes.Backend.School
         // From the bytes: the reader finds the encoding itself (byte order mark, then the declaration).
         public static IReadOnlyList<NewsItem> Parse(byte[] xml) => Parse(settings => System.Xml.XmlReader.Create(new MemoryStream(xml), settings));
 
-        private static IReadOnlyList<NewsItem> Parse(Func<System.Xml.XmlReaderSettings, System.Xml.XmlReader> open)
+        private static List<NewsItem> Parse(Func<System.Xml.XmlReaderSettings, System.Xml.XmlReader> open)
         {
             XDocument document;
             try
