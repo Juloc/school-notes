@@ -420,6 +420,19 @@ namespace JuNotes.Backend.Tests
         }
 
         [RequiresDatabaseFact]
+        public async Task A_writer_adds_a_new_ordinary_page_with_content_and_paper_but_not_one_that_names_a_file()
+        {
+            await using var scene = await Scene.StartAsync();
+            await scene.ShareAsync(Shared, scene.Cleo, "write");
+
+            // the iPad sends {"type":"drawing"} with every new page; a paper of her own without a file is fine
+            Assert.Equal(1, await scene.PushAsync(scene.AsCleo, Row("page", New(96), Shared, """{"sort":"d","content":{"type":"drawing"},"paper":{"kind":"grid","spacing":1e999}}""")));
+            // a new page that names a file (anywhere) is not taken
+            Assert.Equal(0, await scene.PushAsync(scene.AsCleo, Row("page", New(97), Shared, $$$"""{"sort":"e","content":{"type":"pdf","assetID":"{{{FilePrivate}}}"}}""")));
+            Assert.Equal(0, await scene.PushAsync(scene.AsCleo, Row("page", New(98), Shared, $$$"""{"sort":"f","content":{"type":"drawing"},"paper":{"assetID":"{{{FilePrivate}}}"}}""")));
+        }
+
+        [RequiresDatabaseFact]
         public async Task One_id_in_a_batch_never_gets_two_owners_a_row_under_the_id_of_a_shared_write_is_left_out()
         {
             await using var scene = await Scene.StartAsync();

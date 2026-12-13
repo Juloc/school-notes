@@ -466,7 +466,13 @@ namespace JuNotes.Backend.Service
         // another, or to a page that had none there, is a change.
         internal static bool SameFiles(JsonElement? payload, string? stored)
         {
-            JsonElement? kept = stored is null ? null : JsonElement.Parse(stored);
+            // a new page (nothing stored): it may name no file; its content and paper (the iPad sends {"type":"drawing"}) are not compared
+            if (stored is null)
+            {
+                return !NamesAFile(payload);
+            }
+
+            JsonElement? kept = JsonElement.Parse(stored);
             var wanted = new List<string>();
             var keptIds = new List<string>();
             Collect(payload, wanted);
@@ -499,7 +505,7 @@ namespace JuNotes.Backend.Service
                     case JsonValueKind.String:
                         return Quote(element.GetString()!);
                     case JsonValueKind.Number:
-                        return element.GetDouble().ToString("R", System.Globalization.CultureInfo.InvariantCulture);
+                        return element.TryGetDouble(out var number) && double.IsFinite(number) ? number.ToString("R", System.Globalization.CultureInfo.InvariantCulture) : element.GetRawText();
                     default:
                         return element.GetRawText();
                 }
