@@ -1,8 +1,8 @@
-name: Server
+name: build
 
 on:
+  # every branch push runs the tests on GitHub, so a chat can check a branch with base/tools/check-gh.sh (it waits for the workflow "build")
   push:
-    branches: [main, dev]
     paths: ["src/**", "tests/**", "database/**", "*.slnx", "*.props", "global.json", "Dockerfile", "store/**", "scripts/check-stack.sh", ".github/workflows/server.yml"]
   pull_request:
     paths: ["src/**", "tests/**", "database/**", "*.slnx", "*.props", "global.json", "Dockerfile", "store/**", "scripts/check-stack.sh", ".github/workflows/server.yml"]
