@@ -13,6 +13,9 @@ namespace JuNotes.Backend.Tests
 
             public Task<string> GetStringAsync(string url, CancellationToken ct)
                 => Failing.Contains(url) ? throw new FeedFetchException("down") : Task.FromResult(Answers[url]);
+
+            public Task<byte[]> GetBytesAsync(string url, CancellationToken ct)
+                => Failing.Contains(url) ? throw new FeedFetchException("down") : Task.FromResult(System.Text.Encoding.UTF8.GetBytes(Answers[url]));
         }
 
         private const string TimetableUrl = "https://u.example/cal.ics";

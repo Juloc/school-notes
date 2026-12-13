@@ -61,5 +61,30 @@ namespace JuNotes.Backend.Tests
 
             Assert.DoesNotContain(items, item => item.Title.Contains("root:", StringComparison.Ordinal));
         }
+
+        [Fact]
+        public void A_feed_in_latin1_is_read_from_its_declaration()
+        {
+            var bytes = System.Text.Encoding.Latin1.GetBytes("<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?><rss><channel><item><title>Schülerfest</title></item></channel></rss>");
+
+            Assert.Equal("Schülerfest", Assert.Single(FeedParser.Parse(bytes)).Title);
+        }
+
+        [Fact]
+        public void A_feed_in_utf16_with_a_byte_order_mark_is_read()
+        {
+            var bytes = System.Text.Encoding.Unicode.GetPreamble().Concat(System.Text.Encoding.Unicode.GetBytes("<rss><channel><item><title>Fähre</title></item></channel></rss>")).ToArray();
+
+            Assert.Equal("Fähre", Assert.Single(FeedParser.Parse(bytes)).Title);
+        }
+
+        [Fact]
+        public void A_feed_with_a_byte_order_mark_parses()
+        {
+            var bytes = new byte[] { 0xEF, 0xBB, 0xBF }.Concat("<rss><channel><item><title>T</title></item></channel></rss>"u8.ToArray()).ToArray();
+
+            Assert.Equal("T", Assert.Single(FeedParser.Parse(bytes)).Title);
+            Assert.Equal("T", Assert.Single(FeedParser.Parse("\uFEFF<rss><channel><item><title>T</title></item></channel></rss>")).Title);
+        }
     }
 }

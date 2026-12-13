@@ -61,7 +61,7 @@ namespace JuNotes.Backend.School
             {
                 try
                 {
-                    var items = FeedParser.Parse(await fetcher.GetStringAsync(options.NewsFeedUrl, ct));
+                    var items = FeedParser.Parse(await fetcher.GetBytesAsync(options.NewsFeedUrl, ct));
                     await store.ReplaceNewsAsync(NewsSource, items, ct);
                     news = items.Count;
                 }

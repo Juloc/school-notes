@@ -2,7 +2,11 @@ namespace JuNotes.Backend.School
 {
     public interface IFeedFetcher
     {
+        // Text for an iCal file: decoded with the charset of the answer, UTF-8 when it names none.
         Task<string> GetStringAsync(string url, CancellationToken ct);
+
+        // The raw bytes, for a feed: XML names its own encoding (byte order mark and declaration), which the parser reads.
+        Task<byte[]> GetBytesAsync(string url, CancellationToken ct);
     }
 
     public sealed class FeedFetchException(string message) : Exception(message);
@@ -31,6 +35,32 @@ namespace JuNotes.Backend.School
 
         public async Task<string> GetStringAsync(string url, CancellationToken ct)
         {
+            var (bytes, charset) = await FetchAsync(url, ct);
+            return Decode(bytes, charset);
+        }
+
+        public async Task<byte[]> GetBytesAsync(string url, CancellationToken ct) => (await FetchAsync(url, ct)).Bytes;
+
+        internal static string Decode(byte[] bytes, string? charset)
+        {
+            var encoding = System.Text.Encoding.UTF8;
+            if (!string.IsNullOrWhiteSpace(charset))
+            {
+                try
+                {
+                    encoding = System.Text.Encoding.GetEncoding(charset.Trim('"', ' '));
+                }
+                catch (ArgumentException)
+                {
+                    // An unknown charset is read as UTF-8.
+                }
+            }
+
+            return encoding.GetString(bytes).TrimStart('\uFEFF');
+        }
+
+        private async Task<(byte[] Bytes, string? Charset)> FetchAsync(string url, CancellationToken ct)
+        {
             var uri = Normalize(url);
             using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
             limit.CancelAfter(Timeout);
@@ -55,7 +85,7 @@ namespace JuNotes.Backend.School
                     }
                 }
 
-                return System.Text.Encoding.UTF8.GetString(buffer.GetBuffer(), 0, (int)buffer.Length).TrimStart('\uFEFF');
+                return (buffer.ToArray(), response.Content.Headers.ContentType?.CharSet);
             }
             catch (HttpRequestException error)
             {
