@@ -72,11 +72,11 @@ namespace JuNotes.Frontend
     }
 
     /// <summary>The picture of a page (the file answer, an SVG that loads nothing), as an image with a text for a screen reader.</summary>
-    internal sealed class PageImage(Guid page, string altKey, bool large) : IComponent
+    internal sealed class PageImage(Guid page, string altKey) : IComponent
     {
         public void Write(ref Html h)
         {
-            h.Open(Tag.Img); h.Class(large ? "page-img"u8 : "page-img-s"u8);
+            h.Open(Tag.Img); h.Class("page-img"u8);
             h.SetUrl(Attr.Src, "/files/pages/", page, ""); h.AttrT(Attr.Alt, altKey);
             h.Close(Tag.Img);
         }

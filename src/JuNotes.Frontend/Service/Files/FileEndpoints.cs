@@ -4,6 +4,7 @@ using Base.Core;
 using JuNotes.Backend.Assets;
 using JuNotes.Backend.Library;
 using JuNotes.Frontend.Admin;
+using JuNotes.Frontend.Service.Library;
 
 namespace JuNotes.Frontend.Files
 {
@@ -50,10 +51,16 @@ namespace JuNotes.Frontend.Files
         {
             var id = call.Id();
             var assets = call.Get<AssetService>();
+            var shares = call.Get<ShareStore>();
+            // a file that only locked notebooks use is not served, also not to its owner (DECISIONS 33)
+            if (await shares.OnlyInLockedNotebooksAsync(call.UserId, id, call.Ct))
+            {
+                return Error.NotFound();
+            }
+
             var file = await assets.OpenAsync(id, call.UserId, call.Ct);
             if (file is null)
             {
-                var shares = call.Get<ShareStore>();
                 foreach (var share in await shares.ForRecipientAsync(call.UserId, call.Ct))
                 {
                     if (await shares.AssetInNotebookAsync(share.OwnerId, share.NotebookId, id, call.Ct) && await assets.OpenAsync(id, share.OwnerId, call.Ct) is { } shared)
@@ -71,14 +78,13 @@ namespace JuNotes.Frontend.Files
         private static async ValueTask<Result<FileBody>> PageAsync(FileCall call)
         {
             var id = call.Id();
-            var libraries = call.Get<Libraries>();
-            var (owner, page, notebook) = await FindPageAsync(call, libraries, id);
-            if (page is null || notebook is null || notebook.Locked)
+            var (owner, page, notebook) = await FindPageAsync(call, id);
+            if (page is null || notebook is null)
             {
                 return Error.NotFound();
             }
 
-            var reader = libraries.Of(owner);
+            var reader = call.Get<Libraries>().Of(owner);
             var assets = call.Get<AssetService>();
             var markup = await PagePicture.EmbedAsync(await PagePicture.RenderAsync(reader, page, notebook, call.Ct), async (asset, budget, ct) =>
             {
@@ -103,41 +109,13 @@ namespace JuNotes.Frontend.Files
             return new FileBody(new MemoryStream(PagePicture.Bytes(markup)), "image/svg+xml", "page-" + id.ToString("N"));
         }
 
-        private static async Task<(Guid Owner, PageInfo? Page, NotebookInfo? Notebook)> FindPageAsync(FileCall call, Libraries libraries, Guid id)
-        {
-            var mine = libraries.Of(call.UserId);
-            if (await mine.PageAsync(id, call.Ct) is { } own && await mine.NotebookAsync(own.NotebookId, call.Ct) is { } ownNotebook)
-            {
-                return (call.UserId, own, ownNotebook);
-            }
-
-            // the page is looked up through the share of the notebook it lies in
-            if (await call.Get<ShareStore>().FindForPageAsync(call.UserId, id, call.Ct) is { } share)
-            {
-                var reader = libraries.Of(share.OwnerId);
-                if (await reader.PageAsync(id, call.Ct) is { } page && page.NotebookId == share.NotebookId && await reader.NotebookAsync(share.NotebookId, call.Ct) is { Locked: false } notebook)
-                {
-                    return (share.OwnerId, page, notebook);
-                }
-            }
-
-            return (Guid.Empty, null, null);
-        }
+        // Her own page, or a page of a notebook shared with her: LibraryAccess decides whose a row is (CLAUDE.md rule 6). A locked notebook has no picture on the web, so it is nothing here.
+        private static async Task<(Guid Owner, PageInfo? Page, NotebookInfo? Notebook)> FindPageAsync(FileCall call, Guid id)
+            => await call.Get<LibraryAccess>().PageAsync(call.UserId, id, call.Ct) is { Notebook.Locked: false } found ? (found.Owner, found.Page, found.Notebook) : (Guid.Empty, null, null);
 
         // Her own notebook or one shared with her: its owner and the notebook, or nothing (the same 404 for both). A locked notebook (Face ID on the iPad) has no picture on the web.
         private static async Task<(Guid Owner, NotebookInfo? Notebook)> FindCoverNotebookAsync(FileCall call, Guid id)
-        {
-            var libraries = call.Get<Libraries>();
-            var owner = call.UserId;
-            var notebook = await libraries.Of(owner).NotebookAsync(id, call.Ct);
-            if (notebook is null && await call.Get<ShareStore>().FindAsync(call.UserId, id, call.Ct) is { } share)
-            {
-                owner = share.OwnerId;
-                notebook = await libraries.Of(owner).NotebookAsync(id, call.Ct);
-            }
-
-            return (owner, notebook is { Locked: false } ? notebook : null);
-        }
+            => await call.Get<LibraryAccess>().NotebookAsync(call.UserId, id, call.Ct) is { Notebook.Locked: false } found ? (found.Owner, found.Notebook) : (Guid.Empty, null);
 
         // The front of a notebook's cover: her picture, or the SVG of CoverArt (a notebook without a designed cover is a 404, the page draws its first page). Her own notebook or one shared with her, never a locked one.
         private static async ValueTask<Result<FileBody>> CoverAsync(FileCall call)
@@ -204,10 +182,11 @@ namespace JuNotes.Frontend.Files
                 return new Error(ErrorKind.TooMany, "export.running", "An export is already running. Wait until it is done.", RetryAfter: 30);
             }
 
-            var temporary = new FileStream(Path.GetTempFileName(), FileMode.Create, FileAccess.ReadWrite, FileShare.None, 81920, FileOptions.DeleteOnClose);
+            FileStream? temporary = null;
             var handed = false;
             try
             {
+                temporary = new FileStream(Path.GetTempFileName(), FileMode.Create, FileAccess.ReadWrite, FileShare.None, 81920, FileOptions.DeleteOnClose);
                 if (!await call.Get<OpenFormatExport>().WriteAsync(temporary, person, only, call.Ct))
                 {
                     return Error.NotFound();
@@ -225,7 +204,11 @@ namespace JuNotes.Frontend.Files
             {
                 if (!handed)
                 {
-                    await temporary.DisposeAsync();
+                    if (temporary is not null)
+                    {
+                        await temporary.DisposeAsync();
+                    }
+
                     Exporting.TryRemove(person, out _);
                 }
             }

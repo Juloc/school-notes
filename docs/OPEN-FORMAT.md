@@ -35,7 +35,9 @@ oder PDF), `svg` (Pfad der Seite).
 Maße in Seitenpunkten (`viewBox="0 0 <width> <height>"`). Das gedruckte Papier und die Striche stehen als Pfade, Fotos und Sticker als Bilder mit
 **relativen** Verweisen (`../files/<id>.<endung>`; jeder Verweis nennt eine Datei, die im ZIP liegt, ein Test prüft das), Aufnahmen und Verweise als Marken. Nichts verweist ins Netz.
 Ein Scan oder ein Bild als Papier der Seite liegt als Bild unter allem anderen, über dem Papier. **Eine PDF-Seite wird nicht gezeichnet:** Ein Browser kann ein PDF nicht als `<image>` zeigen, die Seite im SVG hat also nur ihre Striche und Objekte; das PDF liegt in `files/` und `content.file` und `content.pageIndex` in `notebook.json` nennen die Seite.
-Zeichen unter U+0020 (außer Zeilenumbruch und Tabulator) stehen in keinem Text, denn sie sind in XML nicht erlaubt.
+Zeichen, die XML 1.0 nicht erlaubt (Steuerzeichen außer Zeilenumbruch und Tabulator, U+FFFE, U+FFFF, ein einzelnes Surrogat), stehen in keinem Text; ein Emoji (gültiges Surrogatpaar) bleibt.
+
+**Gesperrte Hefte fehlen im Export.** Ein auf dem iPad gesperrtes Heft (Face ID, `locked`) liegt weder im Gesamtexport noch im Export des einen Hefts (dort ist die Antwort ein 404): Die Sperre heißt, dass das Heft nicht ohne den Besitzer am Gerät geöffnet wird (DECISIONS 34). Der iPad-Export aus den lokalen Daten ist davon nicht berührt.
 
 ## Grenzen des Downloads im Web
 
