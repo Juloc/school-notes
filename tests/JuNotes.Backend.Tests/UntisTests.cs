@@ -160,20 +160,19 @@ namespace JuNotes.Backend.Tests
         }
 
         [RequiresDatabaseFact]
-        public async Task The_import_prefers_webuntis_over_an_ical_link_and_stores_what_it_got()
+        public async Task The_import_does_not_use_webuntis_while_its_login_is_inactive()
         {
             await using var database = await TestDatabase.CreateCurrentAsync();
             var lesson = new IcsEvent("untis-1", new DateTimeOffset(2026, 11, 23, 8, 0, 0, TimeSpan.FromHours(1)), new DateTimeOffset(2026, 11, 23, 8, 45, 0, TimeSpan.FromHours(1)), "Mathematik", "R204", null, false, false);
-            var options = Options();
-            options.TimetableIcsUrl = "https://u.example/never-asked.ics";
-            var service = new SchoolImportService(options, new ThrowingFetcher(), new SchoolStore(database.Data), TimeProvider.System, NullLogger<SchoolImportService>.Instance, new FakeSource([lesson]));
+            var service = new SchoolImportService(Options(), new ThrowingFetcher(), new SchoolStore(database.Data), TimeProvider.System, NullLogger<SchoolImportService>.Instance, new FakeSource([lesson]));
 
             var status = await service.ImportAsync(CancellationToken.None);
 
             Assert.Null(status.LastError);
-            Assert.True(status.TimetableConfigured);
-            Assert.Equal(1, status.EventCount);
-            Assert.Equal(1, await database.CountAsync("calendar_events"));
+            Assert.False(status.TimetableConfigured);
+            Assert.False(service.IsConfigured);
+            Assert.Equal(0, status.EventCount);
+            Assert.Equal(0, await database.CountAsync("calendar_events"));
         }
 
         private sealed class ThrowingFetcher : IFeedFetcher
