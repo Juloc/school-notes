@@ -77,6 +77,12 @@ struct ResetNotebookSheet: View {
         guard let transport = model.makeTransport() else { return }
         working = true
         defer { working = false }
+        // The server sets the notebook back from what it has: everything of the iPad has to be there first (I3).
+        let ran = await model.syncNow()
+        if let refusal = NotebookHistory.resetRefusal(syncRan: ran, pendingChanges: model.snapshot.pendingChanges) {
+            model.notice = refusal
+            return
+        }
         do {
             _ = try await transport.resetNotebook(id: notebook.id, to: moment)
             await model.syncNow()
