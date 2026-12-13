@@ -2,6 +2,14 @@
 
 Every session updates this page at the end of its work. It holds no private data (addresses, school name and server entries are in `docs/LOCAL.md`, not checked in). The old text was German and long; it is complete, in German, in the history file at the end (the section names quoted below are its headings). Features: [STATUS.md](STATUS.md); the plan: [PLAN-1.0.md](PLAN-1.0.md); the design: [ARCHITECTURE.md](ARCHITECTURE.md); the move to the base: [BASE-MOVE.md](BASE-MOVE.md).
 
+## State of 13 Dec 2026, evening (paused until midnight on the owner's order)
+
+Work happens on branches; `dev` has none of it yet. Order of the branches (each from the one before):
+- `chief/base-200`: `chief/base-68` + pairing (`build/pairing`) + base v2.0.0. `build/library-200`: + library slice (CoverArt faces). `build/tests-200`: + test fixes (contract test DoorsTests now probes the new pages; old `/api/web/v1` tests listed in docs/TESTS-OLD-WEB.md). Tests last run on `build/library-200`: 631, 109 failed (old routes, 5 backup tests without pg_dump 18, 4 real ones since fixed on `build/tests-200`, not re-run).
+- From `build/tests-200`, review fixes (list: docs/reviews/2026-12-13-FIXES.md): `build/fix-pairing` (4 commits, 2 files uncommitted in its worktree), `build/fix-library` (1 commit, rest uncommitted), `build/fix-school` (11 commits), `build/fix-backup` (1 commit, rest uncommitted), `build/fix-sync` (8 commits), `build/fix-ipad` (7 commits, draft PR #27 for the Swift CI), `build/paging-200` (uncommitted only, in its worktree), `build/ai-hubai-200` (AI on base HubAi; not built; held until base ships per-call timeout and model, owner's answer). `build/pg18-tools` (local only): pg_dump/pg_restore of the postgres:18 image for the backup tests.
+- None of the fix branches has had its test run (devq tier 3 queue). Next: finish each branch, one quick test run per branch, a diff review, merge into `dev` in the order above, the full check once.
+- Base asks open (no release while any stopgap is in the app): hand-back to `junotes://`, file answer, person-delete hook, HubAi model/effort/timeout per call, admin-set AI limit.
+
 ## Where it stands
 
 - **What it is:** a GoodNotes replacement for a pupil in a nursery-teacher training: iPad app (SwiftUI, PencilKit), own server (.NET, PostgreSQL), web view, AI helpers through the hub, grades, timetable, backups. The owner is also the admin. The project is called School Notes since 2026-11-29 (formerly JuNotes).
