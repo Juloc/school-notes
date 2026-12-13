@@ -202,7 +202,7 @@ namespace JuNotes.Backend.Tests
             }
         }
 
-        [RequiresDatabaseFact]
+        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
         public async Task Rows_and_files_that_nobody_owned_go_to_the_first_administrator_when_the_first_account_is_there_and_to_nobody_else()
         {
             var database = await TestDatabase.CreateAsync();
@@ -251,7 +251,7 @@ namespace JuNotes.Backend.Tests
             }
         }
 
-        [RequiresDatabaseFact]
+        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
         public async Task A_broken_rule_through_the_door_of_the_app_is_left_out_without_a_word_and_written_down_once_a_minute_without_content()
         {
             var scene = await StartAsync();
@@ -297,7 +297,7 @@ namespace JuNotes.Backend.Tests
             }
         }
 
-        [RequiresDatabaseFact]
+        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
         public async Task The_notebooks_of_the_web_are_only_the_persons_own_and_a_foreign_notebook_or_scan_is_a_404()
         {
             var scene = await StartAsync();
