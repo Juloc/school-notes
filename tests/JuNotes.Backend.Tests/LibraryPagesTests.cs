@@ -232,6 +232,84 @@ namespace JuNotes.Backend.Tests
             }
         }
 
+        [RequiresDatabaseFact]
+        public async Task The_loose_shared_and_subject_lists_show_only_what_is_the_persons_own_or_shared_with_them_now()
+        {
+            var scene = await StartAsync();
+            try
+            {
+                var looseA = Guid.Parse("60000000-0000-0000-0000-0000000000c1");
+                var looseB = Guid.Parse("60000000-0000-0000-0000-0000000000c2");
+                await PushAsync(scene, scene.A, "ada", Row("notebook", looseA, null, """{"title":"Lose-Alpha","type":"pages","template":"ruled","createdAt":"2026-11-12T08:00:00Z"}"""));
+                await PushAsync(scene, scene.B, "ben", Row("notebook", looseB, null, """{"title":"Lose-Beta","type":"pages","template":"ruled","createdAt":"2026-11-12T08:00:00Z"}"""));
+
+                var loose = await BodyAsync(scene.BClient, "/loose");
+                Assert.Contains("Lose-Beta", loose, StringComparison.Ordinal);
+                Assert.DoesNotContain("Alpha", loose, StringComparison.Ordinal);
+                await NotFoundAsync(scene.BClient, $"/subjects/{SubjectA}");
+                Assert.DoesNotContain("Alpha", await BodyAsync(scene.BClient, "/shared"), StringComparison.Ordinal);
+
+                // B shares one of two notebooks with A; A's /shared shows exactly that one, and nothing after the revoke
+                var shares = scene.Host.Services.GetRequiredService<ShareStore>();
+                var (_, share) = await shares.CreateAsync(scene.B, looseB, scene.A, ShareModes.Read, default);
+                Assert.NotNull(share);
+                var shared = await BodyAsync(scene.AClient, "/shared");
+                Assert.Contains("Lose-Beta", shared, StringComparison.Ordinal);
+                Assert.DoesNotContain("Heft-Beta", shared, StringComparison.Ordinal);
+                Assert.DoesNotContain("Lose-Beta", await BodyAsync(scene.AClient, "/loose"), StringComparison.Ordinal);
+                Assert.NotNull(await shares.RevokeAsync(scene.B, share!.Id, default));
+                Assert.DoesNotContain("Lose-Beta", await BodyAsync(scene.AClient, "/shared"), StringComparison.Ordinal);
+
+                using var anonymous = scene.Host.Browser();
+                foreach (var path in new[] { "/loose", "/shared" })
+                {
+                    Assert.NotEqual(HttpStatusCode.OK, (await anonymous.GetAsync(Url(path))).StatusCode);
+                }
+            }
+            finally
+            {
+                await EndAsync(scene);
+            }
+        }
+
+        [RequiresDatabaseFact]
+        public async Task Fifty_loose_notebooks_come_out_over_three_pages_without_loss_or_repeat_and_the_start_page_links_to_all()
+        {
+            var scene = await StartAsync();
+            try
+            {
+                var rows = Enumerable.Range(0, 50).Select(n => Row("notebook", Guid.Parse($"61000000-0000-0000-0000-{n:D12}"), null, $$"""{"title":"Los-{{n:D2}}","type":"pages","template":"ruled","createdAt":"2026-11-12T08:00:00Z"}""")).ToArray();
+                await PushAsync(scene, scene.A, "ada", rows);
+
+                var seen = new List<string>();
+                var path = "/loose";
+                var pages = 0;
+                while (path is not null)
+                {
+                    var body = await BodyAsync(scene.AClient, path);
+                    pages++;
+                    var ids = System.Text.RegularExpressions.Regex.Matches(body, "/notebooks/(61000000-0000-0000-0000-[0-9]{12})").Select(m => m.Groups[1].Value).Distinct().ToList();
+                    Assert.True(ids.Count <= 24, "more than 24 on a page");
+                    seen.AddRange(ids);
+                    var next = System.Text.RegularExpressions.Regex.Match(body, "href=\"(/loose\\?after=[0-9a-f-]{36})\"");
+                    path = next.Success ? next.Groups[1].Value : null;
+                    Assert.True(pages <= 3, "more than three pages");
+                }
+
+                Assert.Equal(3, pages);
+                Assert.Equal(50, seen.Count);
+                Assert.Equal(50, seen.Distinct().Count());
+
+                var start = await BodyAsync(scene.AClient, "/");
+                Assert.Contains("href=\"/loose\"", start, StringComparison.Ordinal);
+                Assert.Equal(24, System.Text.RegularExpressions.Regex.Matches(start, "/notebooks/61000000-").Select(m => m.Index).Distinct().Count());
+            }
+            finally
+            {
+                await EndAsync(scene);
+            }
+        }
+
         [Fact]
         public void The_cover_art_drops_characters_xml_does_not_allow()
         {
