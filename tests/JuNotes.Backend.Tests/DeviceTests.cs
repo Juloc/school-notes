@@ -259,6 +259,20 @@ namespace JuNotes.Backend.Tests
         }
 
         [RequiresDatabaseFact]
+        public async Task A_code_made_before_remove_all_no_longer_redeems_and_the_code_of_the_other_person_stays()
+        {
+            await using var scene = await Scene.StartAsync();
+            var store = new DeviceStore(scene.Database.Data, TimeProvider.System);
+            var (codeA, _) = await store.NewCodeAsync(scene.A, default);
+            var (codeB, _) = await store.NewCodeAsync(scene.B, default);
+
+            Assert.NotNull(await store.RevokeAllAsync(scene.A, default));
+
+            Assert.Null(await store.RedeemAsync(codeA, "iPad A", "198.51.100.1", default));
+            Assert.NotNull(await store.RedeemAsync(codeB, "iPad B", "198.51.100.2", default));
+        }
+
+        [RequiresDatabaseFact]
         public async Task Device_tokens_survive_a_new_password_and_a_new_second_factor_and_signing_out_the_other_sessions_on_purpose()
         {
             await using var scene = await Scene.StartAsync();
