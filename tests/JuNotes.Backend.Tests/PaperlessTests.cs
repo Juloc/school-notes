@@ -91,6 +91,22 @@ namespace JuNotes.Backend.Tests
         }
 
         [Theory]
+        [InlineData("<html>proxy page</html>")]
+        [InlineData("{\"results\":\"none\"}")]
+        [InlineData("")]
+        public async Task A_success_that_is_not_the_expected_answer_is_a_paperless_error(string body)
+        {
+            var handler = new FakePaperless((_, _) => Json(body));
+            var client = new PaperlessClient(new HttpClient(handler), Options);
+
+            var tag = await Assert.ThrowsAsync<PaperlessException>(() => client.EnsureTagAsync("Mathe", CancellationToken.None));
+            var upload = await Assert.ThrowsAsync<PaperlessException>(() => client.UploadAsync(Pdf, "Titel", DateTimeOffset.UtcNow, [], CancellationToken.None));
+
+            Assert.Contains("unexpected answer", tag.Message, StringComparison.Ordinal);
+            Assert.Contains("unexpected answer", upload.Message, StringComparison.Ordinal);
+        }
+
+        [Theory]
         [InlineData("Brüche: Test/1", "Brüche_ Test_1")]
         [InlineData("../../etc/passwd", ".._.._etc_passwd")]
         [InlineData("   ", "JuNotes")]

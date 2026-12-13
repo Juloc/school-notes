@@ -79,10 +79,14 @@ namespace JuNotes.Backend.Backup
             return files.OrderByDescending(item => item.At).ToList();
         }
 
-        // Keeps the newest `keep` automatic and before-migration backups together; manual ones are never touched. Returns what it deleted.
+        // How many manual backups stay, here and at the destinations (decision 34).
+        public const int ManualKeep = 3;
+
+        // Keeps the newest `keep` automatic and before-migration backups together, and the newest ManualKeep manual ones. Returns what it deleted.
         public static IReadOnlyList<BackupFile> Rotate(string directory, int keep)
         {
-            var removable = List(directory).Where(item => item.Kind != BackupKind.Manual).Skip(Math.Max(keep, 1)).ToList();
+            var all = List(directory);
+            var removable = all.Where(item => item.Kind != BackupKind.Manual).Skip(Math.Max(keep, 1)).Concat(all.Where(item => item.Kind == BackupKind.Manual).Skip(ManualKeep)).ToList();
             foreach (var file in removable)
             {
                 File.Delete(file.Path);
@@ -90,6 +94,18 @@ namespace JuNotes.Backend.Backup
             }
 
             return removable;
+        }
+
+        // A file only its owner can read: a dump, the scans and an opened copy are the whole school's notes. (UnixCreateMode has no meaning on Windows.)
+        internal static FileStream CreateOwnerOnly(string path, FileMode mode, FileAccess access)
+        {
+            var options = new FileStreamOptions { Mode = mode, Access = access, Share = FileShare.None };
+            if (!OperatingSystem.IsWindows())
+            {
+                options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+            }
+
+            return new FileStream(path, options);
         }
 
         private static string Slug(BackupKind kind) => kind switch

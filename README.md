@@ -48,7 +48,9 @@ begrenzt die Anfragen pro Tag. Die Profile (Prompts, Schwierigkeit, Ton) stellt 
 Weitere Orte für Backups (Phase 4, alles optional): `Backup__CopyTo` kopiert jedes Backup in einen zweiten Ordner, zum Beispiel eine
 NAS-Freigabe, die in den Container gemountet ist. `Backup__Drive__ClientId`, `__ClientSecret`, `__RefreshToken` und `__FolderId` schicken es
 zu Google Drive (den Refresh-Token holt man einmal mit dem Google OAuth Playground, Bereich `https://www.googleapis.com/auth/drive.file`).
-Mit `Backup__Passphrase` wird jede Kopie verschlüsselt (AES-256-GCM), bevor sie den Server verlässt. Wieder öffnen:
+Kopien verlassen den Server nie unverschlüsselt: Mit `Backup__Passphrase` wird jede Kopie verschlüsselt (AES-256-GCM), bevor sie den Server verlässt; ohne Passphrase
+geht keine Kopie an den Ordner oder an Google Drive (das Backup auf dem Server selbst ist vollständig). Der Ordner muss vorhanden sein, er wird nicht angelegt.
+Lokal und an den Orten bleiben die neuesten 3 manuellen Backups. `Backup__Hour` (0 bis 23) ist die Stunde des nächtlichen Backups. Wieder öffnen:
 
 ```bash
 Backup__Passphrase='…' dotnet JuNotes.Frontend.dll decrypt-backup junotes-….dump.enc junotes-….dump

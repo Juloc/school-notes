@@ -40,7 +40,7 @@ namespace JuNotes.Backend.Backup
 
         public async Task UploadAsync(string localPath, string name, CancellationToken ct)
         {
-            Directory.CreateDirectory(directory);
+            // The folder is the owner's to set up (a share mounted into the container): a folder that is not there is an error to show, not one to create (K3).
             var target = Path.Combine(directory, name);
             var partial = target + ".partial";
             try
@@ -106,7 +106,7 @@ namespace JuNotes.Backend.Backup
 
         public async Task<IReadOnlyList<string>> ListAsync(CancellationToken ct)
         {
-            var names = new List<string>();
+            var names = new List<(string Name, string Id)>();
             string? page = null;
             do
             {
@@ -118,8 +118,8 @@ namespace JuNotes.Backend.Backup
                 using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
                 foreach (var item in body.RootElement.GetProperty("files").EnumerateArray())
                 {
-                    // Deleting needs the id; the name carries it after a bar, which a backup name never contains.
-                    names.Add(item.GetProperty("name").GetString() + "|" + item.GetProperty("id").GetString());
+                    // Deleting needs the id, which is kept per name (Drive allows several files of one name).
+                    names.Add((item.GetProperty("name").GetString()!, item.GetProperty("id").GetString()!));
                 }
 
                 page = body.RootElement.TryGetProperty("nextPageToken", out var next) ? next.GetString() : null;
@@ -128,31 +128,38 @@ namespace JuNotes.Backend.Backup
             return Remember(names);
         }
 
-        private readonly Dictionary<string, string> _ids = [];
+        private readonly Dictionary<string, List<string>> _ids = [];
 
-        private List<string> Remember(List<string> entries)
+        // The ids are what the last listing found, so a name deleted earlier is not deleted twice and nothing stale is kept.
+        private List<string> Remember(List<(string Name, string Id)> entries)
         {
-            var plain = new List<string>();
-            foreach (var entry in entries)
+            _ids.Clear();
+            foreach (var (name, id) in entries)
             {
-                var bar = entry.LastIndexOf('|');
-                _ids[entry[..bar]] = entry[(bar + 1)..];
-                plain.Add(entry[..bar]);
+                if (!_ids.TryGetValue(name, out var ids))
+                {
+                    _ids[name] = ids = [];
+                }
+
+                ids.Add(id);
             }
 
-            return plain;
+            return entries.Select(entry => entry.Name).Distinct().ToList();
         }
 
         public async Task DeleteAsync(string name, CancellationToken ct)
         {
-            if (!_ids.TryGetValue(name, out var id))
+            if (!_ids.Remove(name, out var ids))
             {
                 return;
             }
 
-            using var request = await AuthorizedAsync(HttpMethod.Delete, $"https://www.googleapis.com/drive/v3/files/{Uri.EscapeDataString(id)}", ct);
-            using var response = await client.SendAsync(request, ct);
-            await EnsureAsync(response, "deleting");
+            foreach (var id in ids)
+            {
+                using var request = await AuthorizedAsync(HttpMethod.Delete, $"https://www.googleapis.com/drive/v3/files/{Uri.EscapeDataString(id)}", ct);
+                using var response = await client.SendAsync(request, ct);
+                await EnsureAsync(response, "deleting");
+            }
         }
 
         private async Task<HttpRequestMessage> AuthorizedAsync(HttpMethod method, string url, CancellationToken ct)
@@ -192,7 +199,7 @@ namespace JuNotes.Backend.Backup
             => response.IsSuccessStatusCode ? Task.CompletedTask : throw new IOException($"Google Drive refused {step} ({(int)response.StatusCode}).");
     }
 
-    // Copies each finished backup to every destination, encrypted when a passphrase is set, and keeps only the newest ones there.
+    // Copies each finished backup to every destination, always encrypted (without a passphrase nothing is sent), and keeps only the newest ones there.
     public sealed partial class BackupMirror(IReadOnlyList<IBackupDestination> destinations, string? passphrase, int keep, ILogger<BackupMirror> logger)
     {
         public sealed record Result(string Destination, bool Ok, string? Error, DateTimeOffset? At = null);
@@ -278,10 +285,10 @@ namespace JuNotes.Backend.Backup
 
         private async Task SendAsync(IBackupDestination destination, MirrorFile file, CancellationToken ct)
         {
+            // Never in the clear (owner's rule of 29.11.2026): this is the last guard, the held mirror normally stops earlier.
             if (string.IsNullOrEmpty(passphrase))
             {
-                await destination.UploadAsync(file.Path, file.Name, ct);
-                return;
+                throw new InvalidOperationException(NoPassphrase);
             }
 
             // Only the encrypted copy is ever written, and it is deleted when it has been sent.
@@ -297,15 +304,24 @@ namespace JuNotes.Backend.Backup
             }
         }
 
-        // What to remove at a destination: all files of every backup but the newest `keep`. A backup is a dump and its scans, found by the name without its ending;
-        // manual backups and files that are not ours stay.
+        // What to remove at a destination: all files of every backup but the newest ones. A backup is a dump and its scans, found by the name without its ending.
+        // Only names of our own backups count (what BackupFiles.TryParse accepts once the endings are off); anything else stays. Automatic and before-migration backups
+        // keep `keep`, manual ones the newest BackupFiles.ManualKeep.
         public static IReadOnlyList<string> Obsolete(IEnumerable<string> names, int keep)
         {
-            var groups = names.Where(name => name.StartsWith("junotes-", StringComparison.Ordinal) && !name.Contains("-manual.", StringComparison.Ordinal))
-                .GroupBy(Stem)
-                .OrderByDescending(group => group.Key, StringComparer.Ordinal)
-                .Skip(Math.Max(1, keep));
-            return groups.SelectMany(group => group).ToList();
+            var ours = names.Select(name => (Name: name, Stem: Stem(name)))
+                .Select(item => (item.Name, item.Stem, Parsed: BackupFiles.TryParse(item.Stem + ".dump", out _, out var kind), Kind: kind))
+                .Where(item => item.Parsed)
+                .GroupBy(item => item.Stem)
+                .Select(group => (Stem: group.Key, Manual: group.First().Kind == BackupKind.Manual, Names: group.Select(item => item.Name)))
+                .ToList();
+            var obsolete = new List<string>();
+            foreach (var (manual, kept) in new[] { (false, Math.Max(1, keep)), (true, BackupFiles.ManualKeep) })
+            {
+                obsolete.AddRange(ours.Where(group => group.Manual == manual).OrderByDescending(group => group.Stem, StringComparer.Ordinal).Skip(kept).SelectMany(group => group.Names));
+            }
+
+            return obsolete;
         }
 
         internal static string Stem(string name)

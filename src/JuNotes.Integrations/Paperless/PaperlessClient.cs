@@ -25,21 +25,26 @@ namespace JuNotes.Integrations.Paperless
         public async Task<int> EnsureTagAsync(string name, CancellationToken ct)
         {
             var found = await SendAsync(Request(HttpMethod.Get, "api/tags/?page_size=5&name__iexact=" + Uri.EscapeDataString(name)), "looking up a tag", ct);
-            using (var body = JsonDocument.Parse(found))
+            var id = Parse<int?>(found, "looking up a tag", body =>
             {
-                foreach (var tag in body.RootElement.GetProperty("results").EnumerateArray())
+                foreach (var tag in body.GetProperty("results").EnumerateArray())
                 {
                     if (string.Equals(tag.GetProperty("name").GetString(), name, StringComparison.OrdinalIgnoreCase))
                     {
                         return tag.GetProperty("id").GetInt32();
                     }
                 }
+
+                return (int?)null;
+            });
+            if (id is { } existing)
+            {
+                return existing;
             }
 
             var create = Request(HttpMethod.Post, "api/tags/");
             create.Content = new StringContent(JsonSerializer.Serialize(new { name, matching_algorithm = 0 }), System.Text.Encoding.UTF8, "application/json");
-            using var created = JsonDocument.Parse(await SendAsync(create, "creating a tag", ct));
-            return created.RootElement.GetProperty("id").GetInt32();
+            return Parse<int?>(await SendAsync(create, "creating a tag", ct), "creating a tag", body => body.GetProperty("id").GetInt32()) ?? throw Unexpected("creating a tag");
         }
 
         // Returns the id of the task Paperless started to process the file.
@@ -59,14 +64,23 @@ namespace JuNotes.Integrations.Paperless
             var request = Request(HttpMethod.Post, "api/documents/post_document/");
             request.Content = form;
             var answer = await SendAsync(request, "uploading", ct);
-            // Paperless answers with the task id as a bare JSON string.
+            // Paperless answers with the task id as a bare JSON string; anything else with a 2xx is not an answer to this request (K6).
+            return Parse<string>(answer, "uploading", body => body.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(body.GetString()) ? body.GetString() : null) ?? throw Unexpected("uploading");
+        }
+
+        private static PaperlessException Unexpected(string step) => new($"Paperless gave an unexpected answer while {step}.");
+
+        // An answer that is not the expected JSON is a Paperless error, never a crash of the caller.
+        private static T? Parse<T>(string answer, string step, Func<JsonElement, T?> read)
+        {
             try
             {
-                return JsonSerializer.Deserialize<string>(answer) ?? answer.Trim('"');
+                using var body = JsonDocument.Parse(answer);
+                return read(body.RootElement);
             }
-            catch (JsonException)
+            catch (Exception error) when (error is JsonException or KeyNotFoundException or InvalidOperationException or FormatException)
             {
-                return answer.Trim().Trim('"');
+                throw Unexpected(step);
             }
         }
 

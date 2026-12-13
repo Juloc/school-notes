@@ -136,3 +136,12 @@ fast unit tests by day and the database tests at night:
 Decided by the lead on 4 Dec: [DECISIONS.md](DECISIONS.md) 1 to 11 (framework, Google Drive, hub key, iPad sign-in window, covers, AI switch, first
 tools, no mockup round). Open for the owner: the AI path (Codex against AI-01), who may use MCP tools and whether grades are among them, H3, the school
 intranet, the timetable's second way, and the data for the rehearsal.
+
+## Carry over into the slice-6 rewrite of the backup page (found in the review of the backups, 13 Dec 2026)
+
+The old JSON API `src/JuNotes.Frontend/Api/BackupSettingsApi.cs` and `src/JuNotes.Frontend/Admin/BackupSettings.cs` are unmapped and were not changed by the backup fixes. Build the new page so that:
+
+- `DELETE /drive` (disconnect Google Drive; `BackupSettingsApi.cs`, line 88) asks for no step-up and no fresh second factor, although it revokes the refresh token and empties the folder id. The rewrite puts it behind a step-up like the other changes of this page.
+- The Drive tokens leak in the old code (finding named in the review, not re-checked here): `BackupSettings.DisconnectDriveAsync` hands the plain refresh token back to its caller (the API then passes it to Google's revoke call); keep tokens inside the sealed store and call Google's revoke from inside one service method, and let no answer, log line or audit detail carry a token.
+- Check the Drive client against the new rules as they stand in `BackupDestinations.cs`: a copy never leaves without a passphrase (`BackupMirror.Held`), the folder must exist, and `Backup:Hour` is validated at start (`BackupOptions.Validate`); the page must say the same and not offer a setting the server refuses.
+- The tests `BackupSettingsTests` (8, see `docs/TESTS-OLD-WEB.md`) move with the page.

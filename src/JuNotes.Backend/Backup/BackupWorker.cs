@@ -11,12 +11,14 @@ namespace JuNotes.Backend.Backup
 
         protected override async Task ExecuteAsync(CancellationToken stoppingToken)
         {
-            var due = BackupSchedule.IsOverdue(backups.Latest()?.At, time.GetUtcNow()) ? time.GetUtcNow() + StartDelay : NextNight();
+            DateTimeOffset? due = null;
             while (!stoppingToken.IsCancellationRequested)
             {
                 try
                 {
-                    await Task.Delay(due - time.GetUtcNow() is { Ticks: > 0 } wait ? wait : TimeSpan.Zero, time, stoppingToken);
+                    // Inside the try, so even the first schedule can fail without stopping the server (K13).
+                    due ??= BackupSchedule.IsOverdue(backups.Latest()?.At, time.GetUtcNow()) ? time.GetUtcNow() + StartDelay : NextNight();
+                    await Task.Delay(due.Value - time.GetUtcNow() is { Ticks: > 0 } wait ? wait : TimeSpan.Zero, time, stoppingToken);
                     await backups.RunAsync(BackupKind.Automatic, stoppingToken);
                     due = NextNight();
                 }

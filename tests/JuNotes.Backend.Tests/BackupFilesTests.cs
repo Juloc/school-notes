@@ -73,15 +73,19 @@ namespace JuNotes.Backend.Tests
         }
 
         [Fact]
-        public void Rotation_never_touches_manual_backups()
+        public void Rotation_counts_manual_backups_apart_and_keeps_the_newest_three()
         {
-            var manual = Touch(100, BackupKind.Manual);
+            var oldestManual = Touch(103, BackupKind.Manual);
+            var manual = new[] { Touch(102, BackupKind.Manual), Touch(101, BackupKind.Manual), Touch(100, BackupKind.Manual) };
+            var automatic = Touch(1, BackupKind.Automatic);
             Touch(2, BackupKind.Automatic);
-            Touch(1, BackupKind.Automatic);
 
-            BackupFiles.Rotate(_directory, keep: 1);
+            var removed = BackupFiles.Rotate(_directory, keep: 1);
 
-            Assert.True(File.Exists(manual));
+            Assert.False(File.Exists(oldestManual));
+            Assert.All(manual, path => Assert.True(File.Exists(path)));
+            Assert.True(File.Exists(automatic));
+            Assert.Equal(2, removed.Count);
         }
 
         [Fact]

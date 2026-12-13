@@ -80,7 +80,7 @@ namespace JuNotes.Backend.Backup
             var partial = outputPath + ".partial";
             try
             {
-                await using (var output = new FileStream(partial, FileMode.Create, FileAccess.Write, FileShare.None))
+                await using (var output = BackupFiles.CreateOwnerOnly(partial, FileMode.Create, FileAccess.Write))
                 {
                     uint counter = 0;
                     var length = new byte[4];

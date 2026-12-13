@@ -28,10 +28,19 @@ namespace JuNotes.Backend.Backup
         // clear it would undo the point of the key. Null when the key comes from a setting and not from a file.
         public string? KeyFile { get; set; }
 
-        // With a passphrase, copies that leave the server are encrypted first. Without one they leave as they are.
+        // Copies that leave the server are encrypted with it first. Without one nothing leaves (the mirror is held), whatever the folder or Drive settings say.
         public string? Passphrase { get; set; }
 
         public DriveOptions Drive { get; set; } = new();
+
+        // A wrong hour fails at the start with a clear message, not as an error of the worker every night (K13).
+        public void Validate()
+        {
+            if (Hour is < 0 or > 23)
+            {
+                throw new InvalidOperationException($"Backup:Hour must be a whole hour from 0 to 23, not {Hour}.");
+            }
+        }
     }
 
     public sealed class BackupFailedException(string message) : Exception(message);
@@ -66,15 +75,22 @@ namespace JuNotes.Backend.Backup
                 var final = Path.Combine(options.Directory, BackupFiles.NameFor(at, kind));
                 // Written under another name and renamed when done, so a crash never leaves something that looks like a backup.
                 var partial = final + ".partial";
+                var archived = false;
                 try
                 {
                     await DumpAsync(partial, ct);
-                    ArchiveAssets(BackupFiles.AssetsArchiveFor(final));
+                    archived = ArchiveAssets(BackupFiles.AssetsArchiveFor(final));
                     File.Move(partial, final, overwrite: true);
                 }
                 catch
                 {
                     File.Delete(partial);
+                    if (archived)
+                    {
+                        // The scans of a dump that never came to be would stay as an orphan nothing rotates (K11).
+                        File.Delete(BackupFiles.AssetsArchiveFor(final));
+                    }
+
                     throw;
                 }
 
@@ -96,7 +112,7 @@ namespace JuNotes.Backend.Backup
                         files.Add(new(keyFile, BackupFiles.KeyFileFor(final), EncryptBesideSource: false));
                     }
 
-                    await mirror.MirrorAsync(files, prune: kind != BackupKind.Manual, ct);
+                    await mirror.MirrorAsync(files, prune: true, ct);
                 }
 
                 LogWritten(logger, kind, bytes, removed.Count);
@@ -111,27 +127,37 @@ namespace JuNotes.Backend.Backup
         [LoggerMessage(Level = LogLevel.Information, Message = "Backup {Kind} written ({Bytes} bytes), {Removed} old removed")]
         private static partial void LogWritten(ILogger logger, BackupKind kind, long bytes, int removed);
 
-        // The files are archived under another name first, like the dump, and only the finished archive is kept.
-        private void ArchiveAssets(string archive)
+        // The files are archived under another name first, like the dump, and only the finished archive is kept. Returns whether there is one. A file that was deleted
+        // while the archive was made is left out (K11); the archive is readable by its owner only (K5).
+        private bool ArchiveAssets(string archive)
         {
             if (options.AssetsDirectory is not { } directory || !System.IO.Directory.Exists(directory) || !System.IO.Directory.EnumerateFiles(directory).Any(file => !file.EndsWith(".partial", StringComparison.Ordinal)))
             {
-                return;
+                return false;
             }
 
             var partial = archive + ".partial";
             try
             {
                 File.Delete(partial);
-                using (var zip = System.IO.Compression.ZipFile.Open(partial, System.IO.Compression.ZipArchiveMode.Create))
+                using (var stream = BackupFiles.CreateOwnerOnly(partial, FileMode.CreateNew, FileAccess.ReadWrite))
+                using (var zip = new System.IO.Compression.ZipArchive(stream, System.IO.Compression.ZipArchiveMode.Create))
                 {
                     foreach (var file in System.IO.Directory.EnumerateFiles(directory).Where(file => !file.EndsWith(".partial", StringComparison.Ordinal)))
                     {
-                        System.IO.Compression.ZipFileExtensions.CreateEntryFromFile(zip, file, Path.GetFileName(file), System.IO.Compression.CompressionLevel.NoCompression);
+                        try
+                        {
+                            System.IO.Compression.ZipFileExtensions.CreateEntryFromFile(zip, file, Path.GetFileName(file), System.IO.Compression.CompressionLevel.NoCompression);
+                        }
+                        catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException)
+                        {
+                            // Deleted since the listing.
+                        }
                     }
                 }
 
                 File.Move(partial, archive, overwrite: true);
+                return true;
             }
             finally
             {
@@ -145,7 +171,6 @@ namespace JuNotes.Backend.Backup
             var start = new ProcessStartInfo(options.PgDump)
             {
                 RedirectStandardError = true,
-                RedirectStandardOutput = true,
                 UseShellExecute = false,
             };
             foreach (var argument in new[] { "--format=custom", "--no-owner", "--file=" + path, "--host=" + source.Host, "--port=" + source.Port, "--username=" + source.Username, "--dbname=" + source.Database })
@@ -157,6 +182,11 @@ namespace JuNotes.Backend.Backup
             if (!string.IsNullOrEmpty(source.Password))
             {
                 start.Environment["PGPASSWORD"] = source.Password;
+            }
+
+            // The dump is created here, readable by its owner only, and pg_dump writes into it: it never exists with wider rights (K5).
+            await using (BackupFiles.CreateOwnerOnly(path, FileMode.Create, FileAccess.Write))
+            {
             }
 
             Process process;
@@ -171,8 +201,19 @@ namespace JuNotes.Backend.Backup
 
             using (process)
             {
-                var errors = process.StandardError.ReadToEndAsync(ct);
-                await process.WaitForExitAsync(ct);
+                var errors = process.StandardError.ReadToEndAsync(CancellationToken.None);
+                try
+                {
+                    await process.WaitForExitAsync(ct);
+                }
+                catch (OperationCanceledException)
+                {
+                    // A stopped server or a cancelled backup must not leave pg_dump (and what it started) running; the caller removes the partial file (K4).
+                    process.Kill(entireProcessTree: true);
+                    await process.WaitForExitAsync(CancellationToken.None);
+                    throw;
+                }
+
                 if (process.ExitCode != 0)
                 {
                     throw new BackupFailedException("pg_dump failed: " + (await errors).Trim());

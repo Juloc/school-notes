@@ -69,11 +69,11 @@ namespace JuNotes.Backend.Tests
         [Fact]
         public void The_key_copy_is_pruned_together_with_its_backup()
         {
-            var names = new[] { "junotes-20260101T000000Z-auto.dump.enc", "junotes-20260101T000000Z-auto.key.enc", "junotes-20260102T000000Z-auto.dump.enc", "junotes-20260102T000000Z-auto.key.enc" };
+            var names = new[] { "junotes-20260101-000000-automatic.dump.enc", "junotes-20260101-000000-automatic.key.enc", "junotes-20260102-000000-automatic.dump.enc", "junotes-20260102-000000-automatic.key.enc" };
 
             var old = BackupMirror.Obsolete(names, keep: 1);
 
-            Assert.Equal(["junotes-20260101T000000Z-auto.dump.enc", "junotes-20260101T000000Z-auto.key.enc"], old.Order());
+            Assert.Equal(["junotes-20260101-000000-automatic.dump.enc", "junotes-20260101-000000-automatic.key.enc"], old.Order());
         }
 
         // Review 2, point 5: while a copy is made, the key exists in the clear only where it always was.

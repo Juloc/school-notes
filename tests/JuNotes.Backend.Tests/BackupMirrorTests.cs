@@ -105,6 +105,21 @@ namespace JuNotes.Backend.Tests
             await Assert.ThrowsAsync<BackupDecryptionException>(() => BackupCrypto.DecryptAsync(File("cut"), File("out"), "geheim", CancellationToken.None));
         }
 
+        [Fact]
+        public async Task An_opened_copy_is_readable_by_its_owner_only()
+        {
+            if (OperatingSystem.IsWindows())
+            {
+                return;
+            }
+
+            var (_, encrypted) = await EncryptedAsync([1, 2, 3]);
+
+            await BackupCrypto.DecryptAsync(encrypted, File("back"), "geheim", CancellationToken.None);
+
+            Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, System.IO.File.GetUnixFileMode(File("back")));
+        }
+
         private static async Task<(int ExitCode, string Output)> RunCommandAsync(string passphrase, params string[] arguments)
         {
             // The program itself, as the owner would run it to open a copy: dotnet JuNotes.Frontend.dll decrypt-backup <in> <out>
@@ -233,15 +248,17 @@ namespace JuNotes.Backend.Tests
         }
 
         [Fact]
-        public async Task Without_a_passphrase_the_files_go_out_as_they_are()
+        public async Task Without_a_passphrase_nothing_ever_goes_out_in_the_clear()
         {
             var destination = new Recording();
             var mirror = new BackupMirror([destination], null, 7, NullLogger<BackupMirror>.Instance);
 
             var results = await mirror.MirrorAsync([Source("junotes-20261119-030000-automatic.dump", "inhalt")], prune: false, CancellationToken.None);
 
-            Assert.True(Assert.Single(results).Ok);
-            Assert.Equal("inhalt", Encoding.UTF8.GetString(destination.Files["junotes-20261119-030000-automatic.dump"]));
+            var result = Assert.Single(results);
+            Assert.False(result.Ok);
+            Assert.Equal(BackupMirror.NoPassphrase, result.Error);
+            Assert.Empty(destination.Files);
         }
 
         [Fact]
@@ -267,7 +284,7 @@ namespace JuNotes.Backend.Tests
         {
             var broken = new Recording("Kaputt") { Fails = true };
             var fine = new Recording("Gut");
-            var mirror = new BackupMirror([broken, fine], null, 7, NullLogger<BackupMirror>.Instance);
+            var mirror = new BackupMirror([broken, fine], "geheim", 7, NullLogger<BackupMirror>.Instance);
 
             var results = await mirror.MirrorAsync([Source("junotes-20261119-030000-automatic.dump")], prune: false, CancellationToken.None);
 
@@ -283,7 +300,7 @@ namespace JuNotes.Backend.Tests
         {
             var slow = new Recording("Langsam") { TimesOut = true };
             var fine = new Recording("Gut");
-            var mirror = new BackupMirror([slow, fine], null, 7, NullLogger<BackupMirror>.Instance);
+            var mirror = new BackupMirror([slow, fine], "geheim", 7, NullLogger<BackupMirror>.Instance);
 
             var results = await mirror.MirrorAsync([Source("junotes-20261119-030000-automatic.dump")], prune: false, CancellationToken.None);
 
@@ -299,25 +316,47 @@ namespace JuNotes.Backend.Tests
         public async Task Pruning_removes_old_backups_at_the_destination_after_a_new_one_arrived()
         {
             var destination = new Recording();
-            var mirror = new BackupMirror([destination], null, 2, NullLogger<BackupMirror>.Instance);
+            var mirror = new BackupMirror([destination], "geheim", 2, NullLogger<BackupMirror>.Instance);
             foreach (var day in new[] { "17", "18", "19", "20" })
             {
                 await mirror.MirrorAsync([Source($"junotes-202611{day}-030000-automatic.dump")], prune: true, CancellationToken.None);
             }
 
-            Assert.Equal(["junotes-20261119-030000-automatic.dump", "junotes-20261120-030000-automatic.dump"], destination.Files.Keys.Order());
+            Assert.Equal(["junotes-20261119-030000-automatic.dump.enc", "junotes-20261120-030000-automatic.dump.enc"], destination.Files.Keys.Order());
         }
 
         [Fact]
-        public async Task A_manual_backup_is_copied_but_never_pruned_on_its_account()
+        public async Task A_manual_backup_is_copied_and_pruning_is_up_to_the_caller()
         {
             var destination = new Recording();
-            var mirror = new BackupMirror([destination], null, 1, NullLogger<BackupMirror>.Instance);
+            var mirror = new BackupMirror([destination], "geheim", 1, NullLogger<BackupMirror>.Instance);
             await mirror.MirrorAsync([Source("junotes-20261101-030000-automatic.dump")], prune: false, CancellationToken.None);
 
             await mirror.MirrorAsync([Source("junotes-20261119-030000-manual.dump")], prune: false, CancellationToken.None);
 
             Assert.Equal(2, destination.Files.Count);
+        }
+
+        [Fact]
+        public void Only_the_newest_three_manual_backups_stay_and_automatic_ones_do_not_count_against_them()
+        {
+            var names = new[] { "01", "02", "03", "04", "05" }.Select(day => $"junotes-202611{day}-120000-manual.dump.enc").Append("junotes-20261101-030000-automatic.dump.enc").ToArray();
+
+            var obsolete = BackupMirror.Obsolete(names, keep: 1);
+
+            Assert.Equal(["junotes-20261101-120000-manual.dump.enc", "junotes-20261102-120000-manual.dump.enc"], obsolete.Order());
+        }
+
+        [Fact]
+        public void Only_names_of_our_own_backups_are_ever_obsolete()
+        {
+            // Look alike, but not a name BackupFiles accepts (no time, no kind, an odd kind): they stay, however old.
+            var lookAlikes = new[] { "junotes-notes.dump", "junotes-20200101-000000.dump", "junotes-20200101-000000-weekly.dump", "junotes-backup-of-my-photos.zip", "junotes-20200101T000000Z-auto.dump.enc" };
+            var ours = new[] { "junotes-20261118-030000-automatic.dump", "junotes-20261119-030000-automatic.dump" };
+
+            var obsolete = BackupMirror.Obsolete(lookAlikes.Concat(ours), keep: 1);
+
+            Assert.Equal(["junotes-20261118-030000-automatic.dump"], obsolete);
         }
 
         [Fact]
@@ -337,13 +376,15 @@ namespace JuNotes.Backend.Tests
         }
 
         [Fact]
-        public async Task A_missing_folder_is_created_and_listing_a_missing_one_is_empty()
+        public async Task A_missing_folder_is_an_error_and_is_not_created_and_listing_a_missing_one_is_empty()
         {
-            var destination = new FolderDestination(Path.Combine(_folder, "not", "yet"));
+            var missing = Path.Combine(_folder, "not", "yet");
+            var destination = new FolderDestination(missing);
 
             Assert.Empty(await destination.ListAsync(CancellationToken.None));
-            await destination.UploadAsync(Source("x.dump"), "junotes-x.dump", CancellationToken.None);
-            Assert.Single(await destination.ListAsync(CancellationToken.None));
+            await Assert.ThrowsAsync<DirectoryNotFoundException>(() => destination.UploadAsync(Source("x.dump"), "junotes-x.dump", CancellationToken.None));
+            Assert.False(Directory.Exists(missing));
+            Assert.Empty(await destination.ListAsync(CancellationToken.None));
         }
 
         private sealed class FakeDrive(Func<HttpRequestMessage, string?, HttpResponseMessage> respond) : HttpMessageHandler
@@ -432,6 +473,36 @@ namespace JuNotes.Backend.Tests
         }
 
         [Fact]
+        public async Task Several_drive_files_of_one_name_are_all_deleted_and_a_new_listing_forgets_the_old_ids()
+        {
+            var listing = 0;
+            var handler = new FakeDrive((request, _) =>
+            {
+                if (request.RequestUri!.Host == "oauth2.googleapis.com")
+                {
+                    return Json("""{"access_token":"tok","expires_in":3600}""");
+                }
+
+                if (request.Method == HttpMethod.Delete)
+                {
+                    return new HttpResponseMessage(HttpStatusCode.NoContent);
+                }
+
+                return ++listing == 1
+                    ? Json("""{"files":[{"id":"id1","name":"junotes-a.dump.enc"},{"id":"id2","name":"junotes-a.dump.enc"}]}""")
+                    : Json("""{"files":[]}""");
+            });
+            var destination = new GoogleDriveDestination(new HttpClient(handler), Drive);
+
+            Assert.Equal(["junotes-a.dump.enc"], await destination.ListAsync(CancellationToken.None));
+            await destination.DeleteAsync("junotes-a.dump.enc", CancellationToken.None);
+            await destination.ListAsync(CancellationToken.None);
+            await destination.DeleteAsync("junotes-a.dump.enc", CancellationToken.None);
+
+            Assert.Equal(["/drive/v3/files/id1", "/drive/v3/files/id2"], handler.Calls.Where(call => call.Method == HttpMethod.Delete).Select(call => new Uri(call.Url).AbsolutePath));
+        }
+
+        [Fact]
         public async Task A_refusal_by_drive_is_an_error_that_names_the_step_but_not_the_answer()
         {
             var handler = new FakeDrive((request, _) => Json("""{"error":"invalid_grant","error_description":"account jemand@example.com revoked"}""", HttpStatusCode.BadRequest));
@@ -494,7 +565,7 @@ namespace JuNotes.Backend.Tests
             Directory.CreateDirectory(_folder);
             await File.WriteAllTextAsync(blocked, "a file where a folder should be");
             var options = new BackupOptions { Directory = Path.Combine(_folder, "backups"), PgDump = PostgresTools.PgDump };
-            var mirror = new BackupMirror([new FolderDestination(blocked)], null, 7, NullLogger<BackupMirror>.Instance);
+            var mirror = new BackupMirror([new FolderDestination(blocked)], "geheim", 7, NullLogger<BackupMirror>.Instance);
             using var service = new BackupService(database.ConnectionString, options, TimeProvider.System, NullLogger<BackupService>.Instance, mirror);
 
             var backup = await service.RunAsync(BackupKind.Automatic, CancellationToken.None);

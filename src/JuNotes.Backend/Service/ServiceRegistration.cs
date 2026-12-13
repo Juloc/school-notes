@@ -28,6 +28,7 @@ namespace JuNotes.Backend.Service
             services.AddSingleton<AssetService>();
             var backup = new BackupOptions();
             configuration.GetSection("Backup").Bind(backup);
+            backup.Validate();
             // The backup takes the scanned files along with the database.
             backup.AssetsDirectory ??= assets.Directory;
             // The key of the server: the file the base keeps in BASE_DATA (there is none when the key comes from a setting).
