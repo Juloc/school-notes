@@ -33,7 +33,7 @@ namespace JuNotes.Frontend.Api
 
         private const string OwnerKey = "notes.token-owner";
 
-        // The check of the door. Only /status (the exact path) is open, and POST /api/v1/pair (below). Everything else needs a token, and a right token always gets through;
+        // The check of the door. Only /status (the exact path) is open, and POST /api/v1/pair (below). Everything else needs a token, and a right token gets through unless its address is locked (TokenBrake.IsLocked);
         // wrong ones are counted per address (TokenBrake). A device token (nt1_...) is looked for first and stands for its person; otherwise the instance token is checked,
         // which stands for the person written down once (OwnerDirectory). If the token has no person any more the door says 401.
         public static async ValueTask<bool> CheckAsync(HttpContext context)
@@ -57,11 +57,19 @@ namespace JuNotes.Frontend.Api
                 }
             }
 
-            // The instance token is looked at next: a right one always gets through. Only wrong ones are counted (and, past ten a minute from one address, written to the log once an hour).
+            // An address that sent more than ten wrong tokens in a minute is refused for the rest of that minute, before the token is compared (the answer is the guard's 401),
+            // so a right token from it is not let in either. A device token above is not affected, and another address is not.
+            var brake = services.GetRequiredService<TokenBrake>();
+            if (brake.IsLocked(address))
+            {
+                return false;
+            }
+
+            // The instance token is looked at next: a right one gets through unless its address is locked (above). Only wrong ones are counted (and, past ten a minute from one address, written to the log once an hour).
             var access = services.GetRequiredService<SyncAccess>();
             if (!access.IsConfigured || !access.IsAuthorized(header))
             {
-                services.GetRequiredService<TokenBrake>().Failed(address);
+                brake.Failed(address);
                 return false;
             }
 
