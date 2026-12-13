@@ -98,6 +98,7 @@ public struct SearchHit: Sendable, Equatable {
 public actor SQLiteStore: SyncStore {
     private let database: SQLiteConnection
     private let encoder = EntityCoding.encoder
+    private var droppedUnreadable = 0
 
     /// Pass ":memory:" for a throwaway database, as the tests do.
     public init(path: String) throws {
@@ -317,11 +318,30 @@ public actor SQLiteStore: SyncStore {
 
     // MARK: SyncStore
 
+    /// An outbox row that cannot be read (a kind this version does not know, a damaged payload) is dropped and counted (`takeDroppedCount`), not fatal: it would
+    /// otherwise stop every sync for ever (I8).
     public func pendingChanges(limit: Int) async throws -> [PendingChange] {
-        try database.query("select seq, kind, id, parent_id, payload, deleted from outbox order by seq limit ?", [.int(Int64(limit))]) { row in
-            guard let kind = row.text(1).flatMap(EntityKind.init(rawValue:)), let id = row.text(2).flatMap(UUID.init(uuidString:)) else { return nil }
-            return PendingChange(outboxID: row.int(0), change: SyncChange(kind: kind, id: id, parentID: row.text(3).flatMap(UUID.init(uuidString:)), payload: try payload(row.text(4)), deleted: row.int(5) != 0))
-        }.compactMap { $0 }
+        while true {
+            let rows = try database.query("select seq, kind, id, parent_id, payload, deleted from outbox order by seq limit ?", [.int(Int64(limit))]) { row -> (Int64, PendingChange?) in
+                guard let kind = row.text(1).flatMap(EntityKind.init(rawValue:)), let id = row.text(2).flatMap(UUID.init(uuidString:)) else { return (row.int(0), nil) }
+                let decoded: JSONValue?
+                do { decoded = try payload(row.text(4)) } catch { return (row.int(0), nil) }
+                return (row.int(0), PendingChange(outboxID: row.int(0), change: SyncChange(kind: kind, id: id, parentID: row.text(3).flatMap(UUID.init(uuidString:)), payload: decoded, deleted: row.int(5) != 0)))
+            }
+            let bad = rows.filter { $0.1 == nil }.map(\.0)
+            if !bad.isEmpty {
+                try database.transaction { for seq in bad { try database.run("delete from outbox where seq = ?", [.int(seq)]) } }
+                droppedUnreadable += bad.count
+            }
+            let good = rows.compactMap(\.1)
+            // A whole page of unreadable rows says nothing about the rows behind it: look again.
+            if !good.isEmpty || rows.count < limit { return good }
+        }
+    }
+
+    public func takeDroppedCount() async throws -> Int {
+        defer { droppedUnreadable = 0 }
+        return droppedUnreadable
     }
 
     public func markPushed(_ outboxIDs: [Int64]) async throws {

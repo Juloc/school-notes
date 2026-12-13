@@ -41,6 +41,7 @@ public actor SyncEngine {
         do {
             while true {
                 let pending = try await store.pendingChanges(limit: batchSize)
+                refused += try await store.takeDroppedCount()
                 if pending.isEmpty { break }
                 try await send(pending)
                 pushed += pending.count
