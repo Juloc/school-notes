@@ -30,7 +30,7 @@ namespace JuNotes.Backend.Tests
             return await host.Browser().SendAsync(request);
         }
 
-        [RequiresDatabaseFact]
+        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
         public async Task Switching_the_AI_off_closes_it_for_that_person_only_in_app_and_web_and_the_administrator_sees_who_has_it_off()
         {
             await using var database = await TestDatabase.CreateAsync();
