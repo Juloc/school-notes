@@ -370,10 +370,10 @@ namespace JuNotes.Backend.Tests
 
                 await PushAsync(scene, scene.A, "ada",
                     Row("notebook", lockedBook, null, """{"title":"Heft-Gesperrt","type":"pages","template":"ruled","createdAt":"2026-11-12T08:00:00Z","locked":true}"""),
-                    Row("page", lockedPage, lockedBook, $$"""{"sort":"a","content":{"type":"scan","assetID":"{{onlyLocked}}"}}"""),
-                    Row("page", Guid.Parse("60000000-0000-0000-0000-0000000000a8"), lockedBook, $$"""{"sort":"b","content":{"type":"scan","assetID":"{{both}}"}}"""),
-                    Row("page", Guid.Parse("60000000-0000-0000-0000-0000000000a9"), NotebookA, $$"""{"sort":"b","content":{"type":"scan","assetID":"{{both}}"}}"""));
-                await PushAsync(scene, scene.B, "ben", Row("page", Guid.Parse("60000000-0000-0000-0000-0000000000b8"), NotebookB, $$"""{"sort":"b","content":{"type":"scan","assetID":"{{ofB}}"}}"""));
+                    Row("page", lockedPage, lockedBook, $$$"""{"sort":"a","content":{"type":"scan","assetID":"{{{onlyLocked}}}"}}"""),
+                    Row("page", Guid.Parse("60000000-0000-0000-0000-0000000000a8"), lockedBook, $$$"""{"sort":"b","content":{"type":"scan","assetID":"{{{both}}}"}}"""),
+                    Row("page", Guid.Parse("60000000-0000-0000-0000-0000000000a9"), NotebookA, $$$"""{"sort":"b","content":{"type":"scan","assetID":"{{{both}}}"}}"""));
+                await PushAsync(scene, scene.B, "ben", Row("page", Guid.Parse("60000000-0000-0000-0000-0000000000b8"), NotebookB, $$$"""{"sort":"b","content":{"type":"scan","assetID":"{{{ofB}}}"}}"""));
 
                 async Task<HttpStatusCode> CodeAsync(HttpClient client, string path) => (await client.GetAsync(Url(path))).StatusCode;
                 Assert.Equal(HttpStatusCode.NotFound, await CodeAsync(scene.AClient, $"/files/assets/{onlyLocked}"));
@@ -413,8 +413,8 @@ namespace JuNotes.Backend.Tests
                 var scan = Guid.Parse("60000000-0000-0000-0000-0000000000f5");
                 Assert.True(await scene.Host.Services.GetRequiredService<AssetService>().SaveAsync(scan, new MemoryStream(Jpeg), scene.A, default));
                 await PushAsync(scene, scene.A, "ada",
-                    Row("page", scanPage, NotebookA, $$"""{"sort":"b","content":{"type":"scan","assetID":"{{scan}}"}}"""),
-                    Row("page", pdfPage, NotebookA, $$"""{"sort":"c","content":{"type":"pdf","assetID":"{{scan}}","pageIndex":0}}"""));
+                    Row("page", scanPage, NotebookA, $$$"""{"sort":"b","content":{"type":"scan","assetID":"{{{scan}}}"}}"""),
+                    Row("page", pdfPage, NotebookA, $$$"""{"sort":"c","content":{"type":"pdf","assetID":"{{{scan}}}","pageIndex":0}}"""));
 
                 var picture = await BodyAsync(scene.AClient, $"/files/pages/{scanPage}");
                 Assert.Contains("href=\"data:image/jpeg;base64," + Convert.ToBase64String(Jpeg) + "\"", picture, StringComparison.Ordinal);
