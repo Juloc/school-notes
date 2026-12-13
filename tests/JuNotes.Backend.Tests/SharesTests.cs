@@ -4,6 +4,7 @@ using System.Text.Json;
 using Base.Accounts;
 using JuNotes.Backend.Assets;
 using JuNotes.Backend.Data.Sync;
+using JuNotes.Backend.Library;
 using JuNotes.Backend.Service;
 using Microsoft.Extensions.DependencyInjection;
 
