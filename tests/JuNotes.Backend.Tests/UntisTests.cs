@@ -178,6 +178,8 @@ namespace JuNotes.Backend.Tests
         private sealed class ThrowingFetcher : IFeedFetcher
         {
             public Task<string> GetStringAsync(string url, CancellationToken ct) => throw new FeedFetchException("must not be asked");
+
+            public Task<byte[]> GetBytesAsync(string url, CancellationToken ct) => throw new FeedFetchException("must not be asked");
         }
     }
 }

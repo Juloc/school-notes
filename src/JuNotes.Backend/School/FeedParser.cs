@@ -8,13 +8,19 @@ namespace JuNotes.Backend.School
     // RSS 2.0 and Atom, which is what a school website's news come as.
     public static class FeedParser
     {
-        public static IReadOnlyList<NewsItem> Parse(string xml)
+        public static IReadOnlyList<NewsItem> Parse(string xml) => Parse(settings => System.Xml.XmlReader.Create(new StringReader(xml.TrimStart('\uFEFF')), settings));
+
+        // From the bytes: the reader finds the encoding itself (byte order mark, then the declaration).
+        public static IReadOnlyList<NewsItem> Parse(byte[] xml) => Parse(settings => System.Xml.XmlReader.Create(new MemoryStream(xml), settings));
+
+        private static IReadOnlyList<NewsItem> Parse(Func<System.Xml.XmlReaderSettings, System.Xml.XmlReader> open)
         {
             XDocument document;
             try
             {
-                // No DTD and no external entities: the feed comes from outside.
-                document = XDocument.Parse(xml, LoadOptions.None);
+                // The feed comes from outside: no external entities, nothing is loaded from anywhere.
+                using var reader = open(new System.Xml.XmlReaderSettings { XmlResolver = null, DtdProcessing = System.Xml.DtdProcessing.Parse });
+                document = XDocument.Load(reader, LoadOptions.None);
             }
             catch (System.Xml.XmlException)
             {

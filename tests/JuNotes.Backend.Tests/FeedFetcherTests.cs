@@ -71,5 +71,27 @@ namespace JuNotes.Backend.Tests
 
             Assert.Contains("could not be reached", error.Message);
         }
+
+        [Fact]
+        public async Task The_text_uses_the_charset_of_the_answer()
+        {
+            var content = new ByteArrayContent(System.Text.Encoding.Latin1.GetBytes("SUMMARY:Pausenhof Schüler"));
+            content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("text/calendar") { CharSet = "iso-8859-1" };
+
+            var text = await Fetcher(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = content }).GetStringAsync("https://u.example/c.ics", CancellationToken.None);
+
+            Assert.Equal("SUMMARY:Pausenhof Schüler", text);
+        }
+
+        [Fact]
+        public void An_unknown_charset_is_read_as_utf8() => Assert.Equal("Schüler", FeedFetcher.Decode("Schüler"u8.ToArray(), "no-such-charset"));
+
+        [Fact]
+        public async Task The_bytes_come_back_untouched()
+        {
+            var body = new byte[] { 0xFF, 0xFE, 0x3C, 0x00 };
+
+            Assert.Equal(body, await Fetcher(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(body) }).GetBytesAsync("https://u.example/f.xml", CancellationToken.None));
+        }
     }
 }
