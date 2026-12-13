@@ -335,7 +335,9 @@ namespace JuNotes.Backend.Tests
 
                 var start = await BodyAsync(scene.AClient, "/");
                 Assert.Contains("href=\"/loose\"", start, StringComparison.Ordinal);
-                Assert.Equal(24, System.Text.RegularExpressions.Regex.Matches(start, "/notebooks/61000000-").Select(m => m.Index).Distinct().Count());
+                // 24 of the loose shelf plus at most the 8 of "recently edited"; never the 50
+                var tiles = System.Text.RegularExpressions.Regex.Matches(start, "/notebooks/(61000000-0000-0000-0000-[0-9]{12})").Select(m => m.Groups[1].Value).Distinct().Count();
+                Assert.InRange(tiles, 24, 32);
             }
             finally
             {
