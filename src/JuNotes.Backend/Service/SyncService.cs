@@ -122,6 +122,7 @@ namespace JuNotes.Backend.Service
                 }
             }
 
+            // Seq is the highest seq among this person's own rows (a frozen field of the answer, the iPad does not use it: it takes the cursor of the pull). It is not the cursor of the pull.
             long seq;
             await using (var latest = new NpgsqlCommand("select coalesce(max(seq), 0) from entities where owner_id is not distinct from $1", connection, transaction))
             {
