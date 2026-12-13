@@ -437,8 +437,8 @@ namespace JuNotes.Backend.Tests
             {
                 var title = new string('q', HandwritingSearch.MaxTerm);
                 await PushAsync(scene, scene.A, "ada", Row("notebook", Guid.Parse("60000000-0000-0000-0000-0000000000a3"), null, $$"""{"title":"{{title}}","type":"pages","template":"ruled","createdAt":"2026-11-12T08:00:00Z"}"""));
-                Assert.Contains(title, await BodyAsync(scene.AClient, "/search?q=" + title + new string('q', 50)), StringComparison.Ordinal);
-                Assert.DoesNotContain(title, await BodyAsync(scene.BClient, "/search?q=" + title + new string('q', 50)), StringComparison.Ordinal);
+                Assert.Contains("/notebooks/60000000-0000-0000-0000-0000000000a3", await BodyAsync(scene.AClient, "/search?q=" + title + new string('q', 50)), StringComparison.Ordinal);
+                Assert.DoesNotContain("/notebooks/60000000-0000-0000-0000-0000000000a3", await BodyAsync(scene.BClient, "/search?q=" + title + new string('q', 50)), StringComparison.Ordinal);
             }
             finally
             {
