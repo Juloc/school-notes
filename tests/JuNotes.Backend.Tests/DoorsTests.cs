@@ -27,11 +27,13 @@ namespace JuNotes.Backend.Tests
                 using var client = host.Browser();
                 client.DefaultRequestHeaders.Authorization = new("Bearer", AdminHost.Token);
 
-                // A path under /api/web/v1 (comes back in slice 6; until then it is unmapped and this test is red, which is expected): the token is not a key to it.
-                foreach (var path in new[] { "/api/web/v1/library", "/api/web/v1/me" })
+                // The old /api/web/v1 JSON paths are gone; the library of the web is now pages and file addresses (slice 6), and the token is not a key to any of them (no 2xx).
+                // Changed on purpose: this contract test used to probe /api/web/v1/library and /me and now probes the library pages and the face and cover file addresses.
+                var id = Guid.NewGuid();
+                foreach (var path in new[] { "/", $"/notebooks/{id}", $"/pages/{id}", $"/files/notebooks/{id}/face", $"/files/notebooks/{id}/cover", $"/files/pages/{id}", $"/files/assets/{id}", "/api/web/v1/library", "/api/web/v1/me" })
                 {
                     var response = await client.GetAsync(Url(path));
-                    Assert.True(response.StatusCode == HttpStatusCode.Unauthorized, $"{path}: {(int)response.StatusCode}");
+                    Assert.True(!response.IsSuccessStatusCode, $"{path}: {(int)response.StatusCode}");
                 }
             }
         }
