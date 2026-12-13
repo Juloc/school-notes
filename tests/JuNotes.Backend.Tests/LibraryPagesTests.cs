@@ -235,7 +235,7 @@ namespace JuNotes.Backend.Tests
         [Fact]
         public void The_cover_art_drops_characters_xml_does_not_allow()
         {
-            var notebook = new NotebookInfo(Guid.NewGuid(), null, "ABC\u0001DEFGHIJ\U0001F600\U0001F600X", "pages", "ruled", null, new CoverInfo("color", "#336699", "#336699", null, "big"));   // the title mode must be one the cover knows, or no title is drawn at all
+            var notebook = new NotebookInfo(Guid.NewGuid(), null, "ABC\u0001DEFGHIJ\U0001F600\U0001F600X", "pages", "ruled", null, new CoverInfo("color", "#336699", "#336699", null, "\u0001\U0001F600", Title: "big"));   // a plain cover draws the title only when a title mode is asked for
             var svg = CoverArt.Svg(notebook.Cover, "#8e8e93", notebook.Title);
 
             var document = System.Xml.Linq.XDocument.Parse(svg);   // well-formed
