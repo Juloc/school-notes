@@ -82,5 +82,32 @@ namespace JuNotes.Backend.Tests
             Assert.Equal("T", Assert.Single(FeedParser.Parse(bytes)).Title);
             Assert.Equal("T", Assert.Single(FeedParser.Parse("\uFEFF<rss><channel><item><title>T</title></item></channel></rss>")).Title);
         }
+
+        [Theory]
+        [InlineData("javascript:alert(1)")]
+        [InlineData("data:text/html,x")]
+        [InlineData("/relative/path")]
+        [InlineData("ftp://s.example/a")]
+        public void A_link_that_is_not_an_absolute_web_address_is_dropped(string link)
+        {
+            var rss = Assert.Single(FeedParser.Parse($"<rss><channel><item><title>T</title><link>{link}</link></item></channel></rss>"));
+            var atom = Assert.Single(FeedParser.Parse($"<feed xmlns=\"http://www.w3.org/2005/Atom\"><entry><title>T</title><link href=\"{link}\"/></entry></feed>"));
+
+            Assert.Null(rss.Link);
+            Assert.Null(atom.Link);
+        }
+
+        [Fact]
+        public void A_web_link_is_kept()
+            => Assert.Equal("https://s.example/n/1", Assert.Single(FeedParser.Parse("<rss><channel><item><title>T</title><link>https://s.example/n/1</link></item></channel></rss>")).Link);
+
+        [Fact]
+        public void Escaped_markup_in_a_summary_is_stripped_too()
+        {
+            var item = Assert.Single(FeedParser.Parse("<rss><channel><item><title>T</title><description>&amp;lt;b&amp;gt;Elternabend&amp;lt;/b&amp;gt; &amp;lt;script&amp;gt;x&amp;lt;/script&amp;gt; um 19 Uhr</description></item></channel></rss>"));
+
+            Assert.DoesNotContain("<", item.Summary);
+            Assert.StartsWith("Elternabend", item.Summary);
+        }
     }
 }

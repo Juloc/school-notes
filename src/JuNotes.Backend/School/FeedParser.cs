@@ -46,7 +46,7 @@ namespace JuNotes.Backend.School
                 return null;
             }
 
-            var link = Text(item, "link");
+            var link = WebLink(Text(item, "link"));
             return new NewsItem(Text(item, "guid") ?? link ?? title, title, link, Date(Text(item, "pubDate") ?? Text(item, "date")), Plain(Text(item, "description")));
         }
 
@@ -58,9 +58,13 @@ namespace JuNotes.Backend.School
                 return null;
             }
 
-            var link = entry.Elements().FirstOrDefault(element => element.Name.LocalName == "link" && ((string?)element.Attribute("rel") is null or "alternate"))?.Attribute("href")?.Value;
+            var link = WebLink(entry.Elements().FirstOrDefault(element => element.Name.LocalName == "link" && ((string?)element.Attribute("rel") is null or "alternate"))?.Attribute("href")?.Value);
             return new NewsItem(Text(entry, "id") ?? link ?? title, title, link, Date(Text(entry, "published") ?? Text(entry, "updated")), Plain(Text(entry, "summary") ?? Text(entry, "content")));
         }
+
+        // A link is kept only as an absolute http or https address: a javascript: or data: link must never reach a page.
+        internal static string? WebLink(string? value)
+            => Uri.TryCreate(value?.Trim(), UriKind.Absolute, out var uri) && (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp) ? uri.AbsoluteUri : null;
 
         private static string? Text(XElement parent, string name) => parent.Elements().FirstOrDefault(element => element.Name.LocalName == name)?.Value.Trim();
 
@@ -75,8 +79,10 @@ namespace JuNotes.Backend.School
                 return null;
             }
 
-            var text = System.Text.RegularExpressions.Regex.Replace(html, "<[^>]*>", " ", System.Text.RegularExpressions.RegexOptions.None, TimeSpan.FromSeconds(1));
-            text = System.Net.WebUtility.HtmlDecode(System.Text.RegularExpressions.Regex.Replace(text, @"\s+", " ", System.Text.RegularExpressions.RegexOptions.None, TimeSpan.FromSeconds(1))).Trim();
+            // Entities are decoded first, so escaped markup ("&lt;b&gt;") is stripped as well and no tag is left for the page to show.
+            var text = System.Net.WebUtility.HtmlDecode(html);
+            text = System.Text.RegularExpressions.Regex.Replace(text, "<[^>]*>", " ", System.Text.RegularExpressions.RegexOptions.None, TimeSpan.FromSeconds(1));
+            text = System.Text.RegularExpressions.Regex.Replace(text, @"\s+", " ", System.Text.RegularExpressions.RegexOptions.None, TimeSpan.FromSeconds(1)).Trim();
             return text.Length > 600 ? text[..600].TrimEnd() + " …" : text;
         }
     }
