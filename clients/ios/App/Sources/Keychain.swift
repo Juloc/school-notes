@@ -18,12 +18,21 @@ enum Keychain {
         return String(data: data, encoding: .utf8)
     }
 
-    static func write(_ value: String, for account: String) {
-        SecItemDelete(base(account) as CFDictionary)
-        guard !value.isEmpty else { return }
+    /// Stores the value (an empty value removes the entry) and says how it went. The old entry is updated in place and only added when there is none (I13): deleting first
+    /// would leave her without a key whenever the add then fails.
+    @discardableResult
+    static func write(_ value: String, for account: String) -> OSStatus {
+        guard !value.isEmpty else {
+            let status = SecItemDelete(base(account) as CFDictionary)
+            return status == errSecItemNotFound ? errSecSuccess : status
+        }
+        let data = Data(value.utf8)
+        let update: [String: Any] = [kSecValueData as String: data, kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlock]
+        let status = SecItemUpdate(base(account) as CFDictionary, update as CFDictionary)
+        guard status == errSecItemNotFound else { return status }
         var add = base(account)
-        add[kSecValueData as String] = Data(value.utf8)
+        add[kSecValueData as String] = data
         add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
-        SecItemAdd(add as CFDictionary, nil)
+        return SecItemAdd(add as CFDictionary, nil)
     }
 }

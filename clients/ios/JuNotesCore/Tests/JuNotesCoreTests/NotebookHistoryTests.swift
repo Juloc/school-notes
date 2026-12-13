@@ -24,6 +24,13 @@ struct NotebookHistoryTests {
         #expect(days[0].moments.map(\.at) == ["a", "b"])
         #expect(days[1].moments.map(\.at) == ["c"])
     }
+
+    @Test func aResetStartsOnlyAfterASyncThatRanAndLeftNothingWaiting() {
+        #expect(NotebookHistory.resetRefusal(syncRan: true, pendingChanges: 0) == nil)
+        #expect(NotebookHistory.resetRefusal(syncRan: false, pendingChanges: 0) != nil)
+        #expect(NotebookHistory.resetRefusal(syncRan: true, pendingChanges: 2) != nil)
+        #expect(NotebookHistory.resetRefusal(syncRan: false, pendingChanges: 2) != nil)
+    }
 }
 
 extension URLSessionTransportTests {

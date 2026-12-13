@@ -20,15 +20,17 @@ namespace JuNotes.Backend.Library
             var fallback = PageRenderer.SafeColor(fallbackColor, "#8e8e93");
             var a = PageRenderer.SafeColor(cover?.ColorA, fallback);
             var b = PageRenderer.SafeColor(cover?.ColorB, a);
-            var text = CleanTitle(title);
+            var text = Clean(title, 40);
             var svg = new StringBuilder("<svg viewBox=\"0 0 300 400\" xmlns=\"http://www.w3.org/2000/svg\" aria-hidden=\"true\">");
             var id = "cv-" + a[1..].ToLowerInvariant();
             var style = cover?.Style ?? "color";
             var mode = cover?.Title is "label" or "big" or "small" or "none" ? cover.Title : null;
 
-            if (style == "template" && cover?.Template is { } name && Templates.Contains(name))
+            var template = style == "template" && cover?.Template is { } name && Templates.Contains(name) ? name : null;
+            if (template is not null)
             {
-                Template(svg, name, a, mode, text, id);
+                Template(svg, template, a, mode, text, id);
+                Decoration(svg, cover);
             }
             else
             {
@@ -46,7 +48,9 @@ namespace JuNotes.Backend.Library
                         break;
                 }
 
-                // a plain cover shows the title only when she asked for it
+                Decoration(svg, cover);
+
+                // a plain cover shows the title only when she asked for it, and after the pattern and the emoji, as on the iPad
                 if (mode is not (null or "none"))
                 {
                     svg.Append(Title(text, mode, Luminance(a) < 0.5 ? "#ffffff" : Dark));
@@ -213,6 +217,54 @@ namespace JuNotes.Backend.Library
             }
         }
 
+        // ---------- pattern and emoji (over every cover, under a plain cover's title, as on the iPad) ----------
+
+        // Lines, grid and dots of the iPad's CoverView in the 300 x 400 space (its step is a twelfth of the width), white at 22 percent. The emoji sits in the middle at a third
+        // of the width. A symbol of the iPad (SF Symbols, Apple's own font) cannot be drawn here: it stays out, DECISIONS 34.
+        private static void Decoration(StringBuilder s, CoverInfo? cover)
+        {
+            const int step = 25;
+            const string ink = "fill=\"none\" stroke=\"#fff\" stroke-opacity=\".22\"";
+            switch (cover?.Pattern)
+            {
+                case "lines":
+                    for (var y = step; y < 400; y += step)
+                    {
+                        s.Append(CultureInfo.InvariantCulture, $"<line x1=\"0\" y1=\"{y}\" x2=\"300\" y2=\"{y}\" {ink} stroke-width=\"1\"/>");
+                    }
+
+                    break;
+                case "grid":
+                    for (var y = step; y < 400; y += step)
+                    {
+                        s.Append(CultureInfo.InvariantCulture, $"<line x1=\"0\" y1=\"{y}\" x2=\"300\" y2=\"{y}\" {ink} stroke-width=\".8\"/>");
+                    }
+
+                    for (var x = step; x < 300; x += step)
+                    {
+                        s.Append(CultureInfo.InvariantCulture, $"<line x1=\"{x}\" y1=\"0\" x2=\"{x}\" y2=\"400\" {ink} stroke-width=\".8\"/>");
+                    }
+
+                    break;
+                case "dots":
+                    for (var y = step; y < 400; y += step)
+                    {
+                        for (var x = step; x < 300; x += step)
+                        {
+                            s.Append(CultureInfo.InvariantCulture, $"<circle cx=\"{x}\" cy=\"{y}\" r=\"1.5\" fill=\"#fff\" fill-opacity=\".22\"/>");
+                        }
+                    }
+
+                    break;
+            }
+
+            var emoji = Clean(cover?.Emoji, 2);
+            if (emoji.Length > 0)
+            {
+                s.Append(CultureInfo.InvariantCulture, $"<text x=\"150\" y=\"200\" font-size=\"102\" text-anchor=\"middle\" dominant-baseline=\"central\">{Esc(emoji)}</text>");
+            }
+        }
+
         // ---------- the title ----------
 
         private static void Mode(StringBuilder s, string title, string? requested, string fallbackMode, string ink)
@@ -226,7 +278,7 @@ namespace JuNotes.Backend.Library
 
         private static string Title(string title, string mode, string ink) => mode switch
         {
-            "label" => $"<rect x=\"40\" y=\"250\" width=\"220\" height=\"64\" rx=\"14\" fill=\"#fff\" fill-opacity=\".92\"/>{Text(title, 150, 291, 26, "700", Dark, 196, "middle")}",
+            "label" => title.Length == 0 ? string.Empty : $"<rect x=\"40\" y=\"250\" width=\"220\" height=\"64\" rx=\"14\" fill=\"#fff\" fill-opacity=\".92\"/>{Text(title, 150, 291, 26, "700", Dark, 196, "middle")}",
             "big" => Text(title, 28, 340, 56, "800", ink, 244, letterSpacing: -2),
             "small" => Text(title, 28, 368, 24, "700", ink, 244),
             _ => string.Empty,
@@ -241,29 +293,30 @@ namespace JuNotes.Backend.Library
         // A long title gets a smaller size so it stays on the cover (an average letter is about 0.58 of the size wide).
         private static string Fit(string template, string title, int size, int maxWidth)
         {
-            var fitted = title.Length == 0 ? size : Math.Clamp((int)(maxWidth / (0.58 * title.Length)), 9, size);
+            var letters = new StringInfo(title).LengthInTextElements;   // letters as she sees them (an emoji is one), as the iPad counts
+            var fitted = letters == 0 ? size : Math.Clamp((int)(maxWidth / (0.58 * letters)), 9, size);
             return template.Replace("\u0001", fitted.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal);
         }
 
         private static string Esc(string text) => WebUtility.HtmlEncode(text);
 
-        // At most 40 letters, and only characters XML allows (the others would make the whole picture unreadable).
-        private static string CleanTitle(string? title)
+        // At most `max` characters as she sees them (an emoji with its skin colour is one), and only characters XML allows (the others would make the whole picture unreadable).
+        private static string Clean(string? text, int max)
         {
-            var clean = new StringBuilder();
-            var count = 0;
-            foreach (var rune in (title ?? string.Empty).Trim().EnumerateRunes())
+            var allowed = new StringBuilder();
+            foreach (var rune in (text ?? string.Empty).Trim().EnumerateRunes())
             {
-                if (count == 40)
-                {
-                    break;
-                }
-
                 if (rune.Value >= 0x10000 || XmlConvert.IsXmlChar((char)rune.Value))
                 {
-                    clean.Append(rune.ToString());
-                    count++;
+                    allowed.Append(rune.ToString());
                 }
+            }
+
+            var clean = new StringBuilder();
+            var elements = StringInfo.GetTextElementEnumerator(allowed.ToString());
+            for (var count = 0; count < max && elements.MoveNext(); count++)
+            {
+                clean.Append(elements.GetTextElement());
             }
 
             return clean.ToString();

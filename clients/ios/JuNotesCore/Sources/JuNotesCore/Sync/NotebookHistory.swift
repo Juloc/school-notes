@@ -40,6 +40,14 @@ public enum NotebookHistory {
         }
     }
 
+    /// The sentence that says why a reset must not start, or nil when it may (I3). The server sets the notebook back from what it has, so everything written on the iPad
+    /// has to be there first: the sync before the reset must have run, and nothing may still wait in the outbox.
+    public static func resetRefusal(syncRan: Bool, pendingChanges: Int) -> String? {
+        if !syncRan { return "Zurücksetzen geht erst, wenn das iPad mit dem Server abgeglichen ist. Versuche es gleich noch einmal. Es hat sich nichts geändert." }
+        if pendingChanges > 0 { return "Es warten noch Änderungen auf dem iPad, die der Server nicht hat. Zurücksetzen würde sie überschreiben. Versuche es nach dem nächsten Abgleich noch einmal. Es hat sich nichts geändert." }
+        return nil
+    }
+
     /// The moments by day, newest day first, in the calendar of the iPad.
     public static func byDay(_ moments: [HistoryMoment], calendar: Calendar = .current) -> [HistoryDay] {
         let groups = Dictionary(grouping: moments) { calendar.startOfDay(for: $0.date) }

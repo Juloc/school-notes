@@ -287,7 +287,7 @@ final class AppModel {
     func purgeTrash() async {
         let now = Date()
         for notebook in (try? await store.trashedNotebooks()) ?? [] where Trash.isPurgeable(trashedAt: notebook.trashedAt, now: now) {
-            await write { try await self.store.write(notebook.deletion()) }
+            await write { try await self.store.purge(notebook: notebook.id) }
         }
         for page in (try? await store.trashedPages()) ?? [] where Trash.isPurgeable(trashedAt: page.trashedAt, now: now) {
             await write { try await self.store.write(page.deletion()) }
@@ -318,8 +318,10 @@ final class AppModel {
         }
     }
 
-    func syncNow() async {
-        guard !syncing else { return }
+    /// Runs one sync. True only when it ran to the end and the server answered (a sync that was already running, or no server, is false).
+    @discardableResult
+    func syncNow() async -> Bool {
+        guard !syncing else { return false }
         syncing = true
         defer { syncing = false }
 
@@ -327,7 +329,7 @@ final class AppModel {
         let pending = (try? await store.pendingCount()) ?? 0
         guard settings.isComplete, let url = settings.url else {
             snapshot.pendingChanges = pending
-            return
+            return false
         }
 
         let transport = URLSessionTransport(baseURL: url, token: settings.token.trimmingCharacters(in: .whitespacesAndNewlines))
@@ -336,7 +338,9 @@ final class AppModel {
         let refused = await engine.refused
         if refused > 0 { refusedChanges += refused }
         snapshot.record(result, pending: (try? await store.pendingCount()) ?? pending)
-        if case .synced = result {
+        let ran: Bool
+        if case .synced = result { ran = true } else { ran = false }
+        if ran {
             if let info = try? await transport.info() { snapshot.lastBackupAt = info.lastBackupAt }
             await refreshSchool(using: transport)
             await refreshAISwitch(using: transport)
@@ -344,23 +348,30 @@ final class AppModel {
             await reload()
         }
         await refreshReminders()
+        return ran
     }
 
     /// "Neu vom Server laden" (PLAN-1.0 H1): only after her yes. Everything on the iPad goes, also what has not been sent, and the state of the server comes back.
     func reloadFromServer() async {
+        // A sync that is running would write into the database that is being emptied (I2): wait until it ends, and keep any other from starting while the database is wiped.
+        syncTask?.cancel()
+        while syncing { try? await Task.sleep(for: .milliseconds(100)) }
+        syncing = true
         do {
             try await store.reloadFromServer()
         } catch {
+            syncing = false
             storeFailed()
             return
         }
+        syncing = false
         refusedChanges = 0
         await reload()
         await syncNow()
     }
 
     func apply(_ new: ServerSettings) async {
-        new.save()
+        if !new.save() { notice = "Der Schlüssel dieses iPads konnte nicht im Schlüsselbund gespeichert werden. Bis zum Neustart geht es noch; danach melde dich bitte neu an." }
         settings = new
         await syncNow()
     }

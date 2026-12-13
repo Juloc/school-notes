@@ -23,6 +23,33 @@ struct SyncCodingTests {
         #expect(response.changes[1].payload == nil)
     }
 
+    /// I7: a kind this app does not know, or a record it cannot read, is skipped; the cursor still moves past it.
+    @Test func aPullWithAnUnknownKindIsReadAndSkipsOnlyThatChange() throws {
+        let json = """
+        {"changes":[
+          {"kind":"stroke","id":"00000000-0000-0000-0000-000000000101","parentId":"00000000-0000-0000-0000-000000000001","payload":null,"deleted":false,"seq":5},
+          {"kind":"hologram","id":"00000000-0000-0000-0000-000000000102","parentId":null,"payload":{"x":1},"deleted":false,"seq":6},
+          {"kind":"stroke","id":"not-a-uuid","seq":7},
+          {"kind":"stroke","id":"00000000-0000-0000-0000-000000000103","parentId":"00000000-0000-0000-0000-000000000001","payload":null,"deleted":true,"seq":8}
+        ],"cursor":8,"more":false}
+        """
+        let response = try JSONDecoder().decode(PullResponse.self, from: Data(json.utf8))
+
+        #expect(response.changes.map(\.seq) == [5, 8])
+        #expect(response.cursor == 8)
+    }
+
+    @Test func aPullOfOnlyUnknownKindsStillMovesTheCursor() async throws {
+        let json = #"{"changes":[{"kind":"hologram","id":"00000000-0000-0000-0000-000000000102","deleted":false,"seq":9}],"cursor":9,"more":false}"#
+        let response = try JSONDecoder().decode(PullResponse.self, from: Data(json.utf8))
+        #expect(response.changes.isEmpty)
+        #expect(response.cursor == 9)
+
+        let device = InMemoryDevice()
+        try await device.apply(response.changes, cursor: response.cursor)
+        #expect(try await device.cursor() == 9)
+    }
+
     @Test func aChangeIsSentWithTheNamesTheServerExpects() throws {
         let data = try JSONEncoder().encode(PushRequest(changes: [stroke(1)]))
         let object = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])

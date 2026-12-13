@@ -179,4 +179,52 @@ struct SyncEngineTests {
         await sync.clearRefused()
         #expect(await sync.refused == 0)
     }
+
+    /// A server that refuses a whole request (a 400) when one change in it is bad, as a validating server does.
+    actor RefusingBatchWithStroke: SyncTransport {
+        let base: InMemoryServer
+        let bad: UUID
+        init(_ base: InMemoryServer, bad: UUID) { self.base = base; self.bad = bad }
+        func push(_ changes: [SyncChange]) async throws -> PushResponse {
+            if changes.contains(where: { $0.id == bad }) { throw TransportError.rejected("bad change") }
+            return try await base.push(changes)
+        }
+        func pull(since: Int64, limit: Int) async throws -> PullResponse { try await base.pull(since: since, limit: limit) }
+    }
+
+    @Test func oneBadChangeDoesNotHoldBackTheOthersInItsBatch() async throws {
+        let ipad = InMemoryDevice()
+        for n in 1...3 { await ipad.write(stroke(n)) }
+        let sync = engine(ipad, transport: RefusingBatchWithStroke(server, bad: uuid(102)), batchSize: 3)
+
+        let result = await sync.sync()
+
+        guard case .synced = result else { Issue.record("not synced: \(result)"); return }
+        #expect(await sync.refused == 1)
+        #expect(try await ipad.pendingCount() == 0)
+        #expect(await server.entities.keys.map(\.id).sorted { $0.uuidString < $1.uuidString } == [uuid(101), uuid(103)])
+    }
+
+    @Test func unreadableOutboxRowsAreCountedAsRefused() async {
+        let ipad = InMemoryDevice()
+        await ipad.write(stroke(1))
+        await ipad.setDropped(3)
+        let sync = engine(ipad)
+
+        let result = await sync.sync()
+
+        guard case .synced = result else { Issue.record("not synced: \(result)"); return }
+        #expect(await sync.refused == 3)
+    }
+
+    @Test func aSingleBadChangeIsDroppedAndCounted() async throws {
+        let ipad = InMemoryDevice()
+        await ipad.write(stroke(2))
+        let sync = engine(ipad, transport: RefusingBatchWithStroke(server, bad: uuid(102)))
+
+        _ = await sync.sync()
+
+        #expect(await sync.refused == 1)
+        #expect(try await ipad.pendingCount() == 0)
+    }
 }

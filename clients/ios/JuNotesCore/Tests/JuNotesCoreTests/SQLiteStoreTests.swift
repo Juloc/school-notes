@@ -368,5 +368,88 @@ struct SQLiteStoreTests {
         #expect(try await store.pendingCount() == 0)
         #expect(try await store.cursor() == 0)
     }
+
+    /// I4: the pages of a notebook that goes for good, also those in the trash, and what lies on them, are deleted on the server too.
+    @Test func purgingANotebookDeletesItsPagesStrokesAndObjectsToo() async throws {
+        let store = try store()
+        try await store.put(Notebook(id: uuid(2), title: "Mathe", createdAt: created))
+        try await store.put(Page(id: uuid(5), notebookID: uuid(2), sort: "a"))
+        try await store.put(Page(id: uuid(6), notebookID: uuid(2), sort: "b", trashedAt: created))
+        try await store.put(Stroke(id: uuid(101), points: [StrokePoint(x: 1, y: 2)]), on: uuid(5))
+        try await store.put(PageObject(id: uuid(201), pageID: uuid(6), type: .text, x: 1, y: 1, text: "x"))
+        try await store.index(pageID: uuid(5), notebookID: uuid(2), text: "Bruch")
+        try await store.put(Notebook(id: uuid(3), title: "Deutsch", createdAt: created))
+        try await store.put(Page(id: uuid(7), notebookID: uuid(3), sort: "a"))
+        try await store.markPushed(try await store.pendingChanges(limit: 100).map(\.outboxID))
+
+        try await store.purge(notebook: uuid(2))
+
+        let sent = try await store.pendingChanges(limit: 100).map(\.change)
+        #expect(sent.allSatisfy { $0.deleted })
+        #expect(Set(sent.map { "\($0.kind.rawValue):\($0.id)" }) == Set<String>([
+            "notebook:\(uuid(2))", "page:\(uuid(5))", "page:\(uuid(6))", "stroke:\(uuid(101))", "object:\(uuid(201))",
+        ]))
+        #expect(try await store.notebook(id: uuid(2)) == nil)
+        #expect(try await store.trashedPages().isEmpty)
+        #expect(try await store.strokes(pageID: uuid(5)).isEmpty)
+        #expect(try await store.search("Bruch").isEmpty)
+        // the other notebook is untouched
+        #expect(try await store.pages(notebookID: uuid(3)).map(\.id) == [uuid(7)])
+    }
+
+    @Test func aNotebookSharedWithHerIsNotPurgedByHer() async throws {
+        let store = try store()
+        let payload: JSONValue = .object(["title": .string("Brüche"), "createdAt": .string("2026-11-01T08:00:00Z"), "sharedBy": .string("Ada"), "shareMode": .string("write")])
+        try await store.apply([SyncRecord(kind: .notebook, id: uuid(2), payload: payload, seq: 1)], cursor: 1)
+
+        try await store.purge(notebook: uuid(2))
+
+        #expect(try await store.pendingCount() == 0)
+        #expect(try await store.notebook(id: uuid(2)) != nil)
+    }
+
+    /// I5: the trash page of the app lists only what she can restore.
+    @Test func trashedPagesLeaveOutThoseOfSharedNotebooks() async throws {
+        let store = try store()
+        let shared: JSONValue = .object(["title": .string("Brüche"), "createdAt": .string("2026-11-01T08:00:00Z"), "sharedBy": .string("Ada"), "shareMode": .string("write")])
+        try await store.apply([SyncRecord(kind: .notebook, id: uuid(2), payload: shared, seq: 1)], cursor: 1)
+        let theirs = Page(id: uuid(5), notebookID: uuid(2), sort: "a", trashedAt: created)
+        try await store.apply([SyncRecord(kind: .page, id: uuid(5), parentID: uuid(2), payload: theirs.change().payload, seq: 2)], cursor: 2)
+        try await store.put(Notebook(id: uuid(3), title: "Deutsch", createdAt: created))
+        try await store.put(Page(id: uuid(6), notebookID: uuid(3), sort: "a", trashedAt: created))
+
+        #expect(try await store.trashedPages().map(\.id) == [uuid(6)])
+    }
+
+    /// I8: an outbox row that cannot be read is dropped and counted, and the readable ones around it still go out.
+    @Test func anUnreadableOutboxRowIsDroppedAndCountedNotFatal() async throws {
+        let path = NSTemporaryDirectory() + "outbox-\(UUID().uuidString).sqlite"
+        defer { for suffix in ["", "-wal", "-shm"] { try? FileManager.default.removeItem(atPath: path + suffix) } }
+        let store = try SQLiteStore(path: path)
+        try await store.put(Subject(id: uuid(1), name: "Mathe"))
+        let damage = try SQLiteConnection(path: path)
+        try damage.run("insert into outbox (kind, id, parent_id, payload, deleted) values ('hologram', ?, null, null, 0)", [.text(uuid(9).uuidString)])
+        try damage.run("insert into outbox (kind, id, parent_id, payload, deleted) values ('subject', ?, null, '{not json', 0)", [.text(uuid(8).uuidString)])
+        try await store.put(Subject(id: uuid(2), name: "Deutsch"))
+
+        let pending = try await store.pendingChanges(limit: 100)
+
+        #expect(pending.map(\.change.id) == [uuid(1), uuid(2)])
+        #expect(try await store.pendingCount() == 2)
+        #expect(try await store.takeDroppedCount() == 2)
+        #expect(try await store.takeDroppedCount() == 0)
+    }
+
+    @Test func aWholeBatchOfUnreadableRowsDoesNotHideTheRowsBehindIt() async throws {
+        let path = NSTemporaryDirectory() + "outbox-\(UUID().uuidString).sqlite"
+        defer { for suffix in ["", "-wal", "-shm"] { try? FileManager.default.removeItem(atPath: path + suffix) } }
+        let store = try SQLiteStore(path: path)
+        let damage = try SQLiteConnection(path: path)
+        for n in 1...2 { try damage.run("insert into outbox (kind, id, parent_id, payload, deleted) values ('hologram', ?, null, null, 0)", [.text(uuid(n).uuidString)]) }
+        try await store.put(Subject(id: uuid(3), name: "Mathe"))
+
+        #expect(try await store.pendingChanges(limit: 2).map(\.change.id) == [uuid(3)])
+        #expect(try await store.takeDroppedCount() == 2)
+    }
 }
 #endif

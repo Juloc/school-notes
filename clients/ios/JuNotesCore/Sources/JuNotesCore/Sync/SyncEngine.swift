@@ -41,10 +41,9 @@ public actor SyncEngine {
         do {
             while true {
                 let pending = try await store.pendingChanges(limit: batchSize)
+                refused += try await store.takeDroppedCount()
                 if pending.isEmpty { break }
-                let response = try await push(pending)
-                refused += max(0, pending.count - response.accepted)
-                try await store.markPushed(pending.map(\.outboxID))
+                try await send(pending)
                 pushed += pending.count
             }
 
@@ -72,6 +71,23 @@ public actor SyncEngine {
 
     /// After "Neu vom Server laden" nothing refused is left on the device.
     public func clearRefused() { refused = 0 }
+
+    /// Sends one batch. When the server refuses the whole request (a 4xx), the batch is sent one change at a time, so one bad change does not hold the others back for ever;
+    /// the change the server still refuses is dropped from the outbox and counted as refused (I1).
+    private func send(_ batch: [PendingChange]) async throws {
+        do {
+            let response = try await push(batch)
+            refused += max(0, batch.count - response.accepted)
+        } catch let error as TransportError {
+            guard case .rejected = error else { throw error }
+            if batch.count > 1 {
+                for one in batch { try await send([one]) }
+                return
+            }
+            refused += 1
+        }
+        try await store.markPushed(batch.map(\.outboxID))
+    }
 
     // Transport failures stay transport errors; anything else from the transport means the server answered badly.
     private func push(_ pending: [PendingChange]) async throws -> PushResponse {
@@ -106,8 +122,10 @@ extension SyncSnapshot {
             connection = .noNetwork
         case .unauthorized:
             connection = .signedOut
-        case .serverUnreachable, .rejected:
+        case .serverUnreachable:
             connection = .serverUnreachable
+        case .rejected:
+            connection = .serverRefused
         case .storeFailed:
             localWriteFailed = true
         case .alreadyRunning:
