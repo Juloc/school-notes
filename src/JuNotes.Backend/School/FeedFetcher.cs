@@ -7,7 +7,7 @@ namespace JuNotes.Backend.School
 
     public sealed class FeedFetchException(string message) : Exception(message);
 
-    // Fetches a calendar or a feed. Only http and https, at most 5 MB, at most 20 seconds.
+    // Fetches a calendar or a feed. Only https (webcal:// is read as https), at most 5 MB, at most 20 seconds.
     public sealed class FeedFetcher(HttpClient client) : IFeedFetcher
     {
         public const int MaxBytes = 5 * 1024 * 1024;
@@ -21,7 +21,7 @@ namespace JuNotes.Backend.School
                 trimmed = "https://" + trimmed["webcal://".Length..];
             }
 
-            if (!Uri.TryCreate(trimmed, UriKind.Absolute, out var uri) || (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp))
+            if (!Uri.TryCreate(trimmed, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps)
             {
                 throw new FeedFetchException("The address must start with https:// (or webcal://).");
             }
