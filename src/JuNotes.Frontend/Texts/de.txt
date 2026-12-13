@@ -341,6 +341,7 @@ lib.shared_by = · geteilt von {name}
 lib.notebooks_n.one = {n} Heft
 lib.notebooks_n.other = {n} Hefte
 lib.page_alt = Die Seite als Bild
+lib.page_pdf = Diese Seite ist ein PDF, das du auf dem iPad siehst. Hier erscheint nur, was du darauf geschrieben hast.
 lib.locked_short = Gesperrt
 lib.locked.title = Auf dem iPad gesperrt
 lib.locked.text = Dieses Heft ist auf dem iPad gesperrt. Öffne es dort.

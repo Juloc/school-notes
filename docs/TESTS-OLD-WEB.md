@@ -7,7 +7,7 @@ Count is the number of failing tests of the class in the last full run (before t
 | Test class | Failing | Reason |
 |---|---|---|
 | DeviceTests | 21 | old /api/web/v1 route, rewritten with slice 6 |
-| SharesTests | 16 | old /api/web/v1 route, rewritten with slice 6 |
+| SharesTests | 17 | old /api/web/v1 route, rewritten with slice 6 |
 | WriteTests | 10 | old /api/web/v1 route, rewritten with slice 6 |
 | WebApiTests | 9 | old /api/web/v1 route, rewritten with slice 6 |
 | DevicesAdminTests | 8 | old /api/web/v1 route, rewritten with slice 6 |

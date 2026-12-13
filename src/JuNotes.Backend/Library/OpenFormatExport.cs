@@ -17,7 +17,7 @@ namespace JuNotes.Backend.Library
         }
     }
 
-    public sealed partial class OpenFormatExport(Libraries libraries, AssetService assets)
+    public sealed partial class OpenFormatExport(Libraries libraries, AssetService assets, TimeProvider time)
     {
         public const string Format = "school-notes-export";
         public const int Version = 1;
@@ -38,7 +38,8 @@ namespace JuNotes.Backend.Library
         {
             var reader = libraries.Of(person);
             var folders = (await reader.SubjectsAsync(ct)).ToDictionary(folder => folder.Id);
-            var notebooks = await reader.NotebooksAsync(ct);
+            // a notebook locked on the iPad (Face ID) is not opened without its owner at the device, so it is not exported either (DECISIONS 33): a single export of it is a 404
+            var notebooks = (await reader.NotebooksAsync(ct)).Where(notebook => !notebook.Locked).ToList();
             if (only is { } id)
             {
                 notebooks = notebooks.Where(notebook => notebook.Id == id).ToList();
@@ -64,7 +65,7 @@ namespace JuNotes.Backend.Library
                 await WriteNotebookAsync(archive, reader, assets, folders, notebook, path, person, output, maxBytes, ct);
             }
 
-            Add(archive, "manifest.json", JsonSerializer.Serialize(new { format = Format, version = Version, app = "School Notes", exportedAt = DateTimeOffset.UtcNow, notebooks = listed }, Pretty));
+            Add(archive, "manifest.json", JsonSerializer.Serialize(new { format = Format, version = Version, app = "School Notes", exportedAt = time.GetUtcNow(), notebooks = listed }, Pretty));
             Add(archive, "README.txt", Readme);
             return true;
         }
@@ -80,8 +81,7 @@ namespace JuNotes.Backend.Library
                 var strokes = await reader.StrokesAsync(page.Id, ct);
                 var objects = await reader.ObjectsAsync(page.Id, ct);
                 var (width, height) = PageRenderer.SizeOf(notebook.Type, page.PageSize ?? notebook.PageSize, page.Landscape ?? notebook.Landscape);
-                // a page with paper of her own, a scan or a PDF page has no printed ruling
-                var template = page.ContentType == "drawing" && page.PaperAssetId is null ? page.Template ?? notebook.Template : "blank";
+                var template = PageRenderer.TemplateOf(page, notebook);
                 var svgName = $"pages/{number:0000}.svg";
                 foreach (var asset in new[] { page.AssetId, page.PaperAssetId }.Concat(objects.Select(item => item.AssetId)).OfType<Guid>())
                 {
@@ -89,7 +89,7 @@ namespace JuNotes.Backend.Library
                 }
 
                 // The picture under the strokes: a scan, or the picture the page was given as paper. A PDF cannot be an <image> in a browser, so a PDF page has none here (OPEN-FORMAT.md).
-                var backdrop = page.PaperAssetId is { } paper ? (page.PaperIsPdf ? null : NameOf(files, paper)) : page.ContentType == "scan" && page.AssetId is { } scan ? NameOf(files, scan) : null;
+                var backdrop = PageRenderer.BackdropOf(page) is { } picture ? NameOf(files, picture) : null;
                 backdrop = backdrop is not null && (backdrop.EndsWith(".jpg", StringComparison.Ordinal) || backdrop.EndsWith(".png", StringComparison.Ordinal)) ? backdrop : null;
                 Add(archive, $"{path}/{svgName}", PageRenderer.Svg(notebook.Type, template, strokes, objects, "../files/", page.PageSize ?? notebook.PageSize, page.Landscape ?? notebook.Landscape, id => NameOf(files, id), backdrop));
                 pages.Add(new
@@ -125,7 +125,7 @@ namespace JuNotes.Backend.Library
                 pageSize = notebook.PageSize,
                 landscape = notebook.Landscape ? true : (bool?)null,
                 createdAt = notebook.CreatedAt,
-                folder = FolderPath(folders, notebook.SubjectId),
+                folder = FolderPath.Names(folders, notebook.SubjectId),
                 cover = notebook.Cover is null ? null : new { style = notebook.Cover.Style, colorA = notebook.Cover.ColorA, colorB = notebook.Cover.ColorB, emoji = notebook.Cover.Emoji, template = notebook.Cover.Template, title = notebook.Cover.Title, file = FileOf(files, notebook.Cover.AssetId) },
                 pages,
             }, Pretty));
@@ -160,18 +160,6 @@ namespace JuNotes.Backend.Library
                     }
                 }
             }
-        }
-
-        private static string[] FolderPath(Dictionary<Guid, SubjectInfo> folders, Guid? start)
-        {
-            var path = new List<string>();
-            var seen = new HashSet<Guid>();
-            for (var current = start; current is { } id && folders.TryGetValue(id, out var folder) && seen.Add(id); current = folder.ParentId)
-            {
-                path.Insert(0, folder.Name);
-            }
-
-            return [.. path];
         }
 
         private static void Add(ZipArchive archive, string name, string text)
