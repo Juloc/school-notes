@@ -12,7 +12,7 @@ namespace JuNotes.Frontend.Pages.Library
     [Budget(Calls = 1, Trips = 3, Kb = 100)]
     internal sealed class LibraryPage(ReadLibrary read) : Page
     {
-        private LibraryStart _start = new([], [], [], [], null, 0);
+        private LibraryStart _start = new([], [], [], 0, [], 0, null, 0);
 
         public override async ValueTask Load(PageContext c)
         {
@@ -48,12 +48,23 @@ namespace JuNotes.Frontend.Pages.Library
             {
                 page.Add(Heading("lib.loose"));
                 page.Add(new Shelf("lib.loose", _start.Loose.Select(CoverTile.Of)));
+                ShowAll(page, "/loose", _start.LooseTotal);
             }
 
             if (_start.Shared.Count > 0)
             {
                 page.Add(Heading("lib.shared"));
                 page.Add(new Shelf("lib.shared", _start.Shared.Select(CoverTile.Of)));
+                ShowAll(page, "/shared", _start.SharedTotal);
+            }
+        }
+
+        // the first 24 are on this page; the rest is one link away (LIST-01), so the page does not grow with the number of notebooks
+        private static void ShowAll(PageBody page, string href, int total)
+        {
+            if (total > ReadNotebook.PageSize)
+            {
+                page.Add(new El(Tag.P, new El(Tag.A, new Say("lib.show_all", ("n", total.ToString(System.Globalization.CultureInfo.InvariantCulture)))).Class("btn").Class("ghost").Set(Attr.Href, href)));
             }
         }
 

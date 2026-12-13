@@ -9,10 +9,12 @@ namespace JuNotes.Frontend.Pages.Library
     internal sealed class SubjectPage(ReadSubject read) : Page
     {
         private SubjectView? _subject;
+        private Guid _id;
 
         public override async ValueTask Load(PageContext c)
         {
-            var result = await c.Run(read, c.RouteGuid("id") ?? Guid.Empty);
+            _id = c.RouteGuid("id") ?? Guid.Empty;
+            var result = await c.Run(read, new SubjectQuery(_id, c.QueryGuid("after")));
             if (!result.Ok) { c.Fail(result.Error!); return; }
             _subject = result.Value;
         }
@@ -40,6 +42,7 @@ namespace JuNotes.Frontend.Pages.Library
             if (subject.Notebooks.Count > 0)
             {
                 page.Add(new Shelf("lib.notebooks", subject.Notebooks.Select(CoverTile.Of)));
+                page.Add(new Pager(subject.NextAfter is { } after ? "/subjects/" + _id.ToString("D") + "?after=" + after.ToString("D") : null));
             }
         }
     }
