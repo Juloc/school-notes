@@ -16,7 +16,12 @@ namespace JuNotes.Backend.Tests
         public void Webcal_is_read_as_https()
             => Assert.Equal("https://u.example/cal.ics", FeedFetcher.Normalize("webcal://u.example/cal.ics").ToString());
 
+        [Fact]
+        public void Https_is_accepted() => Assert.Equal("https://u.example/a", FeedFetcher.Normalize(" https://u.example/a ").ToString());
+
         [Theory]
+        [InlineData("http://x.example/a")]
+        [InlineData("HTTP://x.example/a")]
         [InlineData("ftp://x.example/a")]
         [InlineData("file:///etc/passwd")]
         [InlineData("not a url")]
