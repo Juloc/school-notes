@@ -5,7 +5,7 @@ namespace JuNotes.Backend.Infrastructure
 {
     // The one guarded outbound connection of this app (the school feeds, WebUntis, the AI hub): no redirect, no proxy from the environment, and the address checked on
     // what the name resolved to at connect time (so a name that points inward, or changes after a check, still does not get through).
-    // STOPGAP (C-14): this belongs in the base (docs/DECISIONS.md 34); the base's own guarded part is internal to Base.Web.
+    // STOPGAP (C-14): this belongs in the base (docs/DECISIONS.md 36); the base's own guarded part is internal to Base.Web.
     public static class OutboundGuard
     {
         // `allowInternal`: the hub may sit in the own network, so loopback and private ranges stay open for it; link-local (cloud metadata), unspecified and multicast never.
