@@ -2,14 +2,8 @@ using Npgsql;
 
 namespace JuNotes.Backend.Ai
 {
-    // Model and Effort are the admin's choice for this one task; empty means the general setting (AiSettings), and that the account's default.
+    // Model and Effort are the admin's choice for this one task; empty means the general setting of the hub (read by a later slice).
     public sealed record AiProfile(string Key, string Name, string SystemPrompt, string Difficulty, string Tone, bool Enabled, string? Model = null, string? Effort = null);
-
-    public sealed class AiOptions
-    {
-        // Requests per day across the instance, so a bug or a loop can never burn through the plan.
-        public int DailyLimit { get; set; } = 60;
-    }
 
     public static class AiDefaults
     {
@@ -72,11 +66,19 @@ namespace JuNotes.Backend.Ai
             return await reader.ReadAsync(ct) ? Read(reader) : null;
         }
 
+        // Kept for the profile editor of a later slice; the hub does not read a task's own model or effort yet (waits for base), so they are only stored.
+        private static bool IsValidModel(string? model)
+            => string.IsNullOrWhiteSpace(model) || (model.Trim().Length <= 64 && System.Text.RegularExpressions.Regex.IsMatch(model.Trim(), "^[A-Za-z0-9][A-Za-z0-9._:/-]*$", System.Text.RegularExpressions.RegexOptions.CultureInvariant));
+
+        // Only the shape: the hub's list of efforts is the base's (HubAi.Efforts), which this project does not reference; the value is not read yet.
+        private static bool IsValidEffort(string? effort)
+            => string.IsNullOrWhiteSpace(effort) || System.Text.RegularExpressions.Regex.IsMatch(effort.Trim(), "^[a-z]{1,16}$", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
         // The admin's change. The name of the profile and its key stay as they are; a prompt must say something.
         public async Task<bool> UpdateAsync(AiProfile profile, CancellationToken ct)
         {
             if (string.IsNullOrWhiteSpace(profile.SystemPrompt) || !AiDefaults.Difficulties.Contains(profile.Difficulty) || !AiDefaults.Tones.Contains(profile.Tone)
-                || !AiSettingsRules.IsValidModel(profile.Model) || !AiSettingsRules.IsValidEffort(profile.Effort))
+                || !IsValidModel(profile.Model) || !IsValidEffort(profile.Effort))
             {
                 return false;
             }
@@ -111,174 +113,5 @@ namespace JuNotes.Backend.Ai
         private static AiProfile Read(NpgsqlDataReader reader) => new(reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetString(3), reader.GetString(4), reader.GetBoolean(5), reader.IsDBNull(6) ? null : reader.GetString(6), reader.IsDBNull(7) ? null : reader.GetString(7));
 
         private static int OrderOf(string key) => AiDefaults.Profiles.Select(profile => profile.Key).ToList() is var keys && keys.IndexOf(key) is var index and >= 0 ? index : int.MaxValue;
-    }
-
-    public sealed record AiUsage(DateOnly Day, int Requests, int Failures);
-
-    public sealed record PersonUsage(Guid Person, int Today, int Month);
-
-    public sealed class AiUsageStore(NpgsqlDataSource dataSource)
-    {
-        // Counts a request before it runs and refuses it when the day's limit is reached, in one statement, so two at once cannot both slip through.
-        public async Task<bool> TryCountAsync(DateOnly day, int limit, CancellationToken ct)
-        {
-            await using var command = dataSource.CreateCommand(
-                "insert into ai_usage (day, requests) values ($1, 1) on conflict (day) do update set requests = ai_usage.requests + 1 where ai_usage.requests < $2");
-            command.Parameters.Add(new NpgsqlParameter { Value = day });
-            command.Parameters.Add(new NpgsqlParameter { Value = limit });
-            return await command.ExecuteNonQueryAsync(ct) == 1;
-        }
-
-        // The same for one person (PLAN-1.0 E): counted before the call, refused when her limit of the day is used up.
-        public async Task<bool> TryCountPersonAsync(Guid person, DateOnly day, int limit, CancellationToken ct)
-        {
-            await using var command = dataSource.CreateCommand(
-                "insert into ai_usage_person (person_id, day, requests) values ($1, $2, 1) on conflict (person_id, day) do update set requests = ai_usage_person.requests + 1 where ai_usage_person.requests < $3");
-            command.Parameters.Add(new NpgsqlParameter { Value = person });
-            command.Parameters.Add(new NpgsqlParameter { Value = day });
-            command.Parameters.Add(new NpgsqlParameter { Value = limit });
-            return await command.ExecuteNonQueryAsync(ct) == 1;
-        }
-
-        // Takes a count back that was made but whose call never went out (the limit of the whole app was used up after hers was counted).
-        public async Task RefundPersonAsync(Guid person, DateOnly day, CancellationToken ct)
-        {
-            await using var command = dataSource.CreateCommand("update ai_usage_person set requests = greatest(0, requests - 1) where person_id = $1 and day = $2");
-            command.Parameters.Add(new NpgsqlParameter { Value = person });
-            command.Parameters.Add(new NpgsqlParameter { Value = day });
-            await command.ExecuteNonQueryAsync(ct);
-        }
-
-        public async Task CountPersonFailureAsync(Guid person, DateOnly day, CancellationToken ct)
-        {
-            await using var command = dataSource.CreateCommand("update ai_usage_person set failures = failures + 1 where person_id = $1 and day = $2");
-            command.Parameters.Add(new NpgsqlParameter { Value = person });
-            command.Parameters.Add(new NpgsqlParameter { Value = day });
-            await command.ExecuteNonQueryAsync(ct);
-        }
-
-        // Requests of today and of this month, per person; only numbers.
-        public async Task<IReadOnlyList<PersonUsage>> PeopleAsync(DateOnly day, Guid? only, CancellationToken ct)
-        {
-            var result = new List<PersonUsage>();
-            await using var command = dataSource.CreateCommand("""
-                select person_id,
-                       coalesce(sum(requests) filter (where day = $1), 0),
-                       coalesce(sum(requests) filter (where day >= date_trunc('month', $1::date)::date and day <= $1), 0)
-                  from ai_usage_person
-                 where ($2::uuid is null or person_id = $2)
-                 group by person_id
-                """);
-            command.Parameters.Add(new NpgsqlParameter { Value = day });
-            command.Parameters.Add(new NpgsqlParameter { Value = (object?)only ?? DBNull.Value, NpgsqlDbType = NpgsqlTypes.NpgsqlDbType.Uuid });
-            await using var reader = await command.ExecuteReaderAsync(ct);
-            while (await reader.ReadAsync(ct))
-            {
-                result.Add(new PersonUsage(reader.GetGuid(0), (int)reader.GetInt64(1), (int)reader.GetInt64(2)));
-            }
-
-            return result;
-        }
-
-        public async Task CountFailureAsync(DateOnly day, CancellationToken ct)
-        {
-            await using var command = dataSource.CreateCommand("update ai_usage set failures = failures + 1 where day = $1");
-            command.Parameters.Add(new NpgsqlParameter { Value = day });
-            await command.ExecuteNonQueryAsync(ct);
-        }
-
-        public async Task<IReadOnlyList<AiUsage>> RecentAsync(int days, CancellationToken ct)
-        {
-            var result = new List<AiUsage>();
-            await using var command = dataSource.CreateCommand("select day, requests, failures from ai_usage order by day desc limit $1");
-            command.Parameters.Add(new NpgsqlParameter { Value = days });
-            await using var reader = await command.ExecuteReaderAsync(ct);
-            while (await reader.ReadAsync(ct))
-            {
-                result.Add(new AiUsage(DateOnly.FromDateTime(reader.GetDateTime(0)), reader.GetInt32(1), reader.GetInt32(2)));
-            }
-
-            return result;
-        }
-    }
-}
-
-namespace JuNotes.Backend.Ai
-{
-    // What the admin may choose about the model, and what is accepted. Values go to the codex program as arguments, so they are limited to plain names.
-    public static class AiSettingsRules
-    {
-        public static readonly IReadOnlyList<string> Efforts = ["minimal", "low", "medium", "high", "xhigh"];
-
-        public const int MaxDailyLimit = 2000;
-
-        public static bool IsValidModel(string? model)
-            => string.IsNullOrWhiteSpace(model) || (model.Trim().Length <= 64 && System.Text.RegularExpressions.Regex.IsMatch(model.Trim(), "^[A-Za-z0-9][A-Za-z0-9._:/-]*$", System.Text.RegularExpressions.RegexOptions.CultureInvariant));
-
-        public static bool IsValidEffort(string? effort) => string.IsNullOrWhiteSpace(effort) || Efforts.Contains(effort.Trim());
-    }
-
-    // The general settings. Null means: the account's default model, the default effort of the model, the limit from the environment.
-    public sealed record AiSettings(string? Model, string? Effort, int? DailyLimit);
-
-    public sealed class AiSettingsStore(NpgsqlDataSource dataSource)
-    {
-        public const int DefaultPersonLimit = 15;
-        public const int MaxPersonLimit = 200;
-
-        // How many requests one person may make a day (the administrator's choice; 15 when none). The limit of the whole app (daily_limit) stays the outer bound.
-        public async Task<int> PersonLimitAsync(CancellationToken ct)
-        {
-            await using var command = dataSource.CreateCommand("select value from ai_settings where key = 'person_limit'");
-            return await command.ExecuteScalarAsync(ct) is string text && int.TryParse(text, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var limit) && limit is > 0 and <= MaxPersonLimit ? limit : DefaultPersonLimit;
-        }
-
-        public Task SetPersonLimitAsync(int limit, CancellationToken ct) => SetAsync("person_limit", limit.ToString(System.Globalization.CultureInfo.InvariantCulture), ct);
-
-        public async Task<AiSettings> GetAsync(CancellationToken ct)
-        {
-            var values = new Dictionary<string, string>();
-            await using var command = dataSource.CreateCommand("select key, value from ai_settings");
-            await using var reader = await command.ExecuteReaderAsync(ct);
-            while (await reader.ReadAsync(ct))
-            {
-                values[reader.GetString(0)] = reader.GetString(1);
-            }
-
-            return new AiSettings(
-                values.GetValueOrDefault("model") is { Length: > 0 } model && AiSettingsRules.IsValidModel(model) ? model : null,
-                values.GetValueOrDefault("effort") is { Length: > 0 } effort && AiSettingsRules.IsValidEffort(effort) ? effort : null,
-                int.TryParse(values.GetValueOrDefault("daily_limit"), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var limit) && limit is > 0 and <= AiSettingsRules.MaxDailyLimit ? limit : null);
-        }
-
-        // False when a value is not acceptable; nothing is changed then.
-        public async Task<bool> SaveAsync(AiSettings settings, CancellationToken ct)
-        {
-            if (!AiSettingsRules.IsValidModel(settings.Model) || !AiSettingsRules.IsValidEffort(settings.Effort) || settings.DailyLimit is <= 0 or > AiSettingsRules.MaxDailyLimit)
-            {
-                return false;
-            }
-
-            await SetAsync("model", settings.Model?.Trim(), ct);
-            await SetAsync("effort", settings.Effort?.Trim(), ct);
-            await SetAsync("daily_limit", settings.DailyLimit?.ToString(System.Globalization.CultureInfo.InvariantCulture), ct);
-            return true;
-        }
-
-        private async Task SetAsync(string key, string? value, CancellationToken ct)
-        {
-            if (string.IsNullOrWhiteSpace(value))
-            {
-                await using var delete = dataSource.CreateCommand("delete from ai_settings where key = $1");
-                delete.Parameters.Add(new NpgsqlParameter { Value = key });
-                await delete.ExecuteNonQueryAsync(ct);
-                return;
-            }
-
-            await using var command = dataSource.CreateCommand("insert into ai_settings (key, value) values ($1, $2) on conflict (key) do update set value = excluded.value");
-            command.Parameters.Add(new NpgsqlParameter { Value = key });
-            command.Parameters.Add(new NpgsqlParameter { Value = value });
-            await command.ExecuteNonQueryAsync(ct);
-        }
     }
 }
