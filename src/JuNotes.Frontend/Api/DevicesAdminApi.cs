@@ -24,10 +24,20 @@ namespace JuNotes.Frontend.Api
         {
             var admin = app.MapGroup(WebApi.Prefix + "/admin").RequireRole("admin");
 
-            admin.MapGet("/devices", async (HttpContext ctx, DeviceStore devices, AiSwitch ai) =>
+            admin.MapGet("/devices", async (HttpContext ctx, DeviceStore devices, Npgsql.NpgsqlDataSource data) =>
             {
-                var off = await ai.OffAsync(ctx.RequestAborted);
-                return Results.Ok(new { people = (await devices.CountsAsync(ctx.RequestAborted)).Select(person => new PersonDevicesDto(person.Id, person.Name, person.State, person.Devices, !off.Contains(person.Id))).ToList() });
+                // off = no ai.enabled = true (the switch of the base, HubAi.EnabledKey)
+                var on = new HashSet<Guid>();
+                await using (var command = data.CreateCommand("select user_id from user_settings where key = $1 and value = 'true'::jsonb"))
+                {
+                    command.Parameters.Add(new Npgsql.NpgsqlParameter { Value = HubAi.EnabledKey });
+                    await using var reader = await command.ExecuteReaderAsync(ctx.RequestAborted);
+                    while (await reader.ReadAsync(ctx.RequestAborted))
+                    {
+                        on.Add(reader.GetGuid(0));
+                    }
+                }
+                return Results.Ok(new { people = (await devices.CountsAsync(ctx.RequestAborted)).Select(person => new PersonDevicesDto(person.Id, person.Name, person.State, person.Devices, on.Contains(person.Id))).ToList() });
             });
 
             // All devices of a person at once: they get 401 with the next request. Nothing is asked (it only takes keys away); the page asks before.

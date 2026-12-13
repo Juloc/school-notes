@@ -72,20 +72,19 @@ namespace JuNotes.Frontend.Api
             });
 
             // The switch for all AI functions of this person (PLAN-1.0 D3).
-            api.MapGet("/me/ai", async (HttpContext ctx, AiSwitch ai) => Results.Ok(new { enabled = await ai.IsOnAsync(ctx.Person().UserId, ctx.RequestAborted) }));
-            api.MapPut("/me/ai", async (AiSwitchBody body, HttpContext ctx, AiSwitch ai, Base.Accounts.AuditStore audit) =>
+            api.MapGet("/me/ai", async (HttpContext ctx, Base.Web.Settings.SettingsStore settings) => Results.Ok(new { enabled = (await settings.GetAllAsync(ctx.Person().UserId, ctx.RequestAborted)).TryGetValue(Base.Web.HubAi.EnabledKey, out var on) && on == "true" }));
+            api.MapPut("/me/ai", async (AiSwitchBody body, HttpContext ctx, Base.Web.Settings.SettingsStore settings, Base.Accounts.AuditStore audit) =>
             {
                 if (body.Enabled is not { } enabled)
                 {
                     return Error.Invalid("ai.value", "Send enabled as true or false.").ToHttp();
                 }
 
-                await ai.SetAsync(ctx.Person().UserId, enabled, ctx.RequestAborted);
+                await settings.SetAsync(ctx.Person().UserId, Base.Web.HubAi.EnabledKey, enabled ? "true" : "false", ctx.RequestAborted);
                 await audit.AddAsync(ctx.Person().UserName, enabled ? "ai.switched_on" : "ai.switched_off", ctx.ClientIp(), null, ctx.RequestAborted);
                 return Results.Ok(new { enabled });
             });
 
-            api.MapAiUsageForPerson();
             api.MapWriteApi();
 
             // The open format (PLAN-1.0 F2): all notebooks of this person, or one, as a ZIP anybody can read; only her own (somebody else's notebook is a 404).

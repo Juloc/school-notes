@@ -17,16 +17,13 @@ RUN apt-get update \
  && . /etc/os-release \
  && echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt ${VERSION_CODENAME}-pgdg main" > /etc/apt/sources.list.d/pgdg.list \
  && apt-get update \
- && apt-get install -y --no-install-recommends postgresql-client-18 nodejs npm \
- && npm install -g @openai/codex \
- && npm cache clean --force \
+ && apt-get install -y --no-install-recommends postgresql-client-18 \
  && rm -rf /var/lib/apt/lists/* \
- && mkdir -p /data/backups /data/assets /data/codex /data/base && chown -R app:app /data
+ && mkdir -p /data/backups /data/assets /data/base && chown -R app:app /data
 
 ENV ASPNETCORE_URLS=http://+:8080 \
     Backup__Directory=/data/backups \
     Assets__Directory=/data/assets \
-    Codex__Home=/data/codex \
     BASE_DATA=/data/base \
     Backup__PgDump=/usr/lib/postgresql/18/bin/pg_dump
 WORKDIR /app
