@@ -220,20 +220,20 @@ namespace JuNotes.Backend.Library
             return (await ReadSharesAsync(command, ct)).FirstOrDefault();
         }
 
-        // Does this file occur in the shared notebook: as its cover, as the scan or PDF of one of its pages, as the paper of one (a template), or as a picture, sticker or recording on one of them? Rows in the trash and
-        // deleted rows do not count. Whether the file belongs to the owner is for the caller to check (a notebook can name any id).
+        // Does this file occur in the shared notebook: as its cover, as the scan or PDF of one of its pages, as the paper of one (a template), or as a picture, sticker or recording on one of them? The notebook itself
+        // has to be live: not deleted, not in the trash and not locked (DECISIONS 33: a locked notebook gives nobody a file, so a file seen before the lock is a 404 after it); rows in the trash and
+        // deleted rows do not count either. Whether the file belongs to the owner is for the caller to check (a notebook can name any id).
         public async Task<bool> AssetInNotebookAsync(Guid owner, Guid notebook, Guid asset, CancellationToken ct)
         {
             await using var command = data.CreateCommand("""
                 select exists (
                     select 1 from entities n
-                    where n.kind = 'notebook' and n.id = $2 and n.owner_id = $1 and not n.deleted and n.payload->>'trashedAt' is null and lower(n.payload->'cover'->>'assetID') = $3
-                  union all
-                    select 1 from entities p
-                    where p.kind = 'page' and p.parent_id = $2 and p.owner_id = $1 and not p.deleted and p.payload->>'trashedAt' is null and (lower(p.payload->'content'->>'assetID') = $3 or lower(p.payload->'paper'->>'assetID') = $3)
-                  union all
-                    select 1 from entities o join entities p on p.id = o.parent_id and p.kind = 'page' and p.owner_id = $1
-                    where o.kind = 'object' and o.owner_id = $1 and p.parent_id = $2 and not o.deleted and not p.deleted and p.payload->>'trashedAt' is null and lower(o.payload->>'assetID') = $3)
+                    where n.kind = 'notebook' and n.id = $2 and n.owner_id = $1 and not n.deleted and n.payload->>'trashedAt' is null and coalesce(n.payload->>'locked', 'false') <> 'true'
+                      and (lower(n.payload->'cover'->>'assetID') = $3
+                        or exists (select 1 from entities p
+                                   where p.kind = 'page' and p.parent_id = n.id and p.owner_id = $1 and not p.deleted and p.payload->>'trashedAt' is null and (lower(p.payload->'content'->>'assetID') = $3 or lower(p.payload->'paper'->>'assetID') = $3))
+                        or exists (select 1 from entities o join entities p on p.id = o.parent_id and p.kind = 'page' and p.owner_id = $1
+                                   where o.kind = 'object' and o.owner_id = $1 and p.parent_id = n.id and not o.deleted and not p.deleted and p.payload->>'trashedAt' is null and lower(o.payload->>'assetID') = $3)))
                 """);
             command.Parameters.Add(new NpgsqlParameter { Value = owner });
             command.Parameters.Add(new NpgsqlParameter { Value = notebook });
