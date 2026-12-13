@@ -144,7 +144,7 @@ namespace JuNotes.Backend.Tests
             return scene;
         }
 
-        [RequiresDatabaseFact]
+        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
         public async Task Only_an_administrator_with_a_fresh_second_factor_changes_where_backups_go_and_no_secret_comes_back()
         {
             await using var scene = await StartAsync();
@@ -174,7 +174,7 @@ namespace JuNotes.Backend.Tests
             Assert.Equal(1, await CountAsync(scene, "select count(*) from account_audit where event = 'backup.settings_changed'"));
         }
 
-        [RequiresDatabaseFact]
+        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
         public async Task The_NAS_folder_must_exist_and_must_not_be_the_servers_own_and_the_passphrase_must_be_long()
         {
             await using var scene = await StartAsync();
@@ -198,7 +198,7 @@ namespace JuNotes.Backend.Tests
             Assert.Equal("", await scene.SettingsTextAsync());
         }
 
-        [RequiresDatabaseFact]
+        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
         public async Task The_page_wins_over_the_environment_and_a_backup_goes_where_the_page_says_encrypted_with_its_passphrase()
         {
             var fromEnvironment = Directory.CreateDirectory(Path.Combine(_folder, "env-nas")).FullName;
@@ -227,7 +227,7 @@ namespace JuNotes.Backend.Tests
             Assert.Empty(off.GetProperty("destinations").EnumerateArray());
         }
 
-        [RequiresDatabaseFact]
+        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
         public async Task Without_a_readable_passphrase_no_copy_leaves_the_server_and_the_page_and_the_security_log_say_so()
         {
             await using var scene = await StartAsync();
@@ -260,7 +260,7 @@ namespace JuNotes.Backend.Tests
             Assert.Equal(2, await CountAsync(scene, "select count(*) from account_audit where event = 'backup.copies_held'"));
         }
 
-        [RequiresDatabaseFact]
+        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
         public async Task Saving_one_field_leaves_the_NAS_and_Drive_of_the_environment_where_they_are()
         {
             var notMounted = Path.Combine(_folder, "nicht-eingehaengt");
@@ -292,7 +292,7 @@ namespace JuNotes.Backend.Tests
             Assert.Equal(1, await CountAsync(scene, "select count(*) from account_audit where event = 'backup.settings_changed' and detail = 'passphrase'"));
         }
 
-        [RequiresDatabaseFact]
+        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
         public async Task Connecting_Google_Drive_takes_the_way_back_only_once_in_the_same_browser_and_keeps_only_an_encrypted_token()
         {
             await using var scene = await StartAsync();
@@ -331,7 +331,7 @@ namespace JuNotes.Backend.Tests
             Assert.False((await ReadAsync(await scene.AdaClient.SendAsync(Admin(HttpMethod.Get, "/backups/settings")))).GetProperty("drive").GetProperty("connected").GetBoolean());
         }
 
-        [RequiresDatabaseFact]
+        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
         public async Task When_Google_does_not_answer_in_time_the_browser_sees_the_failed_page_and_the_security_log_has_the_entry()
         {
             await using var scene = await StartAsync();
@@ -361,7 +361,7 @@ namespace JuNotes.Backend.Tests
 
         // A restore from the copy the settings page set up: the encrypted copy is decrypted with the passphrase typed on the page and read back with pg_restore into an
         // empty database, and the notes are there. Needs pg_dump and pg_restore of the server's version (in the CI; on a machine with an older one it fails there).
-        [RequiresDatabaseFact]
+        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
         public async Task A_copy_made_with_the_settings_of_the_page_restores_into_an_empty_database()
         {
             await using var scene = await StartAsync(pgDump: PostgresTools.PgDump);

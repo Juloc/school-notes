@@ -335,6 +335,7 @@ lib.devices_n.other = {n} devices paired
 lib.empty_action = Connect iPad
 lib.recent = Recently edited
 lib.subjects = Subjects
+lib.show_all = Show all ({n})
 lib.shared = Shared with you
 lib.shared_by = · shared by {name}
 lib.notebooks_n.one = {n} notebook

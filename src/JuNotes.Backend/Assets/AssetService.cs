@@ -64,7 +64,8 @@ namespace JuNotes.Backend.Assets
                     var chunk = new byte[64 * 1024];
                     long total = 0;
                     int read;
-                    while ((read = await body.ReadAsync(chunk, ct)) > 0)
+                    // The first read fills the head the type is read from (a stream may hand out one byte at a time); the others take what comes.
+                    while ((read = total == 0 ? await body.ReadAtLeastAsync(chunk, 8, throwOnEndOfStream: false, ct) : await body.ReadAsync(chunk, ct)) > 0)
                     {
                         if (total == 0 && SniffContentType(chunk.AsSpan(0, read)) is null)
                         {

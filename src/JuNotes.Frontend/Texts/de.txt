@@ -335,6 +335,7 @@ lib.devices_n.other = {n} Geräte gekoppelt
 lib.empty_action = iPad verbinden
 lib.recent = Zuletzt bearbeitet
 lib.subjects = Fächer
+lib.show_all = Alle anzeigen ({n})
 lib.shared = Mit dir geteilt
 lib.shared_by = · geteilt von {name}
 lib.notebooks_n.one = {n} Heft
