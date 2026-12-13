@@ -8,7 +8,7 @@ namespace JuNotes.Backend.Library
     public sealed record SubjectInfo(Guid Id, string Name, string Color, string Symbol, int Sort, Guid? ParentId = null, bool IsSubject = true);
 
     // The front of a notebook as she designed it: a colour, a gradient, her picture or one of the twelve templates (Template, tinted by ColorA), with an emoji on it; Title is how the notebook's name sits on it (label, big, small, none).
-    public sealed record CoverInfo(string Style, string ColorA, string ColorB, Guid? AssetId, string? Emoji, string? Template = null, string? Title = null);
+    public sealed record CoverInfo(string Style, string ColorA, string ColorB, Guid? AssetId, string? Emoji, string? Template = null, string? Title = null, string? Pattern = null, string? Symbol = null);
 
     public sealed record NotebookInfo(Guid Id, Guid? SubjectId, string Title, string Type, string Template, DateTimeOffset? CreatedAt, CoverInfo? Cover = null, string? PageSize = null, bool Landscape = false, bool Locked = false);
 
@@ -81,8 +81,9 @@ namespace JuNotes.Backend.Library
                 CoverInfo? cover = null;
                 if (payload.TryGetProperty("cover", out var node) && node.ValueKind == JsonValueKind.Object)
                 {
-                    var colorA = Text(node, "colorA") ?? "#8e8e93";
-                    cover = new CoverInfo(Text(node, "style") ?? "gradient", colorA, Text(node, "colorB") ?? colorA, Guid.TryParse(Text(node, "assetID"), out var picture) ? picture : null, Text(node, "emoji"), Text(node, "template"), Text(node, "title"));
+                    // a cover without a colour keeps no colour here: the one who draws it takes the folder's colour (CoverArt, the same fallback as the iPad)
+                    var colorA = Text(node, "colorA") ?? string.Empty;
+                    cover = new CoverInfo(Text(node, "style") ?? "gradient", colorA, Text(node, "colorB") ?? colorA, Guid.TryParse(Text(node, "assetID"), out var picture) ? picture : null, Text(node, "emoji"), Text(node, "template"), Text(node, "title"), Text(node, "pattern"), Text(node, "symbol"));
                 }
 
                 result.Add(new NotebookInfo(id, parent, Text(payload, "title") ?? "Heft", Text(payload, "type") ?? "pages", Text(payload, "template") ?? "ruled", Date(payload, "createdAt"), cover, Text(payload, "pageSize"), payload.TryGetProperty("landscape", out var turned) && turned.ValueKind == JsonValueKind.True, IsLocked(payload)));
