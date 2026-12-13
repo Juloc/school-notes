@@ -23,6 +23,7 @@ public struct StatusLineText: Sendable {
         case .pending(let count): "Synchronisiere \(changes(count))"
         case .waitingForNetwork(let pending): pending > 0 ? "Wartet auf WLAN, \(changes(pending)) sicher auf dem iPad" : "Offline, alles ist sicher auf dem iPad"
         case .serverUnreachable: "Server nicht erreichbar, alles ist sicher auf dem iPad"
+        case .serverRefused: "Der Server nimmt die Anfrage nicht an, alles ist sicher auf dem iPad"
         case .never: "Noch nicht synchronisiert"
         case .signedOut: "Abgemeldet, bitte in den Einstellungen neu anmelden. Alles ist sicher auf dem iPad"
         case .notConfigured: "Nicht angemeldet, alles liegt auf dem iPad"
