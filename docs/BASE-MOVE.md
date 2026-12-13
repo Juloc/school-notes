@@ -33,9 +33,9 @@ service (SVC-01). `/api/v1` keeps its paths and answers.
 
 | Ours (stopgap) | Base 1.4 |
 |---|---|
-| `HubRunner`, `HubHttp` | `HubAi.AskAsync` (lacks a model, effort and timeout per call) |
-| `AiHubSettings`, `AiHubApi` | `HubKeyStore`, `/settings/connections`, connect |
-| hub error mapping | `AiCodes.FromHub` |
+| `HubRunner`, `HubHttp` (gone, build/ai-hubai-200) | `HubAi.AskAsync` (lacks a model, effort and a timeout over 60 s per call: requests sent to the base; not read until then) |
+| `AiHubSettings`, `AiHubApi`, `CodexAccount`, `CodexRunner`, `AiSwitch`, the AI limits (gone) | `HubKeyStore`, `/settings/connections` (hub, model, effort, cap, person header), `/settings/ai` (switch, own limit, use today), `HubAi.Rules` |
+| hub error mapping (gone) | `AiCodes.FromHub` |
 | `FreshSecondFactor` | step-up (AUTH-15) |
 | own cards for security, sessions, people, installation | the base pages |
 | H3 question (live connection) | `MapLiveStream` / `LiveHub` |
@@ -123,7 +123,7 @@ fast unit tests by day and the database tests at night:
 6. Endpoints become services: library and search, shares, devices and pairing, admin, writing in the browser.
 7. The file answer stopgap.
 8. Step-up.
-9. AI on `HubAi`.
+9. AI on `HubAi`. **Done** (build/ai-hubai-200): the only caller, the iPad door `/api/v1/ai/{task}`, asks through `HubAi` (`Frontend/Ai/LearningService`); the Codex bridge, the own hub client and the AI settings are deleted; migration 0018 copies the values to the base's keys and then drops `ai_usage`, `ai_usage_person` and `ai_settings` (the owner's answer). Left for later: the profile editor, per-task model and effort.
 10. Pages one by one, from the kit.
 11. iPad sign-in window.
 12. Google Drive on the base's outside accounts.

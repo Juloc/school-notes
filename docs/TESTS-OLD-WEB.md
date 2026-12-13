@@ -12,14 +12,14 @@ Count is the number of failing tests of the class in the last full run (before t
 | WebApiTests | 9 | old /api/web/v1 route, rewritten with slice 6 |
 | DevicesAdminTests | 8 | old /api/web/v1 route, rewritten with slice 6 |
 | BackupSettingsTests | 8 | old /api/web/v1 route, rewritten with slice 6 |
-| AiHubTests | 7 | old /api/web/v1 route, rewritten with slice 6 |
-| AdminApiTests | 5 | old /api/web/v1 route, rewritten with slice 6 |
+| AdminApiTests | 3 | old /api/web/v1 route, rewritten with slice 6 |
 | NotebookHistoryTests | 4 | old /api/web/v1 route, rewritten with slice 6 |
 | HandwritingSearchTests | 4 | old /api/web/v1 route, rewritten with slice 6 |
 | PersonDeleteTests | 3 | old /api/web/v1 route, rewritten with slice 6 |
 | OwnerTests | 3 | old /api/web/v1 route, rewritten with slice 6 |
 | SecurityFindingsTests | 1 | old /api/web/v1 route, rewritten with slice 6 |
-| AiSwitchTests | 1 | old /api/web/v1 route, rewritten with slice 6 |
+
+AiHubTests and AiSwitchTests are rewritten on the door `/api/v1` and `HubAi` (build/ai-hubai-200) and no longer wait; the codex tests of AdminApiTests are gone with Codex.
 
 ## Failing for another reason (not old-route)
 
