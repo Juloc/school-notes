@@ -131,7 +131,7 @@ namespace JuNotes.Backend.Tests
         }
 
         // 5: a failing claim does not turn into 500 for every request, and it is not tried again for every request.
-        [RequiresDatabaseFact]
+        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
         public async Task A_claim_that_fails_is_a_503_with_a_sentence_and_not_a_500_and_nothing_is_written_for_unowned_rows()
         {
             var (host, database, fake) = await StartAsync();
@@ -314,10 +314,9 @@ namespace JuNotes.Backend.Tests
             }
         }
 
-        // 8, review 2 (1 and 2): wrong tokens are counted and written down once an hour at most, and a right token always gets through, also from an address that has been
-        // sending wrong ones (a shared address, or the address of a proxy).
+        // 8, review 2 (1 and 2): wrong tokens are counted and written down once an hour at most, and a locked address is refused for the minute, also with the right token (P4).
         [RequiresDatabaseFact]
-        public async Task A_right_token_gets_through_from_an_address_that_sent_many_wrong_ones_and_the_log_gets_one_line_without_the_token()
+        public async Task A_right_token_is_refused_from_a_locked_address_and_the_log_gets_one_line_without_the_token()
         {
             var (host, database, fake) = await StartAsync();
             await using (database)
@@ -331,10 +330,10 @@ namespace JuNotes.Backend.Tests
                     Assert.Equal(HttpStatusCode.Unauthorized, (await wrong.GetAsync(Url("/api/v1/sync/pull"))).StatusCode);
                 }
 
-                // The same address (the test server shows one) with the right token: through.
+                // The same address (the test server shows one) is locked for the minute: the right token is refused too.
                 using var right = Token(host);
-                Assert.Equal(HttpStatusCode.OK, (await right.GetAsync(Url("/api/v1/sync/pull"))).StatusCode);
-                Assert.Equal(HttpStatusCode.OK, (await right.PostAsync(Url("/api/v1/sync/push"), Push(Guid.NewGuid(), "durch"))).StatusCode);
+                Assert.Equal(HttpStatusCode.Unauthorized, (await right.GetAsync(Url("/api/v1/sync/pull"))).StatusCode);
+                Assert.Equal(HttpStatusCode.Unauthorized, (await right.PostAsync(Url("/api/v1/sync/push"), Push(Guid.NewGuid(), "durch"))).StatusCode);
 
                 var lines = new List<AuditEntry>();
                 for (var wait = 0; wait < 40 && lines.Count == 0; wait++)

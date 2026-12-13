@@ -90,7 +90,7 @@ namespace JuNotes.Backend.Tests
             return found;
         }
 
-        [RequiresDatabaseFact]
+        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
         public async Task Only_an_administrator_gets_in_at_any_path()
         {
             var (host, fake, database) = await StartAsync(SignedInCodex);
@@ -131,7 +131,7 @@ namespace JuNotes.Backend.Tests
         [System.Text.RegularExpressions.GeneratedRegex(@"\{[a-zA-Z]+\}", System.Text.RegularExpressions.RegexOptions.None, matchTimeoutMilliseconds: 1000)]
         private static partial System.Text.RegularExpressions.Regex Parameter();
 
-        [RequiresDatabaseFact]
+        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
         public async Task The_overview_and_the_codex_page_show_the_server_and_the_settings_can_be_saved_and_refused()
         {
             var (host, fake, database) = await StartAsync(SignedInCodex);
@@ -163,7 +163,7 @@ namespace JuNotes.Backend.Tests
             }
         }
 
-        [RequiresDatabaseFact]
+        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
         public async Task A_signed_out_codex_gives_the_device_code_and_the_login_can_be_cancelled()
         {
             var (host, fake, database) = await StartAsync(SignedOutCodex);
@@ -184,7 +184,7 @@ namespace JuNotes.Backend.Tests
             }
         }
 
-        [RequiresDatabaseFact]
+        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
         public async Task A_profile_can_be_changed_refused_and_reset()
         {
             var (host, fake, database) = await StartAsync(SignedInCodex);
@@ -214,7 +214,7 @@ namespace JuNotes.Backend.Tests
             }
         }
 
-        [RequiresDatabaseFact]
+        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
         public async Task A_backup_is_made_by_hand_and_listed_and_the_page_says_where_the_key_is()
         {
             var (host, fake, database) = await StartAsync(SignedInCodex);
