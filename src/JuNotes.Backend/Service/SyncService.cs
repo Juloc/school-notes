@@ -89,6 +89,20 @@ namespace JuNotes.Backend.Service
                     }
                 }
 
+                // One id, one owner within a batch: a change under the same id as a change that is written into somebody else's shared notebook, but is not itself such a write, is left out
+                // (the same id once as a page of the owner's notebook and once as a row of the writer's own would give the id two owners, and the owner's rows under it would lock up).
+                if (sharedOwners.Count > 0)
+                {
+                    var sharedIds = sharedOwners.Keys.Select(index => request.Changes[index].Id).ToHashSet();
+                    for (var index = 0; index < request.Changes.Count; index++)
+                    {
+                        if (!sharedOwners.ContainsKey(index) && sharedIds.Contains(request.Changes[index].Id) && skipped.Add(index))
+                        {
+                            rowCount++;
+                        }
+                    }
+                }
+
                 if (rowCount > 0)
                 {
                     log?.RuleBroken(person, SecurityRules.ForeignRow, rowCount);
@@ -108,6 +122,7 @@ namespace JuNotes.Backend.Service
                 }
             }
 
+            // Seq is the highest seq among this person's own rows (a frozen field of the answer, the iPad does not use it: it takes the cursor of the pull). It is not the cursor of the pull.
             long seq;
             await using (var latest = new NpgsqlCommand("select coalesce(max(seq), 0) from entities where owner_id is not distinct from $1", connection, transaction))
             {
@@ -265,6 +280,12 @@ namespace JuNotes.Backend.Service
 
             foreach (var change in request.Changes)
             {
+                // a `null` in the list of a body is a bad body (400), not a crash
+                if (change is null)
+                {
+                    throw new SyncValidationException("A change is missing.");
+                }
+
                 if (!EntityKinds.All.Contains(change.Kind))
                 {
                     throw new SyncValidationException($"Unknown kind '{change.Kind}'.");
@@ -291,7 +312,7 @@ namespace JuNotes.Backend.Service
                     throw new SyncValidationException("A payload must be an object.");
                 }
 
-                if (change.Payload is { } payload && payload.GetRawText().Length > MaxPayloadBytes)
+                if (change.Payload is { } payload && System.Text.Encoding.UTF8.GetByteCount(payload.GetRawText()) > MaxPayloadBytes)
                 {
                     throw new SyncValidationException("A payload is larger than 1 MB.");
                 }
@@ -367,26 +388,30 @@ namespace JuNotes.Backend.Service
 
             // what stands in the table for the ids and parents named here: kind, parent, owner
             var named = candidates.SelectMany(index => new[] { changes[index].Id, changes[index].ParentId ?? Guid.Empty }).Where(id => id != Guid.Empty).Distinct().ToArray();
-            var rows = new Dictionary<Guid, (string Kind, Guid? Parent, Guid? Owner, string? Payload)>();
-            await using (var found = new NpgsqlCommand("select id, kind, parent_id, owner_id, case when kind = 'page' then payload::text end from entities where id = any($1::uuid[])", connection, transaction))
+            // (the key is kind and id: the table allows one id under several kinds, and a change is judged by the row of its own kind)
+            var rows = new Dictionary<(string Kind, Guid Id), (Guid? Parent, Guid? Owner, string? Payload)>();
+            await using (var found = new NpgsqlCommand("select id, kind, parent_id, owner_id, case when kind in ('page', 'object') then payload::text end from entities where id = any($1::uuid[])", connection, transaction))
             {
                 found.Parameters.Add(new NpgsqlParameter { Value = named, NpgsqlDbType = NpgsqlDbType.Array | NpgsqlDbType.Uuid });
                 await using var reader = await found.ExecuteReaderAsync(ct);
                 while (await reader.ReadAsync(ct))
                 {
-                    rows[reader.GetGuid(0)] = (reader.GetString(1), reader.IsDBNull(2) ? null : reader.GetGuid(2), reader.IsDBNull(3) ? null : reader.GetGuid(3), reader.IsDBNull(4) ? null : reader.GetString(4));
+                    rows[(reader.GetString(1), reader.GetGuid(0))] = (reader.IsDBNull(2) ? null : reader.GetGuid(2), reader.IsDBNull(3) ? null : reader.GetGuid(3), reader.IsDBNull(4) ? null : reader.GetString(4));
                 }
             }
 
             // the pages in such notebooks (in the table, and the ones this batch makes) with the owner of their notebook
             var pages = new Dictionary<Guid, Guid>();
-            foreach (var (id, row) in rows)
+            foreach (var ((kind, id), row) in rows)
             {
-                if (row.Kind == EntityKinds.Page && row.Parent is { } notebook && notebooks.TryGetValue(notebook, out var notebookOwner) && row.Owner == notebookOwner)
+                if (kind == EntityKinds.Page && row.Parent is { } notebook && notebooks.TryGetValue(notebook, out var notebookOwner) && row.Owner == notebookOwner)
                 {
                     pages[id] = notebookOwner;
                 }
             }
+
+            // another kind under the id of a change: nothing is written there
+            bool OtherKindStands(SyncChange change) => rows.Keys.Any(key => key.Id == change.Id && key.Kind != change.Kind);
 
             // pages first, so the strokes of the same batch find them
             foreach (var index in candidates.Where(index => changes[index].Kind == EntityKinds.Page))
@@ -399,13 +424,13 @@ namespace JuNotes.Backend.Service
 
                 // A file the page names stays as the owner has it: a new page names none, and a page that exists keeps exactly the files it names (a writer neither adds one nor drops
                 // the PDF or the scan under the page).
-                if (!SameFiles(change.Payload, rows.TryGetValue(change.Id, out var stored) && stored.Kind == EntityKinds.Page ? stored.Payload : null))
+                if (OtherKindStands(change) || !SameFiles(change.Payload, rows.TryGetValue((EntityKinds.Page, change.Id), out var stored) ? stored.Payload : null))
                 {
                     continue;
                 }
 
-                // a page that exists has to be in such a notebook of the same owner already (no taking pages out of other places), and no other kind may stand under the id
-                if (rows.TryGetValue(change.Id, out var existing) && !(existing.Kind == EntityKinds.Page && pages.TryGetValue(change.Id, out var current) && current == owner))
+                // a page that exists has to be in such a notebook of the same owner already (no taking pages out of other places)
+                if (rows.ContainsKey((EntityKinds.Page, change.Id)) && !(pages.TryGetValue(change.Id, out var current) && current == owner))
                 {
                     continue;
                 }
@@ -417,13 +442,15 @@ namespace JuNotes.Backend.Service
             foreach (var index in candidates.Where(index => changes[index].Kind is EntityKinds.Stroke or EntityKinds.PageObject))
             {
                 var change = changes[index];
-                if (change.ParentId is not { } page || !pages.TryGetValue(page, out var owner) || NamesAFile(change.Payload))
+                if (change.ParentId is not { } page || !pages.TryGetValue(page, out var owner) || NamesAFile(change.Payload) || OtherKindStands(change))
                 {
                     continue;
                 }
 
-                // a row that exists has to be of this kind, of this owner and on a page of such a notebook already
-                if (rows.TryGetValue(change.Id, out var existing) && !(existing.Kind == change.Kind && existing.Owner == owner && existing.Parent is { } at && pages.ContainsKey(at)))
+                // a row that exists has to be of this owner and on a page of such a notebook already; an object that names a file keeps it (it may be deleted, not rewritten)
+                if (rows.TryGetValue((change.Kind, change.Id), out var existing)
+                    && (!(existing.Owner == owner && existing.Parent is { } at && pages.ContainsKey(at))
+                        || (change.Kind == EntityKinds.PageObject && !change.Deleted && existing.Payload is not null && NamesAFile(JsonElement.Parse(existing.Payload)))))
                 {
                     continue;
                 }
@@ -434,18 +461,57 @@ namespace JuNotes.Backend.Service
             return allowed;
         }
 
-        // The files a payload names (every assetID anywhere in it, upper or lower case alike), sorted. A page change of a writer has to name the same files as the stored page.
+        // What a page change of a writer has to keep as the stored page has it: the `content` and the `paper` subtrees (the PDF, the scan, the paper under the page), compared as values
+        // (order of keys, the case of an assetID and the way a number is written do not matter), and the files named anywhere else in the payload. Moving an id from one place to
+        // another, or to a page that had none there, is a change.
         internal static bool SameFiles(JsonElement? payload, string? stored)
         {
-            var wanted = new List<string>();
-            var kept = new List<string>();
-            Collect(payload, wanted);
-            if (stored is not null)
+            // a new page (nothing stored): it may name no file; its content and paper (the iPad sends {"type":"drawing"}) are not compared
+            if (stored is null)
             {
-                Collect(JsonElement.Parse(stored), kept);
+                return !NamesAFile(payload);
             }
 
-            return wanted.Order(StringComparer.Ordinal).SequenceEqual(kept.Order(StringComparer.Ordinal));
+            JsonElement? kept = JsonElement.Parse(stored);
+            var wanted = new List<string>();
+            var keptIds = new List<string>();
+            Collect(payload, wanted);
+            Collect(kept, keptIds);
+
+            return wanted.Order(StringComparer.Ordinal).SequenceEqual(keptIds.Order(StringComparer.Ordinal))
+                && Canonical(Subtree(payload, "content")) == Canonical(Subtree(kept, "content"))
+                && Canonical(Subtree(payload, "paper")) == Canonical(Subtree(kept, "paper"));
+
+            static JsonElement? Subtree(JsonElement? node, string name) =>
+                node is { ValueKind: JsonValueKind.Object } element && element.TryGetProperty(name, out var value) && value.ValueKind != JsonValueKind.Null ? value : null;
+
+            static string Canonical(JsonElement? node)
+            {
+                if (node is not { } element)
+                {
+                    return "-";
+                }
+
+                switch (element.ValueKind)
+                {
+                    case JsonValueKind.Object:
+                        return "{" + string.Join(",", element.EnumerateObject()
+                            .Select(property => property.Name.Equals("assetID", StringComparison.OrdinalIgnoreCase)
+                                ? ("assetid", property.Value.ValueKind == JsonValueKind.String ? Quote(property.Value.GetString()!.ToLowerInvariant()) : Canonical(property.Value))
+                                : (property.Name, Canonical(property.Value)))
+                            .OrderBy(pair => pair.Item1, StringComparer.Ordinal).Select(pair => Quote(pair.Item1) + ":" + pair.Item2)) + "}";
+                    case JsonValueKind.Array:
+                        return "[" + string.Join(",", element.EnumerateArray().Select(item => Canonical(item))) + "]";
+                    case JsonValueKind.String:
+                        return Quote(element.GetString()!);
+                    case JsonValueKind.Number:
+                        return element.TryGetDouble(out var number) && double.IsFinite(number) ? number.ToString("R", System.Globalization.CultureInfo.InvariantCulture) : element.GetRawText();
+                    default:
+                        return element.GetRawText();
+                }
+            }
+
+            static string Quote(string text) => JsonSerializer.Serialize(text);
 
             static void Collect(JsonElement? node, List<string> into)
             {

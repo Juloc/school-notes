@@ -1,7 +1,7 @@
+using JuNotes.Backend.Assets;
 using System.IO.Compression;
 using System.Net;
 using System.Text.Json;
-using JuNotes.Backend.Assets;
 using JuNotes.Backend.Data.Sync;
 using JuNotes.Backend.Library;
 using JuNotes.Backend.Service;
@@ -227,6 +227,119 @@ namespace JuNotes.Backend.Tests
                 Assert.NotNull((await shares.CreateAsync(scene.B, lockedB, scene.A, ShareModes.Read, default)).Share);
                 Assert.DoesNotContain("Beta-Gesperrt", await BodyAsync(scene.AClient, "/"), StringComparison.Ordinal);
                 await NotFoundAsync(scene.AClient, $"/notebooks/{lockedB}", $"/pages/{lockedPageB}", $"/files/pages/{lockedPageB}", $"/files/notebooks/{lockedB}/face");
+            }
+            finally
+            {
+                await EndAsync(scene);
+            }
+        }
+
+        [RequiresDatabaseFact]
+        public async Task The_loose_shared_and_subject_lists_show_only_what_is_the_persons_own_or_shared_with_them_now()
+        {
+            var scene = await StartAsync();
+            try
+            {
+                var looseA = Guid.Parse("60000000-0000-0000-0000-0000000000c1");
+                var looseB = Guid.Parse("60000000-0000-0000-0000-0000000000c2");
+                await PushAsync(scene, scene.A, "ada", Row("notebook", looseA, null, """{"title":"Lose-Alpha","type":"pages","template":"ruled","createdAt":"2026-11-12T08:00:00Z"}"""));
+                await PushAsync(scene, scene.B, "ben", Row("notebook", looseB, null, """{"title":"Lose-Beta","type":"pages","template":"ruled","createdAt":"2026-11-12T08:00:00Z"}"""));
+
+                var loose = await BodyAsync(scene.BClient, "/loose");
+                Assert.Contains("Lose-Beta", loose, StringComparison.Ordinal);
+                Assert.DoesNotContain("Alpha", loose, StringComparison.Ordinal);
+                await NotFoundAsync(scene.BClient, $"/subjects/{SubjectA}");
+                Assert.DoesNotContain("Alpha", await BodyAsync(scene.BClient, "/shared"), StringComparison.Ordinal);
+
+                // B shares one of two notebooks with A; A's /shared shows exactly that one, and nothing after the revoke
+                var shares = scene.Host.Services.GetRequiredService<ShareStore>();
+                var (_, share) = await shares.CreateAsync(scene.B, looseB, scene.A, ShareModes.Read, default);
+                Assert.NotNull(share);
+                var shared = await BodyAsync(scene.AClient, "/shared");
+                Assert.Contains("Lose-Beta", shared, StringComparison.Ordinal);
+                Assert.DoesNotContain("Heft-Beta", shared, StringComparison.Ordinal);
+                Assert.DoesNotContain("Lose-Beta", await BodyAsync(scene.AClient, "/loose"), StringComparison.Ordinal);
+                Assert.NotNull(await shares.RevokeAsync(scene.B, share!.Id, default));
+                Assert.DoesNotContain("Lose-Beta", await BodyAsync(scene.AClient, "/shared"), StringComparison.Ordinal);
+
+                using var anonymous = scene.Host.Browser();
+                foreach (var path in new[] { "/loose", "/shared" })
+                {
+                    Assert.NotEqual(HttpStatusCode.OK, (await anonymous.GetAsync(Url(path))).StatusCode);
+                }
+            }
+            finally
+            {
+                await EndAsync(scene);
+            }
+        }
+
+        [RequiresDatabaseFact]
+        public async Task Another_persons_id_as_the_cursor_of_a_list_starts_at_the_top_of_the_own_list_and_shows_none_of_theirs()
+        {
+            var scene = await StartAsync();
+            try
+            {
+                var looseA = Guid.Parse("62000000-0000-0000-0000-0000000000a1");
+                var looseB = Guid.Parse("62000000-0000-0000-0000-0000000000b1");
+                var sharedB = Guid.Parse("62000000-0000-0000-0000-0000000000b2");
+                await PushAsync(scene, scene.A, "ada", Row("notebook", looseA, null, """{"title":"Lose-Eigen","type":"pages","template":"ruled","createdAt":"2026-11-12T08:00:00Z"}"""));
+                await PushAsync(scene, scene.B, "ben", Row("notebook", looseB, null, """{"title":"Lose-Fremd","type":"pages","template":"ruled","createdAt":"2026-11-12T08:00:00Z"}"""),
+                    Row("notebook", sharedB, null, """{"title":"Geteilt-Fremd","type":"pages","template":"ruled","createdAt":"2026-11-12T08:00:00Z"}"""));
+                var (_, share) = await scene.Host.Services.GetRequiredService<ShareStore>().CreateAsync(scene.B, sharedB, scene.A, ShareModes.Read, default);
+                Assert.NotNull(share);
+
+                // B's notebook ids, and one of A's own lists' ids on another list, are not in the list asked: the list starts at the top
+                var loose = await BodyAsync(scene.AClient, $"/loose?after={looseB}");
+                Assert.Contains("Lose-Eigen", loose, StringComparison.Ordinal);
+                Assert.DoesNotContain("Lose-Fremd", loose, StringComparison.Ordinal);
+                var shared = await BodyAsync(scene.AClient, $"/shared?after={looseB}");
+                Assert.Contains("Geteilt-Fremd", shared, StringComparison.Ordinal);
+                Assert.DoesNotContain("Lose-Fremd", shared, StringComparison.Ordinal);
+                var subject = await BodyAsync(scene.AClient, $"/subjects/{SubjectA}?after={NotebookB}");
+                Assert.Contains("Heft-Alpha", subject, StringComparison.Ordinal);
+                Assert.DoesNotContain("Heft-Beta", subject, StringComparison.Ordinal);
+                Assert.DoesNotContain("Lose-Eigen", await BodyAsync(scene.AClient, $"/shared?after={looseA}"), StringComparison.Ordinal);
+            }
+            finally
+            {
+                await EndAsync(scene);
+            }
+        }
+
+        [RequiresDatabaseFact]
+        public async Task Fifty_loose_notebooks_come_out_over_three_pages_without_loss_or_repeat_and_the_start_page_links_to_all()
+        {
+            var scene = await StartAsync();
+            try
+            {
+                var rows = Enumerable.Range(0, 50).Select(n => Row("notebook", Guid.Parse($"61000000-0000-0000-0000-{n:D12}"), null, $$"""{"title":"Los-{{n:D2}}","type":"pages","template":"ruled","createdAt":"2026-11-12T08:00:00Z"}""")).ToArray();
+                await PushAsync(scene, scene.A, "ada", rows);
+
+                var seen = new List<string>();
+                var path = "/loose";
+                var pages = 0;
+                while (path is not null)
+                {
+                    var body = await BodyAsync(scene.AClient, path);
+                    pages++;
+                    var ids = System.Text.RegularExpressions.Regex.Matches(body, "/notebooks/(61000000-0000-0000-0000-[0-9]{12})").Select(m => m.Groups[1].Value).Distinct().ToList();
+                    Assert.True(ids.Count <= 24, "more than 24 on a page");
+                    seen.AddRange(ids);
+                    var next = System.Text.RegularExpressions.Regex.Match(body, "href=\"(/loose\\?after=[0-9a-f-]{36})\"");
+                    path = next.Success ? next.Groups[1].Value : null;
+                    Assert.True(pages <= 3, "more than three pages");
+                }
+
+                Assert.Equal(3, pages);
+                Assert.Equal(50, seen.Count);
+                Assert.Equal(50, seen.Distinct().Count());
+
+                var start = await BodyAsync(scene.AClient, "/");
+                Assert.Contains("href=\"/loose\"", start, StringComparison.Ordinal);
+                // 24 of the loose shelf plus at most the 8 of "recently edited"; never the 50
+                var tiles = System.Text.RegularExpressions.Regex.Matches(start, "/notebooks/(61000000-0000-0000-0000-[0-9]{12})").Select(m => m.Groups[1].Value).Distinct().Count();
+                Assert.InRange(tiles, 24, 32);
             }
             finally
             {

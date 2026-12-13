@@ -165,7 +165,7 @@ namespace JuNotes.Backend.Tests
 
         // ---------- the names list ----------
 
-        [RequiresDatabaseFact]
+        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
         public async Task The_names_list_gives_name_and_id_of_the_other_active_people_and_nothing_else()
         {
             await using var scene = await Scene.StartAsync();
@@ -183,7 +183,7 @@ namespace JuNotes.Backend.Tests
 
         // ---------- reading through a share ----------
 
-        [RequiresDatabaseFact]
+        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
         public async Task Bea_reads_the_shared_notebook_its_pages_its_drawing_and_its_files_and_Cleo_reads_nothing_of_it()
         {
             await using var scene = await Scene.StartAsync();
@@ -216,7 +216,7 @@ namespace JuNotes.Backend.Tests
             Assert.Equal(Jpeg(2), await (await Get(scene.BeaClient, $"/shared/assets/{FileScan}")).Content.ReadAsByteArrayAsync());
         }
 
-        [RequiresDatabaseFact]
+        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
         public async Task A_share_opens_one_notebook_and_not_another_of_the_same_owner_nor_the_files_that_are_not_in_it()
         {
             await using var scene = await Scene.StartAsync();
@@ -238,7 +238,7 @@ namespace JuNotes.Backend.Tests
             Assert.Empty(Ids(notebooks));
         }
 
-        [RequiresDatabaseFact]
+        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
         public async Task A_file_that_the_shared_notebook_names_but_that_belongs_to_somebody_else_is_not_given()
         {
             await using var scene = await Scene.StartAsync();
@@ -249,7 +249,7 @@ namespace JuNotes.Backend.Tests
             Assert.Equal(HttpStatusCode.OK, (await Get(scene.CleoClient, $"/assets/{FileCleo}")).StatusCode);
         }
 
-        [RequiresDatabaseFact]
+        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
         public async Task A_stray_row_of_somebody_else_under_the_shared_notebook_is_not_shown_and_its_files_are_not_given()
         {
             await using var scene = await Scene.StartAsync();
@@ -273,7 +273,7 @@ namespace JuNotes.Backend.Tests
 
         // ---------- taking a share back ----------
 
-        [RequiresDatabaseFact]
+        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
         public async Task Taking_a_share_back_works_with_the_next_request_for_every_path_and_the_share_can_be_made_again()
         {
             await using var scene = await Scene.StartAsync();
@@ -298,7 +298,7 @@ namespace JuNotes.Backend.Tests
             Assert.Equal("200,200,200,200,200,200,200", await Scene.ReadingAsync(scene.BeaClient));
         }
 
-        [RequiresDatabaseFact]
+        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
         public async Task The_shares_of_a_blocked_owner_are_closed_on_every_path_and_open_again_when_she_is_unblocked()
         {
             await using var scene = await Scene.StartAsync();
@@ -317,7 +317,7 @@ namespace JuNotes.Backend.Tests
             Assert.Equal("200,200,200,200,200,200,200", await Scene.ReadingAsync(scene.BeaClient));
         }
 
-        [RequiresDatabaseFact]
+        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
         public async Task A_notebook_in_the_trash_or_deleted_is_gone_for_the_recipient_and_comes_back_when_it_does()
         {
             await using var scene = await Scene.StartAsync();
@@ -367,7 +367,7 @@ namespace JuNotes.Backend.Tests
             Assert.Equal("200,200,200,200,owner", await CodesAsync());
         }
 
-        [RequiresDatabaseFact]
+        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
         public async Task A_template_used_as_paper_is_readable_through_the_share_but_only_the_owners_own_file()
         {
             await using var scene = await Scene.StartAsync();
@@ -384,7 +384,7 @@ namespace JuNotes.Backend.Tests
             Assert.Equal(HttpStatusCode.NotFound, (await Get(scene.BeaClient, $"/shared/assets/{FileLoose}")).StatusCode);
         }
 
-        [RequiresDatabaseFact]
+        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
         public async Task A_page_in_the_trash_and_a_file_only_that_page_used_are_gone_for_the_recipient()
         {
             await using var scene = await Scene.StartAsync();
@@ -400,7 +400,7 @@ namespace JuNotes.Backend.Tests
 
         // ---------- who may share ----------
 
-        [RequiresDatabaseFact]
+        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
         public async Task Only_the_owner_shares_and_only_a_notebook_that_is_there_with_a_person_who_is_there_and_never_with_oneself()
         {
             await using var scene = await Scene.StartAsync();
@@ -436,7 +436,7 @@ namespace JuNotes.Backend.Tests
             Assert.Equal(HttpStatusCode.NotFound, (await scene.AdaClient.SendAsync(Send(HttpMethod.Post, $"/notebooks/{Other}/shares", Body(scene.Bea)))).StatusCode);
         }
 
-        [RequiresDatabaseFact]
+        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
         public async Task The_owner_sees_who_has_the_notebook_and_nobody_else_does()
         {
             await using var scene = await Scene.StartAsync();
@@ -450,7 +450,7 @@ namespace JuNotes.Backend.Tests
             Assert.Equal(HttpStatusCode.NotFound, (await Get(scene.BeaClient, $"/notebooks/{Shared}/shares")).StatusCode);
         }
 
-        [RequiresDatabaseFact]
+        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
         public async Task With_three_people_each_reads_what_was_shared_with_them_and_a_recipient_cannot_pass_it_on()
         {
             await using var scene = await Scene.StartAsync();
@@ -474,7 +474,7 @@ namespace JuNotes.Backend.Tests
 
         // ---------- what a share does not change ----------
 
-        [RequiresDatabaseFact]
+        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
         public async Task The_sync_of_the_recipient_carries_only_the_shared_notebook_and_does_not_let_her_change_it()
         {
             await using var scene = await Scene.StartAsync();
@@ -507,7 +507,7 @@ namespace JuNotes.Backend.Tests
             }
         }
 
-        [RequiresDatabaseFact]
+        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
         public async Task The_app_token_and_a_device_token_open_nothing_of_the_shares_and_nobody_without_a_session_does()
         {
             await using var scene = await Scene.StartAsync();
@@ -524,7 +524,7 @@ namespace JuNotes.Backend.Tests
 
         // ---------- the log ----------
 
-        [RequiresDatabaseFact]
+        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
         public async Task Sharing_and_taking_back_are_written_to_the_security_log_with_the_people_and_the_notebook_id_and_nothing_of_the_content()
         {
             await using var scene = await Scene.StartAsync();

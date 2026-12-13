@@ -37,7 +37,7 @@ Maße in Seitenpunkten (`viewBox="0 0 <width> <height>"`). Das gedruckte Papier 
 Ein Scan oder ein Bild als Papier der Seite liegt als Bild unter allem anderen, über dem Papier. **Eine PDF-Seite wird nicht gezeichnet:** Ein Browser kann ein PDF nicht als `<image>` zeigen, die Seite im SVG hat also nur ihre Striche und Objekte; das PDF liegt in `files/` und `content.file` und `content.pageIndex` in `notebook.json` nennen die Seite.
 Zeichen, die XML 1.0 nicht erlaubt (Steuerzeichen außer Zeilenumbruch und Tabulator, U+FFFE, U+FFFF, ein einzelnes Surrogat), stehen in keinem Text; ein Emoji (gültiges Surrogatpaar) bleibt.
 
-**Gesperrte Hefte fehlen im Export.** Ein auf dem iPad gesperrtes Heft (Face ID, `locked`) liegt weder im Gesamtexport noch im Export des einen Hefts (dort ist die Antwort ein 404): Die Sperre heißt, dass das Heft nicht ohne den Besitzer am Gerät geöffnet wird (DECISIONS 34). Der iPad-Export aus den lokalen Daten ist davon nicht berührt.
+**Gesperrte Hefte fehlen im Export.** Ein auf dem iPad gesperrtes Heft (Face ID, `locked`) liegt weder im Gesamtexport noch im Export des einen Hefts (dort ist die Antwort ein 404): Die Sperre heißt, dass das Heft nicht ohne den Besitzer am Gerät geöffnet wird (DECISIONS 36). Der iPad-Export aus den lokalen Daten ist davon nicht berührt.
 
 ## Grenzen des Downloads im Web
 
