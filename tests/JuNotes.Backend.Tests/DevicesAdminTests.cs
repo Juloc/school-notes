@@ -318,6 +318,24 @@ namespace JuNotes.Backend.Tests
         }
 
         [RequiresDatabaseFact]
+        public async Task A_locked_address_is_refused_even_with_the_right_token_and_another_address_is_not()
+        {
+            await using var scene = await Scene.StartAsync();
+            var ada = await scene.DeviceAsync(scene.Ada, "iPad von Ada");
+            Assert.Equal(HttpStatusCode.OK, await scene.PullAsync(AdminHost.Token, "203.0.113.20"));
+
+            for (var i = 0; i < TokenBrake.FailuresPerMinute + 2; i++)
+            {
+                await scene.PullAsync("a-wrong-token-that-is-long-enough-to-be-wrong", "203.0.113.20");
+            }
+
+            Assert.True(scene.Host.Services.GetRequiredService<TokenBrake>().IsLocked("203.0.113.20"));
+            Assert.Equal(HttpStatusCode.Unauthorized, await scene.PullAsync(AdminHost.Token, "203.0.113.20"));
+            Assert.Equal(HttpStatusCode.OK, await scene.PullAsync(AdminHost.Token, "203.0.113.21"));
+            Assert.Equal(HttpStatusCode.OK, await scene.PullAsync(ada, "203.0.113.20"));
+        }
+
+        [RequiresDatabaseFact]
         public async Task Switching_it_on_again_needs_a_fresh_code_and_an_environment_that_still_has_the_token_and_both_ways_are_logged()
         {
             await using var scene = await Scene.StartAsync();
