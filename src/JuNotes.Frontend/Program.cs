@@ -47,6 +47,8 @@ var builder = WebApplication.CreateBuilder(args);
 // A new installation (the store, the walkthrough) gives only BASE_DB, like every app of the family; both names then mean the same database.
 builder.Configuration["BASE_DB"] ??= builder.Configuration.GetConnectionString("JuNotes");
 builder.Configuration["ConnectionStrings:JuNotes"] ??= builder.Configuration["BASE_DB"];
+// The install link of the store lands in /data, the base reads it from BASE_DATA (/data/base): moved before the base starts (DECISIONS 39).
+JuNotes.Frontend.Logic.InstallLinkPlace.MoveIntoBaseData(builder.Configuration["BASE_DATA"], Console.Error);
 // The one place where the app says what it is (read by /api/about, the sign-in pages and the people management).
 builder.AddBase(new BaseAppOptions("notes", "School Notes", typeof(Program).Assembly)
 {
