@@ -56,6 +56,8 @@ builder.AddBase(new BaseAppOptions("notes", "School Notes", typeof(Program).Asse
     Icon = "file",
     AccentHue = 75,                                   // the same number as --accent-hue in Assets/app.css
     Start = "/",
+    // JulOS may show the app in a desktop window: the base then lets only the connected, switched-on hub frame it, nobody else (SEC-01, SEC-02). Files keep frame-ancestors 'none' (FileAnswer).
+    Embeddable = true,
     // The menu (SEC-03: a place shows only for a role that holds its permission). The pages behind the places are built in slice 6 (BASE-MOVE.md); "/settings" is the base's own page.
     Places =
     [
