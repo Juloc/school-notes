@@ -68,7 +68,7 @@ namespace JuNotes.Frontend.Pages.Library
             }
         }
 
-        internal static IComponent Heading(string key) => new El(Tag.H2, new T(key)).Class("lib-h");
+        internal static IComponent Heading(string key) => new El(Tag.H2, new T(key)).Class("h2");
 
         private IComponent SyncTitle() => _start.LastSynced is { } at ? new SayAt("lib.synced", "when", at) : new T("lib.not_synced");
 

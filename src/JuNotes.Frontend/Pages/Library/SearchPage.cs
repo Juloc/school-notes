@@ -71,7 +71,7 @@ namespace JuNotes.Frontend.Pages.Library
             h.Text(hit.Before);
             if (hit.Match.Length > 0)
             {
-                h.Open(Tag.B); h.Class("hit"u8); h.Text(hit.Match); h.Close(Tag.B);
+                h.Open(Tag.Strong); h.Text(hit.Match); h.Close(Tag.Strong);
             }
 
             h.Text(hit.After);

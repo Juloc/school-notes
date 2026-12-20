@@ -45,7 +45,7 @@ namespace JuNotes.Frontend.Pages.Library
 
         private static El Nav(PageOpened opened)
         {
-            var bar = new El(Tag.Div).Class("page-nav");
+            var bar = new El(Tag.Div).Class("cluster").Class("between");
             bar.Add(opened.Previous is { } previous
                 ? new El(Tag.A, new Icon(Ic.Left), new T("lib.prev")).Class("btn").Set(Attr.Href, "/pages/" + previous.ToString("D")).Set(Attr.Rel, "prev")
                 : new El(Tag.Span));
