@@ -106,9 +106,20 @@ history and reset, writing in the browser, admin overview, admin AI, AI profiles
 
 ## MCP tools
 
-Read-only first, as thin tool services: `list_notebooks`, `read_notebook`, `read_page_text`, `search_notes`, `list_cards`, `list_folders`. Everything else
-`[NoTool]` with its reason (grades, devices, shares, reset, delete, export, backups, AI settings, the AI switch itself, school import, AI learning tasks).
-Each tool gets a two-person test (own, shared for reading, another person's is 404). When a person's AI is off, every tool answers `ai_off`.
+**Built (branch `build/mcp-read`): the six read tools** of the tool door (`POST /api/mcp/v1`), in `src/JuNotes.Frontend/Service/Tools/`, descriptions in `Texts/tools.en.txt`:
+`list_folders`, `list_notebooks` (folder, subject, tag, favourite, shared; 24 a page, cursor), `read_notebook`, `read_page_text`, `search_notes`, `export_notebook_text`
+(at most 20 pages and 20000 characters an answer, cursor to go on; the door cuts an answer at 32000 characters). They are thin services beside the page services of the library
+(which stay `[NoTool]`: a page must not answer `ai_off`), and all go through `LibraryAccess` (`VisibleAsync`, `NotebookAsync`, `PageAsync`): the person's own notebooks and the ones shared
+with them now; anything else is `not_found`. Rules for all of them:
+
+- **`ai_off`** when the person's `AiSwitch` is off (checked first, before any row is read; the other person is not touched).
+- **Children's data:** a notebook marked `sensitive`, or lying in a folder (or below one) marked `sensitive`, shows id, title and `childrenData: true` and never text, outline, tags,
+  pages or hits (the mark is read from the synced row of the owner, also for a shared notebook: the owner's mark counts). The search leaves those pages out in its statement
+  (before the limit); a tag or favourite filter never matches them. A notebook locked on the iPad is treated the same way (`locked: true`).
+- Read services with their own connection underneath, declared `Op.Read` (an `Execute` tool would be refused as a write by the door).
+
+Still `[NoTool]` with its reason: grades, devices, shares, reset, delete, backups, AI settings, the AI switch itself, school import, AI learning tasks. Not built yet: `list_cards`,
+the other read tools of the plan, and every write tool. Each tool has a two-person test (`McpReadToolsTests`: own, shared, a third person's is `not_found`, `ai_off`, children's data, cursor, export cap).
 
 ## Order
 
