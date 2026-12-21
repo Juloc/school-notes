@@ -63,9 +63,9 @@ jobs:
           retention-days: 14
 
   publish:
-    # The newest build as a download and as a source for SideStore, from the "latest" release of this repository.
+    # The newest build as a download and as a source for SideStore: main into the release "latest", dev into the test pre-release "dev-build" (never a tag named like a branch; the owner's yes of 22 Dec 2026).
     needs: build
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -76,15 +76,18 @@ jobs:
           name: SchoolNotes-unsigned-ipa
           path: ipa
       - name: Write the SideStore source
-        run: scripts/make-source.sh ipa/SchoolNotes.ipa "$JUNOTES_VERSION" "${{ github.repository }}" ipa/source.json
+        run: scripts/make-source.sh ipa/SchoolNotes.ipa "$JUNOTES_VERSION" "${{ github.repository }}" ipa/source.json "${{ github.ref == 'refs/heads/main' && 'latest' || 'dev-build' }}"
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref == 'refs/heads/main' && 'latest' || 'dev-build' }}
         run: |
           notes="Version $JUNOTES_VERSION, gebaut aus ${GITHUB_SHA::7}. Unsigniert: mit iloader oder SideStore auf dem iPad installieren."
-          if gh release view latest >/dev/null 2>&1; then
-            gh release edit latest --notes "$notes" --title "School Notes (neueste Version)"
+          title="School Notes (neueste Version)"
+          [ "$TAG" = latest ] || title="School Notes (Test vom Stand dev)"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --notes "$notes" --title "$title"
           else
-            gh release create latest --notes "$notes" --title "School Notes (neueste Version)" --prerelease
+            gh release create "$TAG" --target "$GITHUB_SHA" --notes "$notes" --title "$title" --prerelease
           fi
-          gh release upload latest ipa/SchoolNotes.ipa ipa/source.json --clobber
+          gh release upload "$TAG" ipa/SchoolNotes.ipa ipa/source.json --clobber

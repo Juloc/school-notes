@@ -80,6 +80,8 @@ cd clients/ios/JuNotesCore && swift test
 
 iPad-App: Der Build braucht macOS und läuft in GitHub Actions (`.github/workflows/ios.yml`). Das Ergebnis ist eine
 unsignierte `JuNotes.ipa`, die man mit iloader oder Impactor und einer Apple-ID aufs iPad bringt.
+Jeder grüne Bau auf `main` liegt im Release `latest`, jeder auf `dev` als Test im Vorab-Release `dev-build`; SideStore-Quelle des Tests:
+`https://github.com/Juloc/school-notes/releases/download/dev-build/source.json`.
 
 ## Regeln
 

@@ -1,17 +1,20 @@
 #!/usr/bin/env bash
 # Writes the source file that SideStore (and AltStore) read to offer the app and its updates.
-# usage: make-source.sh <ipa> <version> <owner/repo> <out.json>
+# usage: make-source.sh <ipa> <version> <owner/repo> <out.json> [release tag, default latest; "dev-build" is the test build of the branch dev]
 set -euo pipefail
 
-ipa="$1" version="$2" repo="$3" out="$4"
+ipa="$1" version="$2" repo="$3" out="$4" tag="${5:-latest}"
 size="$(wc -c < "$ipa" | tr -d ' ')"
 today="$(date -u +%Y-%m-%d)"
-base="https://github.com/$repo/releases/download/latest"
+base="https://github.com/$repo/releases/download/$tag"
+name="School Notes"
+ident="app.junotes.source"
+[ "$tag" = latest ] || { name="School Notes ($tag)"; ident="$ident.$tag"; }
 
 cat > "$out" <<JSON
 {
-  "name": "School Notes",
-  "identifier": "app.junotes.source",
+  "name": "$name",
+  "identifier": "$ident",
   "subtitle": "Notizen für die Schule",
   "apps": [
     {
