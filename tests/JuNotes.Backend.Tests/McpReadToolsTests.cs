@@ -105,6 +105,9 @@ namespace JuNotes.Backend.Tests
             return JsonDocument.Parse(document.RootElement.GetProperty("result").GetProperty("content")[0].GetProperty("text").GetString()!).RootElement.Clone();
         }
 
+        // a null is left out of the answer
+        private static string? NextOf(JsonElement answer) => answer.TryGetProperty("next", out var next) && next.ValueKind == JsonValueKind.String ? next.GetString() : null;
+
         private static string ErrorOf(JsonElement answer) => answer.ValueKind == JsonValueKind.Object && answer.TryGetProperty("error", out var code) ? code.GetString()! : string.Empty;
 
         [RequiresDatabaseFact]
@@ -138,7 +141,7 @@ namespace JuNotes.Backend.Tests
             var export = await CallAsync(scene, scene.AToken, "export_notebook_text", new { id = NotebookA });
             Assert.Equal(2, export.GetProperty("pages").GetArrayLength());
             Assert.Contains("Textfeld-Alpha", export.GetRawText(), StringComparison.Ordinal);
-            Assert.Equal(JsonValueKind.Null, export.GetProperty("next").ValueKind);
+            Assert.Null(NextOf(export));
         }
 
         [RequiresDatabaseFact]
@@ -238,7 +241,7 @@ namespace JuNotes.Backend.Tests
                 var items = answer.GetProperty("items");
                 Assert.Equal(1, items.GetArrayLength());
                 all.Add(items[0].GetProperty("id").GetGuid());
-                cursor = answer.GetProperty("next").GetString();
+                cursor = NextOf(answer);
                 pages++;
             }
             while (cursor is not null && pages < 10);
@@ -274,7 +277,7 @@ namespace JuNotes.Backend.Tests
                 Assert.InRange(chunk.Sum(page => page.GetProperty("text").GetString()!.Length), 1, PageTexts.ExportChars);
                 Assert.Equal(seen.Count + 1, chunk[0].GetProperty("number").GetInt32());
                 seen.AddRange(chunk.Select(page => page.GetProperty("id").GetGuid()));
-                cursor = answer.GetProperty("next").GetString();
+                cursor = NextOf(answer);
                 calls++;
             }
             while (cursor is not null && calls < 10);
