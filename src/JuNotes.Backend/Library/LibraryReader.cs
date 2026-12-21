@@ -5,12 +5,12 @@ using Npgsql;
 namespace JuNotes.Backend.Library
 {
     // A folder: kind "subject" on the wire. It lies in ParentId, and only a subject (IsSubject) takes marks and cards.
-    public sealed record SubjectInfo(Guid Id, string Name, string Color, string Symbol, int Sort, Guid? ParentId = null, bool IsSubject = true);
+    public sealed record SubjectInfo(Guid Id, string Name, string Color, string Symbol, int Sort, Guid? ParentId = null, bool IsSubject = true, bool Sensitive = false);
 
     // The front of a notebook as she designed it: a colour, a gradient, her picture or one of the twelve templates (Template, tinted by ColorA), with an emoji on it; Title is how the notebook's name sits on it (label, big, small, none).
     public sealed record CoverInfo(string Style, string ColorA, string ColorB, Guid? AssetId, string? Emoji, string? Template = null, string? Title = null, string? Pattern = null, string? Symbol = null);
 
-    public sealed record NotebookInfo(Guid Id, Guid? SubjectId, string Title, string Type, string Template, DateTimeOffset? CreatedAt, CoverInfo? Cover = null, string? PageSize = null, bool Landscape = false, bool Locked = false);
+    public sealed record NotebookInfo(Guid Id, Guid? SubjectId, string Title, string Type, string Template, DateTimeOffset? CreatedAt, CoverInfo? Cover = null, string? PageSize = null, bool Landscape = false, bool Locked = false, bool Sensitive = false, bool Favorite = false, IReadOnlyList<string>? Tags = null);
 
     // Something she put on a page besides handwriting: a text box, photo, sticker, tape or recording. Positions are in page points.
     public sealed record ObjectInfo(Guid Id, string Type, double X, double Y, double Width, double Height, double Rotation, string? Text, Guid? AssetId, string? Color, double FontSize, int Z);
@@ -32,7 +32,10 @@ namespace JuNotes.Backend.Library
         bool? Landscape = null,
         Guid? PaperAssetId = null,
         bool PaperIsPdf = false,
-        int PaperPageIndex = 0);
+        int PaperPageIndex = 0,
+        string? RecognizedText = null,
+        bool Bookmarked = false,
+        string? BookmarkTitle = null);
 
     // A mark and a card as the iPad syncs them, for lists in the web: no average is computed here (the rules of the school year live on the iPad).
     public sealed record GradeInfo(Guid Id, Guid SubjectId, double Value, string Category, double? Weight, DateTimeOffset? Date, string Title);
@@ -60,7 +63,7 @@ namespace JuNotes.Backend.Library
             foreach (var (id, parent, payload) in await ReadAsync("subject", null, ct))
             {
                 var isSubject = !payload.TryGetProperty("isSubject", out var flag) || flag.ValueKind != JsonValueKind.False;
-                result.Add(new SubjectInfo(id, Text(payload, "name") ?? "Fach", Text(payload, "color") ?? "#8e8e93", Text(payload, "symbol") ?? "book", Number(payload, "sort"), parent, isSubject));
+                result.Add(new SubjectInfo(id, Text(payload, "name") ?? "Fach", Text(payload, "color") ?? "#8e8e93", Text(payload, "symbol") ?? "book", Number(payload, "sort"), parent, isSubject, IsTrue(payload, "sensitive")));
             }
 
             return result.OrderBy(subject => subject.Sort).ThenBy(subject => subject.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
@@ -86,7 +89,7 @@ namespace JuNotes.Backend.Library
                     cover = new CoverInfo(Text(node, "style") ?? "gradient", colorA, Text(node, "colorB") ?? colorA, Guid.TryParse(Text(node, "assetID"), out var picture) ? picture : null, Text(node, "emoji"), Text(node, "template"), Text(node, "title"), Text(node, "pattern"), Text(node, "symbol"));
                 }
 
-                result.Add(new NotebookInfo(id, parent, Text(payload, "title") ?? "Heft", Text(payload, "type") ?? "pages", Text(payload, "template") ?? "ruled", Date(payload, "createdAt"), cover, Text(payload, "pageSize"), payload.TryGetProperty("landscape", out var turned) && turned.ValueKind == JsonValueKind.True, IsLocked(payload)));
+                result.Add(new NotebookInfo(id, parent, Text(payload, "title") ?? "Heft", Text(payload, "type") ?? "pages", Text(payload, "template") ?? "ruled", Date(payload, "createdAt"), cover, Text(payload, "pageSize"), payload.TryGetProperty("landscape", out var turned) && turned.ValueKind == JsonValueKind.True, IsLocked(payload), IsTrue(payload, "sensitive"), IsTrue(payload, "favorite"), Strings(payload, "tags")));
             }
 
             return result.OrderBy(notebook => notebook.CreatedAt).ThenBy(notebook => notebook.Title, StringComparer.CurrentCultureIgnoreCase).ToList();
@@ -133,7 +136,8 @@ namespace JuNotes.Backend.Library
                 content.ValueKind == JsonValueKind.Object && Guid.TryParse(Text(content, "assetID"), out var asset) ? asset : null, content.ValueKind == JsonValueKind.Object ? Number(content, "pageIndex") : 0,
                 Text(payload, "heading"), Text(payload, "printedText"), Text(payload, "solution"), additions,
                 Text(payload, "pageSize"), payload.TryGetProperty("landscape", out var turned) && turned.ValueKind is JsonValueKind.True or JsonValueKind.False ? turned.ValueKind == JsonValueKind.True : null,
-                paper.ValueKind == JsonValueKind.Object && Guid.TryParse(Text(paper, "assetID"), out var paperAsset) ? paperAsset : null, paper.ValueKind == JsonValueKind.Object && paper.TryGetProperty("isPDF", out var isPdf) && isPdf.ValueKind == JsonValueKind.True, paper.ValueKind == JsonValueKind.Object ? Number(paper, "pageIndex") : 0);
+                paper.ValueKind == JsonValueKind.Object && Guid.TryParse(Text(paper, "assetID"), out var paperAsset) ? paperAsset : null, paper.ValueKind == JsonValueKind.Object && paper.TryGetProperty("isPDF", out var isPdf) && isPdf.ValueKind == JsonValueKind.True, paper.ValueKind == JsonValueKind.Object ? Number(paper, "pageIndex") : 0,
+                Text(payload, "recognizedText"), IsTrue(payload, "bookmarked"), Text(payload, "bookmarkTitle"));
         }
 
         public async Task<IReadOnlyList<GradeInfo>> GradesAsync(CancellationToken ct)
@@ -271,7 +275,13 @@ namespace JuNotes.Backend.Library
         }
 
         // The Face ID lock of the iPad: the same reading as the handwriting search's ('true' as a boolean or as a text).
-        private static bool IsLocked(JsonElement payload) => payload.TryGetProperty("locked", out var locked) && (locked.ValueKind == JsonValueKind.True || (locked.ValueKind == JsonValueKind.String && locked.GetString() == "true"));
+        private static bool IsLocked(JsonElement payload) => IsTrue(payload, "locked");
+
+        // A flag of a row ('true' as a boolean or as a text), e.g. locked, sensitive ("holds data about children"), favorite, bookmarked.
+        private static bool IsTrue(JsonElement payload, string name) => payload.TryGetProperty(name, out var flag) && (flag.ValueKind == JsonValueKind.True || (flag.ValueKind == JsonValueKind.String && flag.GetString() == "true"));
+
+        private static List<string> Strings(JsonElement payload, string name) =>
+            payload.TryGetProperty(name, out var list) && list.ValueKind == JsonValueKind.Array ? list.EnumerateArray().Where(item => item.ValueKind == JsonValueKind.String).Select(item => item.GetString()!).ToList() : [];
 
         private static bool IsTrashed(JsonElement payload) => payload.TryGetProperty("trashedAt", out var trashed) && trashed.ValueKind != JsonValueKind.Null;
 

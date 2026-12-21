@@ -10,16 +10,23 @@ namespace JuNotes.Frontend.Service.Library
 
         public static NotebookSlice Slice(IEnumerable<NotebookCard> notebooks, Guid? after, int size = PageSize)
         {
-            var ordered = notebooks.OrderBy(notebook => notebook.Title, StringComparer.CurrentCultureIgnoreCase).ThenBy(notebook => notebook.Id).ToList();
+            var (shown, total, next) = Slice(notebooks, notebook => notebook.Title, notebook => notebook.Id, after, size);
+            return new NotebookSlice(shown, total, next);
+        }
+
+        /// <summary>The same cursor for any row that has a title and an id (the tools list their own shape).</summary>
+        public static (IReadOnlyList<T> Shown, int Total, Guid? NextAfter) Slice<T>(IEnumerable<T> rows, Func<T, string> title, Func<T, Guid> id, Guid? after, int size = PageSize)
+        {
+            var ordered = rows.OrderBy(title, StringComparer.CurrentCultureIgnoreCase).ThenBy(id).ToList();
             var start = 0;
             if (after is { } last)
             {
-                var index = ordered.FindIndex(notebook => notebook.Id == last);
+                var index = ordered.FindIndex(row => id(row) == last);
                 start = index < 0 ? 0 : index + 1;   // an id that is not in this list starts at the top and leaks nothing
             }
 
             var shown = ordered.Skip(start).Take(size).ToList();
-            return new NotebookSlice(shown, ordered.Count, start + size < ordered.Count ? shown[^1].Id : null);
+            return (shown, ordered.Count, start + size < ordered.Count ? id(shown[^1]) : null);
         }
     }
 }

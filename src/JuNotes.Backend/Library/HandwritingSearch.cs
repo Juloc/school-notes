@@ -39,9 +39,13 @@ namespace JuNotes.Backend.Library
             not p.deleted and p.payload->>'trashedAt' is null
                and not n.deleted and n.payload->>'trashedAt' is null and coalesce(n.payload->>'locked', 'false') <> 'true'
                and p.payload->>'recognizedText' ilike $2 escape '\'
+               and n.id <> all($4)
             """;
 
-        public async Task<IReadOnlyList<PageHit>> SearchAsync(Guid person, string term, CancellationToken ct)
+        public Task<IReadOnlyList<PageHit>> SearchAsync(Guid person, string term, CancellationToken ct) => SearchAsync(person, term, [], ct);
+
+        // Without the notebooks in <paramref name="except"/> (the tool door leaves out the ones that hold data about children): they are left out in the statement, before the limit, so they cannot push other hits out.
+        public async Task<IReadOnlyList<PageHit>> SearchAsync(Guid person, string term, IReadOnlyCollection<Guid> except, CancellationToken ct)
         {
             var clean = term.Trim();
             if (clean.Length is 0 or > MaxTerm)
@@ -51,18 +55,19 @@ namespace JuNotes.Backend.Library
 
             var pattern = "%" + clean.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("%", "\\%", StringComparison.Ordinal).Replace("_", "\\_", StringComparison.Ordinal) + "%";
             var hits = new List<PageHit>();
-            await Collect(Own.Replace("{FILTER}", Filter, StringComparison.Ordinal), person, pattern, clean, hits, ct);
+            await Collect(Own.Replace("{FILTER}", Filter, StringComparison.Ordinal), person, pattern, clean, except, hits, ct);
             // the shared ones: a live share (reading or writing along) to this person, by the person who owns the pages
-            await Collect(Shared.Replace("{FILTER}", Filter, StringComparison.Ordinal), person, pattern, clean, hits, ct);
+            await Collect(Shared.Replace("{FILTER}", Filter, StringComparison.Ordinal), person, pattern, clean, except, hits, ct);
             return hits.Take(MaxHits).ToList();
         }
 
-        private async Task Collect(string sql, Guid person, string pattern, string term, List<PageHit> hits, CancellationToken ct)
+        private async Task Collect(string sql, Guid person, string pattern, string term, IReadOnlyCollection<Guid> except, List<PageHit> hits, CancellationToken ct)
         {
             await using var command = data.CreateCommand(sql);
             command.Parameters.Add(new NpgsqlParameter { Value = person });
             command.Parameters.Add(new NpgsqlParameter { Value = pattern });
             command.Parameters.Add(new NpgsqlParameter { Value = MaxHits });
+            command.Parameters.Add(new NpgsqlParameter { Value = except.ToArray() });
             await using var reader = await command.ExecuteReaderAsync(ct);
             while (await reader.ReadAsync(ct))
             {
