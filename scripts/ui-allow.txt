@@ -1,0 +1,34 @@
+class	src/JuNotes.Frontend/Components/CoverTile.cs	btn
+class	src/JuNotes.Frontend/Components/CoverTile.cs	go
+class	src/JuNotes.Frontend/Components/CoverTile.cs	input
+class	src/JuNotes.Frontend/Components/CoverTile.cs	list-bar
+class	src/JuNotes.Frontend/Components/CoverTile.cs	list-bar-row
+class	src/JuNotes.Frontend/Components/CoverTile.cs	list-bar-search
+class	src/JuNotes.Frontend/Components/CoverTile.cs	nb-grid
+class	src/JuNotes.Frontend/Components/CoverTile.cs	page-img
+class	src/JuNotes.Frontend/Components/CoverTile.cs	search
+class	src/JuNotes.Frontend/Pages/Devices/AppLoginPage.cs	btn
+class	src/JuNotes.Frontend/Pages/Devices/AppLoginPage.cs	form-actions
+class	src/JuNotes.Frontend/Pages/Devices/AppLoginPage.cs	form-actions
+class	src/JuNotes.Frontend/Pages/Devices/AppLoginPage.cs	primary
+class	src/JuNotes.Frontend/Pages/Devices/DevicesPages.cs	form-actions
+class	src/JuNotes.Frontend/Pages/Devices/DevicesPages.cs	muted
+class	src/JuNotes.Frontend/Pages/Devices/DevicesPages.cs	muted
+class	src/JuNotes.Frontend/Pages/Library/LibraryPage.cs	btn
+class	src/JuNotes.Frontend/Pages/Library/LibraryPage.cs	btn
+class	src/JuNotes.Frontend/Pages/Library/LibraryPage.cs	ghost
+class	src/JuNotes.Frontend/Pages/Library/LibraryPage.cs	h2
+class	src/JuNotes.Frontend/Pages/Library/NotebookPage.cs	locked-note
+class	src/JuNotes.Frontend/Pages/Library/NotebookPage.cs	muted
+class	src/JuNotes.Frontend/Pages/Library/NotebookPage.cs	pg-grid
+class	src/JuNotes.Frontend/Pages/Library/PagePage.cs	btn
+class	src/JuNotes.Frontend/Pages/Library/PagePage.cs	btn
+class	src/JuNotes.Frontend/Pages/Library/PagePage.cs	locked-note
+class	src/JuNotes.Frontend/Pages/Library/PagePage.cs	muted
+class	src/JuNotes.Frontend/Pages/Library/PagePage.cs	muted
+class	src/JuNotes.Frontend/Pages/Library/SearchPage.cs	muted
+class	src/JuNotes.Frontend/Pages/Library/ShelfPages.cs	muted
+css	src/JuNotes.Frontend/Assets/app.css	.nb-grid .ft-pic
+css	src/JuNotes.Frontend/Assets/app.css	.page-img
+css	src/JuNotes.Frontend/Assets/app.css	.pg-grid .ft-pic
+css	src/JuNotes.Frontend/Assets/app.css	.pg-grid .ft-pic > img
