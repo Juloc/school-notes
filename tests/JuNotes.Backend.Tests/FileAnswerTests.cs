@@ -100,7 +100,7 @@ namespace JuNotes.Backend.Tests
         {
             public static readonly Guid Person = Guid.Parse("60000000-0000-0000-0000-000000000001");
 
-            public ValueTask<CallerRead> ReadAsync(SqlScope sql, string sessionToken, CancellationToken ct)
+            public ValueTask<CallerRead> ReadAsync(SqlScope sql, string sessionToken, bool renew, CancellationToken ct)
             {
                 Caller Of(string role) => new(Person, role, "ada", "en", "auto", null, Guid.NewGuid(), "form", false);
                 return ValueTask.FromResult(sessionToken switch
