@@ -3,18 +3,6 @@ using JuNotes.Frontend.Service.Library;
 
 namespace JuNotes.Frontend
 {
-    /// <summary>A whole number as a part (the number of a box).</summary>
-    internal sealed class Number(int n) : IComponent
-    {
-        public void Write(ref Html h) => h.Number(n);
-    }
-
-    /// <summary>The short date of a moment, on the school's calendar (<c>Thu 7 Jan</c>): the day of a test is the school's day, wherever the page is read.</summary>
-    internal sealed class SchoolDay(DateTimeOffset at, TimeZoneInfo zone) : IComponent
-    {
-        public void Write(ref Html h) => h.ShortDate(DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(at, zone).DateTime));
-    }
-
     /// <summary>"Test today", "tomorrow", "in 17 days".</summary>
     internal sealed class TestDays(int days) : IComponent
     {
@@ -27,17 +15,6 @@ namespace JuNotes.Frontend
             }
 
             h.Plural("today.test_in", days);
-        }
-    }
-
-    /// <summary>Under the date of the next test: its name and how far it is.</summary>
-    internal sealed class TestLabel(TestCard test) : IComponent
-    {
-        public void Write(ref Html h)
-        {
-            h.Text(test.Title);
-            h.Text(" · ");
-            new TestDays(test.DaysLeft).Write(ref h);
         }
     }
 

@@ -1,7 +1,7 @@
 /* The app's own styles. The look comes from the base (tokens.css and kit.css); here stands only what is special to this app: the shelf of notebooks and the page as a picture.
  * The colour of the app is ONE variable (COLOR-01): --accent-hue (an angle on the colour wheel, 0 to 360) or --accent-color (any colour, e.g. #00e5ff).
  */
-:root { --accent-hue: 75; }
+:root { --accent-hue: 283; }
 
 /* the library (the owner-approved mockup docs/mockup/bibliothek-*): notebooks are portrait, 3:4; folders and the pictures of pages keep the kit's square. No base part for a portrait grid yet. */
 .nb-grid .ft-pic { aspect-ratio: 3 / 4; }

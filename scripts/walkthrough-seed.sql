@@ -25,7 +25,7 @@ begin
         insert into entities (kind, id, parent_id, payload, deleted, seq, owner_id, changed_at)
         values ('notebook', nid, case when books[i][2]::int >= 0 then sub_ids[books[i][2]::int + 1] else null end,
                 jsonb_build_object('title', books[i][1], 'type', 'pages', 'template', 'ruled', 'createdAt', (now() - interval '40 days')::text,
-                                   'cover', jsonb_build_object('style', 'color', 'colorA', books[i][4], 'colorB', books[i][4], 'template', books[i][3], 'title', 'label')), false, n, me, changed);
+                                   'cover', jsonb_build_object('style', 'template', 'colorA', books[i][4], 'colorB', books[i][4], 'template', books[i][3], 'title', 'label')), false, n, me, changed);
         for j in 1..(2 + i) loop
             pid := gen_random_uuid(); n := n + 1;
             insert into entities (kind, id, parent_id, payload, deleted, seq, owner_id, changed_at)

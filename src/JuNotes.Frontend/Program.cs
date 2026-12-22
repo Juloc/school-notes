@@ -54,19 +54,16 @@ builder.AddBase(new BaseAppOptions("notes", "School Notes", typeof(Program).Asse
 {
     Description = new Localized("Notebooks for school and everyday life, written by hand or typed.", "Hefte für Schule und Alltag, von Hand geschrieben oder getippt."),
     Icon = "file",
-    AccentHue = 75,                                   // the same number as --accent-hue in Assets/app.css
+    AccentHue = 283,                                  // the violet of the iPad app (Brand.accent); the same number as --accent-hue in Assets/app.css
     Start = "/",
     // JulOS may show the app in a desktop window: the base then lets only the connected, switched-on hub frame it, nobody else (SEC-01, SEC-02). Files keep frame-ancestors 'none' (FileAnswer).
     Embeddable = true,
-    // The menu (SEC-03: a place shows only for a role that holds its permission). The pages behind the places are built in slice 6 (BASE-MOVE.md); "/settings" is the base's own page.
+    // The menu (SEC-03: a place shows only for a role that holds its permission). Cards, grades and the administration of the app get their place with their page (an entry without a page is a 404); "/settings" is the base's own page.
     Places =
     [
         new("/", "nav.library", "book", Perm.Read),
         new("/search", "nav.search", "search", Perm.Read),
-        new("/cards", "nav.cards", "bookmark", Perm.Read),
-        new("/grades", "nav.grades", "activity", Perm.Read),
         new("/devices", "nav.devices", "phone", Perm.Read),
-        new("/admin", "nav.admin", "shield", Perm.Admin),
         new("/settings", "settings.title", "sliders", Permissions.Session, Foot: true),
     ],
     // The one table of roles and permissions (SEC-03). "admin" holds every permission and names none. A child's role has no notes.ai, so the owner can keep the AI away (DECISIONS 13).
