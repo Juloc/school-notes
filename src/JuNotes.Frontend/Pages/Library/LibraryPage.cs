@@ -4,15 +4,16 @@ using JuNotes.Frontend.Service.Library;
 namespace JuNotes.Frontend.Pages.Library
 {
     /// <summary>
-    /// The library start page (the owner-approved mockup docs/mockup/bibliothek-*): the search, the line of the last sync with the button to the devices page, the notebooks edited last, the subjects
-    /// as folder tiles with their count, the loose notebooks and the ones shared with the person. Only their own rows and live shares (ReadLibrary). Read only; works without script (PAGE-01).
+    /// The start page shows today first (the owner-approved draft): the lesson now and next with today's cancellations, the cards due and the next test, the notebooks edited last, the subjects, and rows that lead to the
+    /// notebooks without a subject and the shared ones; the sync state is one line at the foot. Only their own rows and live shares, and the timetable only for a person with a subject (ReadLibrary).
+    /// Read only; works without script (PAGE-01). The now card stands before the numbers in the source, so a phone reads it first; on a wide screen the numbers stand beside it (MainSide).
     /// </summary>
     // Budget: one service call; it is an Execute service (it goes through the app's old readers, which open their own connection), so PERF-02 asks the page to say so.
     [Page("/", Perm.Read)]
     [Budget(Calls = 1, Trips = 3, Kb = 100)]
     internal sealed class LibraryPage(ReadLibrary read) : Page
     {
-        private LibraryStart _start = new([], [], [], 0, [], 0, null, 0);
+        private LibraryStart _start = new([], [], 0, 0, null, null, 0);
 
         public override async ValueTask Load(PageContext c)
         {
@@ -23,56 +24,105 @@ namespace JuNotes.Frontend.Pages.Library
 
         public override void Define(PageBody page)
         {
-            page.Title("nav.library");
-            page.Add(new LibrarySearch());
-            page.Add(new Card(null, new RowList(new ListRow(new Lead(Ic.Refresh), SyncTitle(), SyncSub(), new El(Tag.A, new T("lib.devices")).Class("btn").Set(Attr.Href, "/devices")))) { Flush = true });
-            if (_start.Recent.Count == 0 && _start.Subjects.Count == 0 && _start.Shared.Count == 0)
+            page.Title("today.title");
+            page.Add(new ActionBar(null, null,
+                new LinkButton("/search", "nav.search", ButtonKind.Primary) { IconName = Ic.Search },
+                new LinkButton("/devices", "lib.devices", ButtonKind.Quiet) { IconName = Ic.Phone }));
+            if (_start.Recent.Count == 0 && _start.Subjects.Count == 0 && _start.SharedTotal == 0)
             {
                 page.Add(new EmptyState(Ic.Book, "lib.empty.title", "lib.empty.text", "/devices", "lib.empty_action", Ic.Phone));
+                page.Add(SyncLine());
                 return;
             }
 
+            var numbers = Numbers();
+            if (NowCard() is { } now)
+            {
+                page.Add(new MainSide([now], [numbers]));
+            }
+            else
+            {
+                page.Add(numbers);
+            }
+
+            var main = new List<IComponent>();
             if (_start.Recent.Count > 0)
             {
-                page.Add(Heading("lib.recent"));
-                page.Add(new Shelf("lib.recent", _start.Recent.Select(CoverTile.Of)));
+                main.Add(Heading("lib.recent"));
+                main.Add(new Shelf("lib.recent", _start.Recent.Select(CoverTile.Of)));
             }
 
             if (_start.Subjects.Count > 0)
             {
-                page.Add(Heading("lib.subjects"));
-                page.Add(new FileGrid("lib.subjects", [.. _start.Subjects.Select(SubjectTile.Of)]));
+                main.Add(Heading("lib.subjects"));
+                main.Add(new Card(null, new RowList(_start.Subjects.Select(SubjectRow))) { Flush = true });
             }
 
-            if (_start.Loose.Count > 0)
+            var more = new List<IComponent>();
+            if (_start.LooseTotal > 0)
             {
-                page.Add(Heading("lib.loose"));
-                page.Add(new Shelf("lib.loose", _start.Loose.Select(CoverTile.Of)));
-                ShowAll(page, "/loose", _start.LooseTotal);
+                more.Add(new ListRow(new Lead(Ic.Book), new T("lib.loose"), new Counted("lib.notebooks_n", _start.LooseTotal)) { Href = "/loose" });
             }
 
-            if (_start.Shared.Count > 0)
+            if (_start.SharedTotal > 0)
             {
-                page.Add(Heading("lib.shared"));
-                page.Add(new Shelf("lib.shared", _start.Shared.Select(CoverTile.Of)));
-                ShowAll(page, "/shared", _start.SharedTotal);
+                more.Add(new ListRow(new Lead(Ic.Share), new T("lib.shared"), new Counted("lib.notebooks_n", _start.SharedTotal)) { Href = "/shared" });
             }
+
+            page.Add(new MainSide([.. main], more.Count > 0 ? [new Card(null, new RowList(more)) { Flush = true }] : []));
+            page.Add(SyncLine());
         }
 
-        // the first 24 are on this page; the rest is one link away (LIST-01), so the page does not grow with the number of notebooks
-        private static void ShowAll(PageBody page, string href, int total)
+        // Cards due (always) and the next test (when the timetable shows one).
+        private Card Numbers()
         {
-            if (total > ReadNotebook.PageSize)
+            var items = new List<TrioItem> { new(new Number(_start.CardsDue), new T("today.cards_due")) };
+            if (_start.Today is { NextTest: { } test } today)
             {
-                page.Add(new El(Tag.P, new El(Tag.A, new Say("lib.show_all", ("n", total.ToString(System.Globalization.CultureInfo.InvariantCulture)))).Class("btn").Class("ghost").Set(Attr.Href, href)));
+                items.Add(new TrioItem(new SchoolDay(test.Start, today.Zone), new TestLabel(test), SubjectHref(test.SubjectId)));
             }
+
+            return new Card(null, new NumberTrio([.. items]), new QuietLine(Ic.Info, new T("today.cards_ipad")));
         }
+
+        // No timetable, or nothing left of it: no card.
+        private Card? NowCard()
+        {
+            if (_start.Today is not { } today || (today.Now is null && today.Next is null && today.Cancelled.Count == 0))
+            {
+                return null;
+            }
+
+            var rows = new List<IComponent>();
+            if (today.Now is { } running)
+            {
+                rows.Add(new ListRow(new Lead(Ic.Clock, "c"), new Text(running.Title), new LessonLine("today.now_until", running.End, running.Location, today)) { Href = SubjectHref(running.SubjectId) });
+            }
+
+            if (today.Next is { } next)
+            {
+                var key = today.Now is null ? "today.next" : "today.after";
+                rows.Add(new ListRow(new Lead(today.Now is null ? Ic.Clock : Ic.Right), new Text(next.Title), new LessonLine(key, next.Start, next.Location, today)) { Href = SubjectHref(next.SubjectId) });
+            }
+
+            rows.AddRange(today.Cancelled.Select(lesson => new ListRow(new Lead(Ic.X), new Text(lesson.Title), new LessonLine("today.at", lesson.Start, null, today), new StateTag("warn") { TextKey = "today.cancelled", Fixed = false })
+            {
+                Href = SubjectHref(lesson.SubjectId),
+            }));
+            return new Card(null, new RowList(rows)) { Flush = true };
+        }
+
+        private static ListRow SubjectRow(SubjectCard subject) => new(new Lead(subject.IsSubject ? Ic.Book : Ic.Folder, "f"), new Text(subject.Name), new SubjectLine(subject),
+            subject.TestInDays is { } days ? [Badge.Of(new TestDays(days), BadgeKind.Wait)] : [])
+        {
+            Href = "/subjects/" + subject.Id.ToString("D"),
+        };
+
+        private static string? SubjectHref(Guid? subject) => subject is { } id ? "/subjects/" + id.ToString("D") : null;
 
         internal static IComponent Heading(string key) => new El(Tag.H2, new T(key)).Class("h2");
 
-        private IComponent SyncTitle() => _start.LastSynced is { } at ? new SayAt("lib.synced", "when", at) : new T("lib.not_synced");
-
-        private Counted SyncSub() => new Counted("lib.devices_n", _start.Devices);
+        private QuietLine SyncLine() => new(Ic.Refresh, _start.LastSynced is { } at ? new SayAt("lib.synced", "when", at) : new T("lib.not_synced"));
     }
 
     /// <summary>A text with a count in it (<c>key.one</c> and <c>key.other</c>, I18N-01), written by the page's writer.</summary>

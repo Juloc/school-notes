@@ -138,8 +138,9 @@ namespace JuNotes.Backend.Tests
                 Assert.NotNull(share);
 
                 var start = await BodyAsync(scene.AClient, "/");
-                Assert.Contains("Heft-Beta", start, StringComparison.Ordinal);
+                Assert.Contains("href=\"/shared\"", start, StringComparison.Ordinal);
                 Assert.DoesNotContain("Fach-Beta", start, StringComparison.Ordinal);
+                Assert.Contains("Heft-Beta", await BodyAsync(scene.AClient, "/shared"), StringComparison.Ordinal);
                 Assert.Contains($"/pages/{PageB}", await BodyAsync(scene.AClient, $"/notebooks/{NotebookB}"), StringComparison.Ordinal);
                 Assert.Contains($"/files/pages/{PageB}", await BodyAsync(scene.AClient, $"/pages/{PageB}"), StringComparison.Ordinal);
                 Assert.Contains($"/pages/{PageB}", await BodyAsync(scene.AClient, "/search?q=Wasserstoff"), StringComparison.Ordinal);
@@ -149,7 +150,8 @@ namespace JuNotes.Backend.Tests
 
                 Assert.NotNull(await shares.RevokeAsync(scene.B, share!.Id, default));
 
-                Assert.DoesNotContain("Heft-Beta", await BodyAsync(scene.AClient, "/"), StringComparison.Ordinal);
+                Assert.DoesNotContain("href=\"/shared\"", await BodyAsync(scene.AClient, "/"), StringComparison.Ordinal);
+                Assert.DoesNotContain("Heft-Beta", await BodyAsync(scene.AClient, "/shared"), StringComparison.Ordinal);
                 await NotFoundAsync(scene.AClient, $"/notebooks/{NotebookB}", $"/pages/{PageB}", $"/files/pages/{PageB}", $"/files/notebooks/{NotebookB}/face");
                 Assert.DoesNotContain(PageB.ToString(), await BodyAsync(scene.AClient, "/search?q=Wasserstoff"), StringComparison.Ordinal);
             }
@@ -226,6 +228,7 @@ namespace JuNotes.Backend.Tests
                 var shares = scene.Host.Services.GetRequiredService<ShareStore>();
                 Assert.NotNull((await shares.CreateAsync(scene.B, lockedB, scene.A, ShareModes.Read, default)).Share);
                 Assert.DoesNotContain("Beta-Gesperrt", await BodyAsync(scene.AClient, "/"), StringComparison.Ordinal);
+                Assert.DoesNotContain("Beta-Gesperrt", await BodyAsync(scene.AClient, "/shared"), StringComparison.Ordinal);
                 await NotFoundAsync(scene.AClient, $"/notebooks/{lockedB}", $"/pages/{lockedPageB}", $"/files/pages/{lockedPageB}", $"/files/notebooks/{lockedB}/face");
             }
             finally
@@ -337,9 +340,9 @@ namespace JuNotes.Backend.Tests
 
                 var start = await BodyAsync(scene.AClient, "/");
                 Assert.Contains("href=\"/loose\"", start, StringComparison.Ordinal);
-                // 24 of the loose shelf plus at most the 8 of "recently edited"; never the 50
+                // the loose ones are a row that leads to /loose; only the 8 of "recently used" are tiles, never the 50
                 var tiles = System.Text.RegularExpressions.Regex.Matches(start, "/notebooks/(61000000-0000-0000-0000-[0-9]{12})").Select(m => m.Groups[1].Value).Distinct().Count();
-                Assert.InRange(tiles, 24, 32);
+                Assert.InRange(tiles, 1, 8);
             }
             finally
             {
@@ -500,9 +503,10 @@ namespace JuNotes.Backend.Tests
             {
                 var shares = scene.Host.Services.GetRequiredService<ShareStore>();
                 Assert.NotNull((await shares.CreateAsync(scene.B, NotebookB, scene.A, ShareModes.Read, default)).Share);
-                Assert.Contains("Heft-Beta", await BodyAsync(scene.AClient, "/"), StringComparison.Ordinal);
+                Assert.Contains("Heft-Beta", await BodyAsync(scene.AClient, "/shared"), StringComparison.Ordinal);
                 await scene.Host.Services.GetRequiredService<UserStore>().SetStateAsync(scene.B, PersonState.Blocked);
-                Assert.DoesNotContain("Heft-Beta", await BodyAsync(scene.AClient, "/"), StringComparison.Ordinal);
+                Assert.DoesNotContain("href=\"/shared\"", await BodyAsync(scene.AClient, "/"), StringComparison.Ordinal);
+                Assert.DoesNotContain("Heft-Beta", await BodyAsync(scene.AClient, "/shared"), StringComparison.Ordinal);
                 await NotFoundAsync(scene.AClient, $"/notebooks/{NotebookB}", $"/pages/{PageB}", $"/files/pages/{PageB}");
                 Assert.DoesNotContain(PageB.ToString(), await BodyAsync(scene.AClient, "/search?q=Wasserstoff"), StringComparison.Ordinal);
 
