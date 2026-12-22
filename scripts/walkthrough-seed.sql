@@ -1,15 +1,16 @@
--- Made-up data for the walkthrough and the pictures (nothing real): five subjects, eight notebooks with different covers, a few pages with handwriting and a stroke or two, a school day around now (a lesson over, one running,
+-- Made-up data for the walkthrough and the pictures (nothing real): five subjects, eight notebooks with different covers, a few pages with handwriting and a stroke or two, a school day around now (a block over, one lesson running,
 -- the next one, a cancelled one, a test in 17 days) and 14 cards due in the test's subject. The walkthrough runs this with psql once the test account exists; the person is the first one of the table.
 do $$
 declare
     me uuid := (select id from users order by created_at limit 1);
     n bigint := (select coalesce(max(seq), 0) from entities);
-    subjects text[][] := array[['Mathe','#0a84ff'],['Deutsch','#30b0c7'],['Pädagogik','#34c759'],['Praxis','#ff2d55'],['Musik','#af52de']];
+    -- short codes, as a timetable writes them
+    subjects text[][] := array[['BHF Berufliches Handeln','#0a84ff'],['Deutsch','#30b0c7'],['Pädagogik','#34c759'],['BEF I','#ff2d55'],['EBG','#af52de']];
     -- title, subject (-1: loose), template, its colour, days since the last change
     books text[][] := array[
-        ['Mathe – Bruchrechnung','0','mesh','#e0a95a','0'],['Mathe – Geometrie','0','waves','#0a84ff','2'],
+        ['BHF – Fallbeispiele','0','mesh','#e0a95a','0'],['BHF – Anleitung','0','waves','#0a84ff','2'],
         ['Deutsch – Märchen','1','terrazzo','#30b0c7','3'],['Deutsch – Aufsatz','1','bauhaus','#c9708f','6'],
-        ['Pädagogik','2','stripes','#34c759','1'],['Praxisbericht','3','sunset','#ff2d55','9'],['Lieder','4','leaves','#af52de','12'],['Loses Blatt','-1','gingham','#8e8e93','20']];
+        ['Pädagogik','2','stripes','#34c759','1'],['BEF I – Gespräche','3','sunset','#ff2d55','9'],['EBG – Notizen','4','leaves','#af52de','12'],['Loses Blatt','-1','gingham','#8e8e93','20']];
     i int; j int; sid uuid; nid uuid; pid uuid; changed timestamptz;
     sub_ids uuid[] := array[]::uuid[];
     local_day timestamp := date_trunc('day', now() at time zone 'Europe/Berlin');
@@ -29,7 +30,7 @@ begin
         for j in 1..(2 + i) loop
             pid := gen_random_uuid(); n := n + 1;
             insert into entities (kind, id, parent_id, payload, deleted, seq, owner_id, changed_at)
-            values ('page', pid, nid, jsonb_build_object('sort', lpad(j::text, 4, '0'), 'recognizedText', 'Bruchrechnung Seite ' || j || ': Zähler und Nenner, gleichnamig machen'), false, n, me, changed);
+            values ('page', pid, nid, jsonb_build_object('sort', lpad(j::text, 4, '0'), 'recognizedText', 'Fallbeispiel Seite ' || j || ': beobachten und beschreiben'), false, n, me, changed);
             n := n + 1;
             insert into entities (kind, id, parent_id, payload, deleted, seq, owner_id, changed_at)
             values ('stroke', gen_random_uuid(), pid, jsonb_build_object('tool', 'pen', 'color', '#1d3a8a', 'width', 2.5,
@@ -46,12 +47,18 @@ begin
     end loop;
     -- a source of its own: the import empties 'timetable' 20 seconds after the start when no address is configured
     insert into calendar_events (source, uid, starts_at, ends_at, summary, location, cancelled)
-    values ('walkthrough', 'walk-past', greatest(now() - interval '105 minutes', local_day at time zone 'Europe/Berlin'),
-                                        greatest(now() - interval '60 minutes', (local_day + interval '1 minute') at time zone 'Europe/Berlin'), 'Pädagogik', 'Raum 1.12', false),
-           ('walkthrough', 'walk-now', now() - interval '15 minutes', now() + interval '30 minutes', 'Mathematik', 'Raum 2.14', false),
-           ('walkthrough', 'walk-next', now() + interval '45 minutes', now() + interval '90 minutes', 'Deutsch', 'Raum 1.03', false),
+    -- two single periods of one block (shown as one row), the running lesson, the next one
+    values ('walkthrough', 'walk-past-1', greatest(now() - interval '150 minutes', local_day at time zone 'Europe/Berlin'),
+                                          greatest(now() - interval '105 minutes', (local_day + interval '1 minute') at time zone 'Europe/Berlin'), 'BEF I', 'Raum 1.12', false),
+           ('walkthrough', 'walk-past-2', greatest(now() - interval '105 minutes', (local_day + interval '1 minute') at time zone 'Europe/Berlin'),
+                                          greatest(now() - interval '60 minutes', (local_day + interval '2 minutes') at time zone 'Europe/Berlin'), 'BEF I', 'Raum 1.12', false),
+           ('walkthrough', 'walk-now', now() - interval '15 minutes', now() + interval '30 minutes', 'BHF', 'Raum 2.14', false),
+           ('walkthrough', 'walk-next', now() + interval '45 minutes', now() + interval '90 minutes', 'D', 'Raum 1.03', false),
            -- cancelled, later today (never past 23:00 of the school's day)
            ('walkthrough', 'walk-cancelled', least(now() + interval '3 hours', (local_day + interval '23 hours') at time zone 'Europe/Berlin'),
-                                           least(now() + interval '3 hours 45 minutes', (local_day + interval '23 hours 45 minutes') at time zone 'Europe/Berlin'), 'Musik', 'Raum 0.07', true),
+                                             least(now() + interval '3 hours 45 minutes', (local_day + interval '23 hours 45 minutes') at time zone 'Europe/Berlin'), 'EBG', 'Raum 0.07', true),
+           -- the next school day, shown once today is over or when there is nothing today
+           ('walkthrough', 'walk-day-1', (local_day + interval '1 day 7 hours 50 minutes') at time zone 'Europe/Berlin', (local_day + interval '1 day 9 hours 20 minutes') at time zone 'Europe/Berlin', 'BHF', 'Raum 2.14', false),
+           ('walkthrough', 'walk-day-2', (local_day + interval '1 day 9 hours 40 minutes') at time zone 'Europe/Berlin', (local_day + interval '1 day 11 hours 10 minutes') at time zone 'Europe/Berlin', 'D', 'Raum 1.03', false),
            ('walkthrough', 'walk-test', (local_day + interval '17 days 9 hours') at time zone 'Europe/Berlin', (local_day + interval '17 days 10 hours 30 minutes') at time zone 'Europe/Berlin', 'Klassenarbeit Pädagogik', 'Raum 2.14', false);
 end $$;

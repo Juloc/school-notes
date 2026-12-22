@@ -62,6 +62,40 @@ namespace JuNotes.Backend.School
 
         private static int? Alias(string word) => Array.FindIndex(Aliases, line => line.Contains(word)) is var at && at >= 0 ? at : null;
 
+        // "I", "II" ... or a number: "BEF I" and "BEF II" are two subjects.
+        private static readonly string[] Numerals = ["i", "ii", "iii", "iv", "v", "1", "2", "3", "4", "5"];
+
+        // Whether the title says one numeral behind a code and the subject's name starts with that code and another one.
+        private static bool OtherNumeral(string[] title, string[] name) =>
+            name.Length > 1 && Numerals.Contains(name[1]) && title.Zip(title.Skip(1)).Any(pair => pair.First == name[0] && Numerals.Contains(pair.Second) && pair.Second != name[1]);
+
+        /// <summary>
+        /// The subject whose name is, or starts with, a run of the title's words: "BHF" finds "BHF Berufliches Handeln". The longest run first; only when exactly one subject answers. A single letter counts only as the
+        /// first word. Web only (the iPad's matcher has no such step yet).
+        /// </summary>
+        private static SubjectInfo? ByCode(string[] words, List<(SubjectInfo Subject, string Name)> names)
+        {
+            for (var from = 0; from < words.Length; from++)
+            {
+                for (var to = words.Length; to > from; to--)
+                {
+                    var code = string.Join(' ', words[from..to]);
+                    if (code.Length <= 1 && from != 0)
+                    {
+                        continue;
+                    }
+
+                    var found = names.Where(item => item.Name == code || item.Name.StartsWith(code + " ", StringComparison.Ordinal)).Take(2).ToList();
+                    if (found.Count == 1)
+                    {
+                        return found[0].Subject;
+                    }
+                }
+            }
+
+            return null;
+        }
+
         /// <summary>
         /// The best subject for a timetable entry such as "Mathematik", "Mathe Kl.9a" or "Klassenarbeit Mathe", or null when none fits.
         /// Every word is tried in order; one-letter abbreviations only count as the first word, so "Test D" does not mean Deutsch by accident.
@@ -74,6 +108,12 @@ namespace JuNotes.Backend.School
             if (names.FirstOrDefault(item => item.Name == all).Subject is { } whole)
             {
                 return whole;
+            }
+
+            names = [.. names.Where(item => !OtherNumeral(words, item.Name.Split(' ', StringSplitOptions.RemoveEmptyEntries)))];
+            if (ByCode(words, names) is { } coded)
+            {
+                return coded;
             }
 
             for (var position = 0; position < words.Length; position++)

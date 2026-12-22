@@ -46,6 +46,9 @@ namespace JuNotes.Frontend
 
         private string Heading(DateOnly day) => Get("startdate.heading", ("weekday", Weekday(day)), ("day", Number(day.Day)), ("month", Month(day)));
 
+        /// <summary>The heading of the lessons of another day: "Morgen", else "Mittwoch, 13. Januar".</summary>
+        public string ComingDay(DateTimeOffset at) => Day(at).DayNumber == Day(now).DayNumber + 1 ? Get("today.tomorrow") : Heading(at);
+
         /// <summary>"Freitag, 8. Januar, 9:00 Uhr".</summary>
         public string TestAt(DateTimeOffset at) => Get("today.test_at", ("date", Heading(at)), ("time", TimeZoneInfo.ConvertTime(at, zone).ToString("H:mm", CultureInfo.InvariantCulture)));
 

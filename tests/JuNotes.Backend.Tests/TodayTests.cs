@@ -167,6 +167,58 @@ namespace JuNotes.Backend.Tests
             Assert.Equal("19. November 2025", words.Since(At(12).AddYears(-1)));
         }
 
+        [Fact]
+        public void Once_nothing_of_today_is_left_the_next_school_day_is_there()
+        {
+            // Thursday the 19th; no lessons on Friday, the weekend, then Monday the 23rd
+            var timetable = new Timetable([Lesson("D", At(8)), Lesson("BHF", At(8, day: 23)), Lesson("E", At(10, day: 23), cancelled: true), Lesson("EBG", At(8, day: 24))], Berlin);
+            Assert.Empty(SchoolDay.Of(timetable, At(8, 20)).Coming);
+            foreach (var now in new[] { At(12), At(12, day: 20), At(12, day: 22) })
+            {
+                Assert.Equal(["BHF Later", "E Off"], SchoolDay.Of(timetable, now).Coming.Select(lesson => lesson.Event.Summary + " " + lesson.State));
+            }
+
+            Assert.Empty(SchoolDay.Of(timetable, At(12, day: 24)).Coming);
+            var words = WordsIn("de", At(12, day: 22));
+            Assert.Equal("Morgen", words.ComingDay(At(8, day: 23)));
+            Assert.Equal("Dienstag, 24. November", words.ComingDay(At(8, day: 24)));
+        }
+
+        [Fact]
+        public void Single_periods_of_one_block_are_one_row()
+        {
+            // 45 minutes each: two follow each other with five minutes between, the third after the long break, then another subject
+            StoredEvent[] periods = [Lesson("BHF", At(7, 50)), Lesson("BHF", At(8, 40)), Lesson("BHF", At(9, 45)), Lesson("D", At(10, 30))];
+            var blocks = SchoolDay.Blocks(periods);
+            Assert.Equal(["BHF", "BHF", "D"], blocks.Select(item => item.Summary));
+            Assert.Equal((At(7, 50), At(9, 25)), (blocks[0].Start, blocks[0].End));
+            // another room or a cancelled period is its own row
+            Assert.Equal(2, SchoolDay.Blocks([Lesson("D", At(8)), Lesson("D", At(8, 45)) with { Location = "Raum 9" }]).Count);
+            Assert.Equal(2, SchoolDay.Blocks([Lesson("D", At(8)), Lesson("D", At(8, 45), cancelled: true)]).Count);
+            Assert.Equal(DayPhase.Lesson, SchoolDay.Of(new Timetable(periods, Berlin), At(8, 37)).Phase);
+        }
+
+        [Theory]
+        [InlineData("BHF", "BHF Berufliches Handeln")]
+        [InlineData("Klassenarbeit BHF", "BHF Berufliches Handeln")]
+        [InlineData("BEF I", "BEF I Beratung")]
+        [InlineData("BEF II", "BEF II Beratung")]
+        [InlineData("EBG", "EBG")]
+        [InlineData("UVL", null)]
+        public void A_short_code_finds_the_subject_that_starts_with_it(string title, string? expected)
+        {
+            SubjectInfo[] codes = [Subject(1, "BHF Berufliches Handeln"), Subject(2, "BEF II Beratung"), Subject(3, "BEF I Beratung"), Subject(4, "EBG")];
+            Assert.Equal(expected, SubjectMatcher.Match(title, codes)?.Name);
+        }
+
+        [Fact]
+        public void BEF_I_never_finds_BEF_II()
+        {
+            Assert.Null(SubjectMatcher.Match("BEF I", [Subject(1, "BEF II")]));
+            Assert.Null(SubjectMatcher.Match("BEF I", [Subject(1, "BEF II Beratung")]));
+            Assert.Null(SubjectMatcher.Match("BEF II", [Subject(1, "BEF I")]));
+        }
+
         private static readonly IReadOnlyDictionary<string, TextSet> Sets = Texts.Load(typeof(Program).Assembly);
 
         private static StartWords WordsIn(string language, DateTimeOffset now) => new(Sets[language], now, Berlin);

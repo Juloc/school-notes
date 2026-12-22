@@ -4,7 +4,7 @@ using JuNotes.Frontend.Service.Library;
 namespace JuNotes.Frontend.Pages.Library
 {
     /// <summary>
-    /// The start page "Mein Schultag" (the owner-approved draft): the date and one sentence about the day, today's lessons with the notebook of each beside the next test with what to learn for it (one above the other on a
+    /// The start page "Mein Schultag" (the owner-approved draft): the date and one sentence about the day, today's lessons (else the next school day's) with the notebook of each beside the next test with what to learn for it (one above the other on a
     /// phone), the notebooks to go on with, all subjects, and a row to the shared notebooks when there are any (the loose ones have their place in the menu). Without a timetable, and for who does not get it, the page starts
     /// with the notebooks. Only their own rows and live shares (ReadLibrary). Read only; works without script (PAGE-01).
     /// </summary>
@@ -41,7 +41,7 @@ namespace JuNotes.Frontend.Pages.Library
             }
 
             // the lessons beside the test on a wide screen, above it on a phone
-            var lessons = _start.Today is { Lessons.Count: > 0 } today ? new Card("today.school_day", new RowList(today.Lessons.Select(lesson => LessonRow.Of(lesson, words)))) : null;
+            var lessons = _start.Today is { Lessons.Count: > 0 } today ? Lessons(today, words) : null;
             var test = _start.Today?.NextTest is { } next ? TestPanel.Of(next, words) : null;
             if (lessons is not null && test is not null)
             {
@@ -81,6 +81,13 @@ namespace JuNotes.Frontend.Pages.Library
             }
 
             page.Add(SyncLine());
+        }
+
+        // today's lessons under "Dein Schultag", those of the next school day under its name
+        private static Card Lessons(TodayView today, StartWords words)
+        {
+            var rows = new RowList(today.Lessons.Select(lesson => LessonRow.Of(lesson, words)));
+            return today.OtherDay is { } day ? new Card(null, new El(Tag.H2, new Text(words.ComingDay(day))).Class("ct"), rows) : new Card("today.school_day", rows);
         }
 
         // every card has a second line ("Seite 12 · heute"), so all are equally high

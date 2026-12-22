@@ -21,8 +21,14 @@ namespace JuNotes.Frontend.Service.Library
     /// <summary>The next test: <c>CardsDue</c> are the flashcards of its subject that are due today.</summary>
     public sealed record TestCard(string Title, DateTimeOffset Start, int DaysLeft, Guid? SubjectId, NotebookLink? Notebook, int CardsDue);
 
-    /// <summary>The school day for one person: the lessons, where the day stands (<c>Now</c>, <c>Next</c> and <c>OffAhead</c> for the sentence) and the next test.</summary>
-    public sealed record TodayView(DayPhase Phase, IReadOnlyList<LessonCard> Lessons, LessonCard? Now, LessonCard? Next, IReadOnlyList<LessonCard> OffAhead, TestCard? NextTest);
+    /// <summary>
+    /// The school day for one person: where today stands (<c>Now</c>, <c>Next</c> and <c>OffAhead</c> for the sentence), the next test, and the lessons to show: today's, or, once nothing of today is left, those of the next
+    /// school day, whose start is then in <c>OtherDay</c>.
+    /// </summary>
+    public sealed record TodayView(DayPhase Phase, IReadOnlyList<LessonCard> Lessons, LessonCard? Now, LessonCard? Next, IReadOnlyList<LessonCard> OffAhead, TestCard? NextTest)
+    {
+        public DateTimeOffset? OtherDay { get; init; }
+    }
 
     /// <summary>A notebook to go on with: the number of the page changed last (null without a page) and when the notebook was changed.</summary>
     public sealed record GoOnCard(Guid Id, string Title, int? Page, DateTimeOffset? Changed);
@@ -101,14 +107,19 @@ namespace JuNotes.Frontend.Service.Library
             }
 
             var schoolDay = SchoolDay.Of(timetable, now);
-            var lessons = schoolDay.Lessons.Select(lesson =>
+            LessonCard Card(StoredEvent item, LessonState state)
             {
-                var subject = SubjectMatcher.Match(lesson.Event.Summary, subjects)?.Id;
-                return (lesson.Event, Card: new LessonCard(lesson.Event.Summary, lesson.Event.Start, lesson.Event.End, lesson.Event.Location, lesson.State, subject, NotebookOf(subject)));
-            }).ToList();
-            LessonCard? CardOf(StoredEvent? item) => lessons.FirstOrDefault(lesson => ReferenceEquals(lesson.Event, item)).Card;
+                var subject = SubjectMatcher.Match(item.Summary, subjects)?.Id;
+                return new LessonCard(item.Summary, item.Start, item.End, item.Location, state, subject, NotebookOf(subject));
+            }
 
-            return new TodayView(schoolDay.Phase, [.. lessons.Select(lesson => lesson.Card)], CardOf(schoolDay.Now), CardOf(schoolDay.Next), [.. schoolDay.OffAhead.Select(item => CardOf(item)!)], test);
+            LessonCard? Of(StoredEvent? item) => item is null ? null : Card(item, SchoolDay.StateOf(item, now));
+            var other = schoolDay.Coming.Count > 0;
+            var shown = (other ? schoolDay.Coming : schoolDay.Lessons).Select(lesson => Card(lesson.Event, lesson.State)).ToList();
+            return new TodayView(schoolDay.Phase, shown, Of(schoolDay.Now), Of(schoolDay.Next), [.. schoolDay.OffAhead.Select(item => Of(item)!)], test)
+            {
+                OtherDay = other ? schoolDay.Coming[0].Event.Start : null,
+            };
         }
     }
 }

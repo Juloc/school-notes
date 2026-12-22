@@ -26,6 +26,10 @@ namespace JuNotes.Backend.School
         /// <summary>The lessons on the day of <paramref name="at"/>, in order, the cancelled ones too. Holidays and all-day entries are not lessons.</summary>
         public IReadOnlyList<StoredEvent> Lessons(DateTimeOffset at) => [.. ordered.Where(item => !item.AllDay && DayOf(item.Start) == DayOf(at))];
 
+        /// <summary>The lessons of the first day after the day of <paramref name="at"/> that has any; empty when none is planned. Web only.</summary>
+        public IReadOnlyList<StoredEvent> NextLessonDay(DateTimeOffset at) =>
+            ordered.FirstOrDefault(item => !item.AllDay && DayOf(item.Start) > DayOf(at)) is { } first ? Lessons(first.Start) : [];
+
         /// <summary>The lesson running at <paramref name="at"/>, if it has not been cancelled.</summary>
         public StoredEvent? Current(DateTimeOffset at) => ordered.FirstOrDefault(item => !item.AllDay && !item.Cancelled && item.Start <= at && at < item.End);
 

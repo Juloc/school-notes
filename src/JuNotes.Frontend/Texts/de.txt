@@ -399,3 +399,4 @@ startdate.month.11 = November
 startdate.month.12 = Dezember
 lib.go_on = Weiter, wo du aufgehört hast
 lib.all_subjects = Alle Fächer
+today.tomorrow = Morgen
