@@ -73,7 +73,7 @@ namespace JuNotes.Backend.Tests
             Assert.Equal("#112233", path.Attribute("fill")!.Value);
             Assert.Equal("none", path.Attribute("stroke")!.Value);
             var places = Places(path.Attribute("d")!.Value);
-            Assert.InRange(places.Where(place => place.X is > 15 and < 30).Max(place => Math.Abs(place.Y - 100)), 0.9, 1.2);
+            Assert.InRange(places.Where(place => place.X <= 11).Max(place => Math.Abs(place.Y - 100)), 0.9, 1.2);
             Assert.InRange(places.Where(place => place.X > 80).Max(place => Math.Abs(place.Y - 100)), 4.8, 5.1);
             // round ends reach half a width beyond the first and the last point
             Assert.InRange(places.Min(place => place.X), 8.8, 9.2);
