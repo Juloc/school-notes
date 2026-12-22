@@ -5,8 +5,8 @@ namespace JuNotes.Frontend.Pages.Library
 {
     /// <summary>
     /// The start page "Mein Schultag" (the owner-approved draft): the date and one sentence about the day, today's lessons (else the next school day's) with the notebook of each beside the next test with what to learn for it (one above the other on a
-    /// phone), the notebooks to go on with, all subjects, and a row to the shared notebooks when there are any (the loose ones have their place in the menu). Without a timetable, and for who does not get it, the page starts
-    /// with the notebooks. Only their own rows and live shares (ReadLibrary). Read only; works without script (PAGE-01).
+    /// phone), the notebooks to go on with, all subjects, and a row to the shared notebooks when there are any (the loose ones have their place in the menu). Without a timetable the page starts
+    /// with the notebooks, and an empty one leads to where it is connected. Only their own rows and live shares (ReadLibrary). Read only; works without script (PAGE-01).
     /// </summary>
     // Budget: one service call; it is an Execute service (it goes through the app's old readers, which open their own connection), so PERF-02 asks the page to say so.
     [Page("/", Perm.Read)]
@@ -32,9 +32,14 @@ namespace JuNotes.Frontend.Pages.Library
             page.TitleOf(date).WithoutHead();
             page.Add(DayHead.Of(date, _start.Today is { } day ? words.Sentence(day) : null));
 
-            if (_start.GoOn.Count == 0 && _start.Subjects.Count == 0 && _start.SharedTotal == 0 && _start.LooseTotal == 0)
+            if (_start.Today is null && _start.GoOn.Count == 0 && _start.Subjects.Count == 0 && _start.SharedTotal == 0 && _start.LooseTotal == 0)
             {
                 page.Add(new EmptyState(Ic.Book, "lib.empty.title", "lib.empty.text", "/devices", "lib.empty_action", Ic.Phone));
+                if (!_start.HasTimetable)
+                {
+                    page.Add(new Card(null, new RowList([new ListRow(new Lead(Ic.Calendar), new T("lib.timetable"), new T("lib.timetable_sub")) { Href = "/settings/timetable" }])) { Flush = true });
+                }
+
                 page.Add(SyncLine());
                 return;
             }

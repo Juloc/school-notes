@@ -66,6 +66,8 @@ builder.AddBase(new BaseAppOptions("notes", "School Notes", typeof(Program).Asse
         new("/loose", "nav.loose", "file", Perm.Read),
         new("/devices", "nav.devices", "phone", Perm.Read),
         new("/settings", "settings.title", "sliders", Permissions.Session, Foot: true),
+        // the person's own timetable from Untis, an area of the settings (no place of the menu)
+        new("/settings/timetable", "school.title", "calendar", Perm.Read, SettingsGroup: "settings.group.person", SubKey: "settings.sub.timetable"),
     ],
     // The one table of roles and permissions (SEC-03). "admin" holds every permission and names none. A child's role has no notes.ai, so the owner can keep the AI away (DECISIONS 13).
     // The ids "admin" and "member" are kept, so people keep their role.
