@@ -26,7 +26,10 @@ public struct StrokePoint: Sendable, Codable, Equatable {
     public var opacity: Double
     public var secondaryScale: Double
 
-    public init(x: Double, y: Double, pressure: Double = 1, altitude: Double = .pi / 2, azimuth: Double = 0, roll: Double = 0, time: Double = 0, width: Double? = nil, height: Double? = nil, opacity: Double = 1, secondaryScale: Double = 1) {
+    /// The Pencil held upright, as it is written (three decimals), so a stroke that was saved and read again is equal to the one it was.
+    public static let upright = 1.571
+
+    public init(x: Double, y: Double, pressure: Double = 1, altitude: Double = StrokePoint.upright, azimuth: Double = 0, roll: Double = 0, time: Double = 0, width: Double? = nil, height: Double? = nil, opacity: Double = 1, secondaryScale: Double = 1) {
         self.x = x
         self.y = y
         self.pressure = pressure
