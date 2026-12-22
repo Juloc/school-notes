@@ -157,7 +157,7 @@ namespace JuNotes.Backend.Tests
 
             var path = Assert.Single(svg.Descendants(), node => node.Name.LocalName == "path");
             var d = path.Attribute("d")!.Value;
-            Assert.StartsWith("M1 2l", d, StringComparison.Ordinal);
+            Assert.StartsWith("M1 2c", d, StringComparison.Ordinal);
             Assert.Contains("c", d, StringComparison.Ordinal);
             Assert.Equal((20.0, 0.0), InkPainterTests.End(d));
             Assert.Equal("#112233", path.Attribute("stroke")!.Value);
