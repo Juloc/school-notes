@@ -19,6 +19,9 @@ namespace JuNotes.Backend.Library
         // how many small pieces all sharp turns of one stroke may take, and when a piece is small enough to be one
         private const int MaxSplits = 4000;
         private const double SmallPiece = 1.2;
+        // below this half width a fold of the inner side is too small to see, and a cap needs only one curve up to the second
+        private const double FineNib = 0.8;
+        private const double SmallNib = 4;
         // a quarter circle as one Bezier curve
         private const double Kappa = 0.5523;
 
@@ -229,7 +232,8 @@ namespace JuNotes.Backend.Library
                     var chord = (piece.P3 - piece.P0).Length;
                     var radius = Math.Max(piece.Start.Along, piece.End.Along);
                     // the inner side would fold back over itself when the curve turns tighter than the nib is wide
-                    var bend = turn * radius > 0.9 * chord || turn > 0.7 || Dot(piece.C1 - piece.P0, piece.P3 - piece.P0) < 0 || Dot(piece.P3 - piece.C2, piece.P3 - piece.P0) < 0;
+                    var bend = radius > FineNib
+                        && (turn * radius > 0.9 * chord || turn > 0.7 || Dot(piece.C1 - piece.P0, piece.P3 - piece.P0) < 0 || Dot(piece.P3 - piece.C2, piece.P3 - piece.P0) < 0);
                     if (!bend)
                     {
                         run.Add(piece);
@@ -327,6 +331,14 @@ namespace JuNotes.Backend.Library
         private static void Cap(PathWriter path, V at, Pen pen, V side)
         {
             var from = pen.Toward(side);
+            if (pen.Along <= SmallNib)
+            {
+                // one curve for the half: its handles reach four thirds of the radius forward
+                var forward = new V(from.Y, -from.X) * (4.0 / 3);
+                path.Curve(at + pen.Of(from + forward), at + pen.Of(forward - from), at + pen.Of(-from));
+                return;
+            }
+
             for (var quarter = 0; quarter < 2; quarter++)
             {
                 var to = new V(from.Y, -from.X);

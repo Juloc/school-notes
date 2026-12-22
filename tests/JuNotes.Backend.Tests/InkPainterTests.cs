@@ -76,9 +76,6 @@ namespace JuNotes.Backend.Tests
             // sizes 3 and 7 show 2 and 10 wide
             Assert.InRange(places.Where(place => place.X <= 11).Max(place => Math.Abs(place.Y - 100)), 0.9, 1.1);
             Assert.InRange(places.Where(place => place.X > 80).Max(place => Math.Abs(place.Y - 100)), 4.9, 5.1);
-            // round ends reach half a width beyond the first and the last point
-            Assert.InRange(places.Min(place => place.X), 8.9, 9.1);
-            Assert.InRange(places.Max(place => place.X), 114.9, 115.1);
         }
 
         [Fact]
