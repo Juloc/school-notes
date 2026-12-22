@@ -58,11 +58,17 @@ namespace JuNotes.Backend.Tests
 
             public HttpClient BClient { get; }
 
-            public static async Task<Scene> StartAsync()
+            // trustedProxy: the reverse proxy the server is told to believe (BASE_PROXY_TRUSTED).
+            public static async Task<Scene> StartAsync(string? trustedProxy = null)
             {
                 var database = await TestDatabase.CreateAsync();
                 var fake = new FakeCodex("exit 0");
                 var host = new AdminHost(database, fake.Executable);
+                if (trustedProxy is not null)
+                {
+                    host.Settings["BASE_PROXY_TRUSTED"] = trustedProxy;
+                }
+
                 var (a, aClient) = await host.SignedInPersonAsync();
                 var (b, bClient) = await host.SignedInPersonAsync("member");
                 return new Scene(host, database, fake, a, aClient, b, bClient);
@@ -479,16 +485,18 @@ namespace JuNotes.Backend.Tests
         [RequiresDatabaseFact]
         public async Task Pairing_is_refused_over_http_with_the_code_left_unspent_unless_a_trusted_proxy_says_https_or_it_is_localhost()
         {
-            await using var scene = await Scene.StartAsync();
+            await using var scene = await Scene.StartAsync(trustedProxy: "10.0.0.5");
             var code = await Scene.MakeCodeAsync(scene.AClient);
             var outside = new Uri("http://notes.example/api/v1/pair");
 
             // Plain http under another name: refused. A proxy that is not trusted (a public address) saying https changes nothing.
             Assert.Equal(HttpStatusCode.Unauthorized, (await scene.RedeemAsync(code, uri: outside, remote: "203.0.113.10")).StatusCode);
             Assert.Equal(HttpStatusCode.Unauthorized, (await scene.RedeemAsync(code, uri: outside, remote: "203.0.113.10", forwardedProto: "https")).StatusCode);
+            // A private address is not believed just for being private: only the proxy the server was told about.
+            Assert.Equal(HttpStatusCode.Unauthorized, (await scene.RedeemAsync(code, uri: outside, remote: "10.0.0.6", forwardedProto: "https")).StatusCode);
             Assert.Equal(1, await scene.CountAsync("pairing_codes"));
 
-            // The same header from a proxy the server believes (a private address): https.
+            // The same header from the proxy the server believes: https.
             Assert.Equal(HttpStatusCode.OK, (await scene.RedeemAsync(code, uri: outside, remote: "10.0.0.5", forwardedProto: "https")).StatusCode);
 
             // localhost itself (development): allowed, but not under that name from a far address.
