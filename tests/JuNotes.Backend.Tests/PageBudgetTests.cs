@@ -21,6 +21,7 @@ namespace JuNotes.Backend.Tests
         private static readonly Guid Subject = Guid.Parse("70000000-0000-0000-0000-000000000001");
         private static readonly Guid Big = Guid.Parse("70000000-0000-0000-0000-000000000002");
         private static readonly Guid SomePage = Guid.Parse("70000000-0000-0000-0000-000000000003");
+        private static readonly Guid SomeTask = Guid.Parse("70000000-0000-0000-0000-000000000004");
 
         [RequiresDatabaseFact]
         public async Task Every_page_keeps_its_budgets_with_thousands_of_notebooks_and_pages_behind_it()
@@ -30,7 +31,7 @@ namespace JuNotes.Backend.Tests
                 .Where(attribute => attribute is not null && !attribute.Route.Contains('{') && !attribute.IsPublic)
                 .Select(attribute => attribute!.Route).Distinct().Order().ToList();
             Assert.NotEmpty(routes);
-            routes.AddRange(["/search?q=Heft", $"/subjects/{Subject}", $"/notebooks/{Big}", $"/notebooks/{Big}?after={Guid.Empty}", $"/pages/{SomePage}"]);
+            routes.AddRange(["/search?q=Heft", $"/subjects/{Subject}", $"/notebooks/{Big}", $"/notebooks/{Big}?after={Guid.Empty}", $"/pages/{SomePage}", "/tasks?view=week", "/tasks?view=subjects", "/tasks?view=list&by=subject&done=1", $"/tasks/{SomeTask}", $"/tasks/{SomeTask}/edit"]);
 
             var database = await TestDatabase.CreateAsync();
             using var fake = new FakeCodex("exit 0");
@@ -90,6 +91,11 @@ namespace JuNotes.Backend.Tests
                 select 'page', case when g = 1 then $4 else gen_random_uuid() end, $3, jsonb_build_object('sort', lpad(g::text, 6, '0'), 'recognizedText', 'Heft Seite ' || g), false,
                        (select coalesce(max(seq), 0) from entities) + g, $1
                   from generate_series(1, 2000) g;
+                insert into entities (kind, id, parent_id, payload, deleted, seq, owner_id)
+                select 'task', case when g = 1 then $5 else gen_random_uuid() end, null,
+                       jsonb_build_object('title', 'Aufgabe ' || g, 'kind', 'homework', 'subject', $2::text, 'due', to_char(current_date + (g % 30), 'YYYY-MM-DD'), 'steps', '[]'::jsonb), false,
+                       (select coalesce(max(seq), 0) from entities) + g, $1
+                  from generate_series(1, 300) g;
                 """;
             // positional parameters ($1) are sent as a prepared statement, which takes one statement: one command for each
             foreach (var statement in sql.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
@@ -99,6 +105,7 @@ namespace JuNotes.Backend.Tests
                 command.Parameters.Add(new NpgsqlParameter { Value = Subject });
                 command.Parameters.Add(new NpgsqlParameter { Value = Big });
                 command.Parameters.Add(new NpgsqlParameter { Value = SomePage });
+                command.Parameters.Add(new NpgsqlParameter { Value = SomeTask });
                 await command.ExecuteNonQueryAsync();
             }
         }

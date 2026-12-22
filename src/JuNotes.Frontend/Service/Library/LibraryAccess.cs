@@ -86,16 +86,14 @@ namespace JuNotes.Frontend.Service.Library
         /// <summary>Whether a notebook of this owner holds data about children: it is marked itself, or the folder it lies in, or a folder above that (the mark of the iPad, <c>sensitive</c>, travels in the rows).</summary>
         public async Task<bool> ChildrenDataAsync(Guid owner, NotebookInfo notebook, CancellationToken ct) => ChildrenData(await libraries.Of(owner).SubjectsAsync(ct), notebook);
 
-        private static bool ChildrenData(IReadOnlyList<SubjectInfo> subjects, NotebookInfo notebook)
-        {
-            if (notebook.Sensitive)
-            {
-                return true;
-            }
+        private static bool ChildrenData(IReadOnlyList<SubjectInfo> subjects, NotebookInfo notebook) => notebook.Sensitive || SensitiveFolder(subjects, notebook.SubjectId);
 
+        /// <summary>Whether this folder, or one above it, is marked as holding data about children.</summary>
+        public static bool SensitiveFolder(IReadOnlyList<SubjectInfo> subjects, Guid? folder)
+        {
             var byId = subjects.ToDictionary(subject => subject.Id);
             var seen = new HashSet<Guid>();
-            for (var at = notebook.SubjectId; at is { } id && byId.TryGetValue(id, out var subject) && seen.Add(id); at = subject.ParentId)
+            for (var at = folder; at is { } id && byId.TryGetValue(id, out var subject) && seen.Add(id); at = subject.ParentId)
             {
                 if (subject.Sensitive)
                 {

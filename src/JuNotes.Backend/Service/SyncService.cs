@@ -124,7 +124,7 @@ namespace JuNotes.Backend.Service
 
             // Seq is the highest seq among this person's own rows (a frozen field of the answer, the iPad does not use it: it takes the cursor of the pull). It is not the cursor of the pull.
             long seq;
-            await using (var latest = new NpgsqlCommand("select coalesce(max(seq), 0) from entities where owner_id is not distinct from $1", connection, transaction))
+            await using (var latest = new NpgsqlCommand("select coalesce(max(seq), 0) from entities where owner_id is not distinct from $1 and kind <> 'task'", connection, transaction))
             {
                 latest.Parameters.Add(new NpgsqlParameter { Value = (object?)owner?.Id ?? DBNull.Value, NpgsqlDbType = NpgsqlDbType.Uuid });
                 seq = (long)(await latest.ExecuteScalarAsync(ct))!;
@@ -136,6 +136,7 @@ namespace JuNotes.Backend.Service
 
         public Task<PullResponse> PullAsync(long since, int limit, CancellationToken ct) => PullAsync(since, limit, null, ct);
 
+        // Tasks (kind task) are never given: the iPad app does not know the kind yet.
         // With a person, what is theirs and the notebooks shared with them (PLAN-1.0 H1); without one (no account yet) everything, which is all there is.
         // A shared notebook comes as the notebook, its pages and what lies on them, rows that stay the owner's: the root row is changed on its way (it hangs at the top and says
         // who shared it and whether she may write), everything else is as the owner has it. Sharing gives the rows a new place in the order
@@ -176,7 +177,7 @@ namespace JuNotes.Backend.Service
             return new PullResponse(records, records.Count == 0 ? since : records[^1].Seq, more);
         }
 
-        private const string OwnPull = "select kind, id, parent_id, payload::text, deleted, seq, null::text, null::text from entities where seq > $1 and owner_id is not distinct from $3 order by seq limit $2";
+        private const string OwnPull = "select kind, id, parent_id, payload::text, deleted, seq, null::text, null::text from entities where seq > $1 and owner_id is not distinct from $3 and kind <> 'task' order by seq limit $2";
 
         // Own rows; the root, the pages and what lies on the pages of the notebooks shared with the person (the owner has to be active, the share live); the pages that left such a notebook
         // (one deletion each, at the place where they left); the notebooks taken back.
@@ -186,7 +187,7 @@ namespace JuNotes.Backend.Service
                 from shares s join users u on u.id = s.owner_id and u.state = 'active'
                 where s.recipient_id = $3 and s.revoked_at is null)
             select kind, id, parent_id, payload::text, deleted, seq, mode, owner_name from (
-                select kind, id, parent_id, payload, deleted, seq, null::text as mode, null::text as owner_name from entities where seq > $1 and owner_id = $3
+                select kind, id, parent_id, payload, deleted, seq, null::text as mode, null::text as owner_name from entities where seq > $1 and owner_id = $3 and kind <> 'task'
               union all
                 select e.kind, e.id, e.parent_id, e.payload, e.deleted, e.seq, m.mode, m.owner_name
                 from shared m join entities e on e.kind = 'notebook' and e.id = m.notebook_id and e.owner_id = m.owner_id and e.seq > $1

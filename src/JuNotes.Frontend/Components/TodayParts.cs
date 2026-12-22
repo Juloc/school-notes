@@ -50,7 +50,7 @@ namespace JuNotes.Frontend
         public string ComingDay(DateTimeOffset at) => Day(at).DayNumber == Day(now).DayNumber + 1 ? Get("today.tomorrow") : Heading(at);
 
         /// <summary>"Freitag, 8. Januar, 9:00 Uhr".</summary>
-        public string TestAt(DateTimeOffset at) => Get("today.test_at", ("date", Heading(at)), ("time", TimeZoneInfo.ConvertTime(at, zone).ToString("H:mm", CultureInfo.InvariantCulture)));
+        public string TestAt(DateTimeOffset at, bool withTime = true) => !withTime ? Heading(at) : Get("today.test_at", ("date", Heading(at)), ("time", TimeZoneInfo.ConvertTime(at, zone).ToString("H:mm", CultureInfo.InvariantCulture)));
 
         /// <summary>A day that has been: "heute", "gestern", the weekday within the last week, else "16. Dezember" (with the year when it is another one).</summary>
         public string Since(DateTimeOffset at)
@@ -166,7 +166,7 @@ namespace JuNotes.Frontend
                 var days => words.Get("today.in_days", ("n", days.ToString(CultureInfo.InvariantCulture))),
             };
             var href = test.SubjectId is { } subject ? "/subjects/" + subject.ToString("D") : null;
-            return new NumberStrip("today.next_test", new NumberBox(Ic.Calendar, count, "today.next_test", href) { LabelText = test.Title, Sub = words.TestAt(test.Start), ShowIcon = true }) { Many = true, Raised = true };
+            return new NumberStrip("today.next_test", new NumberBox(Ic.Calendar, count, "today.next_test", href) { LabelText = test.Title, Sub = words.TestAt(test.Start, test.HasTime), ShowIcon = true }) { Many = true, Raised = true };
         }
     }
 

@@ -2,6 +2,8 @@ using Base.Core;
 using Base.Service;
 using JuNotes.Backend.Library;
 using JuNotes.Backend.School;
+using JuNotes.Backend.Tasks;
+using JuNotes.Frontend.Service.Tasks;
 using JuNotes.Frontend.Admin;
 
 namespace JuNotes.Frontend.Service.Library
@@ -19,7 +21,11 @@ namespace JuNotes.Frontend.Service.Library
     public sealed record LessonCard(string Title, DateTimeOffset Start, DateTimeOffset End, string? Location, LessonState State, Guid? SubjectId, NotebookLink? Notebook);
 
     /// <summary>The next test: <c>CardsDue</c> are the flashcards of its subject that are due today.</summary>
-    public sealed record TestCard(string Title, DateTimeOffset Start, int DaysLeft, Guid? SubjectId, NotebookLink? Notebook, int CardsDue);
+    public sealed record TestCard(string Title, DateTimeOffset Start, int DaysLeft, Guid? SubjectId, NotebookLink? Notebook, int CardsDue)
+    {
+        /// <summary>False for a task of the kind test without a time: only the day is said.</summary>
+        public bool HasTime { get; init; } = true;
+    }
 
     /// <summary>
     /// The school day for one person: where today stands (<c>Now</c>, <c>Next</c> and <c>OffAhead</c> for the sentence), the next test, and the lessons to show: today's, or, once nothing of today is left, those of the next
@@ -38,6 +44,14 @@ namespace JuNotes.Frontend.Service.Library
     {
         /// <summary>Whether the person has events or a connection of their own; without, an empty start page leads to where it is connected.</summary>
         public bool HasTimetable { get; init; }
+
+        /// <summary>The nearer of the next test of the timetable and of the person's tasks.</summary>
+        public TestCard? Test { get; init; }
+
+        /// <summary>The person's open tasks due today or late, then the next three.</summary>
+        public IReadOnlyList<TaskItem> Todo { get; init; } = [];
+
+        public IReadOnlyList<SubjectInfo> Folders { get; init; } = [];
     }
 
     /// <summary>
@@ -51,6 +65,12 @@ namespace JuNotes.Frontend.Service.Library
     internal sealed class ReadLibrary(LibraryAccess access, DeviceStore devices, SchoolStore school, UntisStore untis, SchoolOptions options, TimeProvider time) : Service<None, LibraryStart>
     {
         public const int GoOn = 8;
+
+        /// <summary>How many tasks still to come the card "Zu erledigen" shows after those due today or late.</summary>
+        public const int Next = 3;
+
+        /// <summary>The most it shows of those due today or late.</summary>
+        public const int Now = 10;
 
         /// <summary>How far ahead the next test is looked for.</summary>
         public const int TestDays = 90;
@@ -82,8 +102,28 @@ namespace JuNotes.Frontend.Service.Library
                 Covers = [.. open.Where(notebook => notebook.SubjectId == subject.Id).Take(3).Select(notebook => notebook.Id)],
             }).ToList();
 
+            var tasks = (await reader.TasksAsync(c.Ct)).Where(task => !task.Done).OrderBy(task => task.Due).ThenBy(task => task.Time).ThenBy(task => task.Title, StringComparer.CurrentCultureIgnoreCase).ToList();
+            var day = TaskDates.Today(now, zone);
+            var todo = tasks.Where(task => task.Due <= day).Take(Now).Concat(tasks.Where(task => task.Due > day).Take(Next)).ToList();
+            var test = today?.NextTest;
+            if (tasks.FirstOrDefault(task => task.Kind == TaskKinds.Test && task.Due >= day && task.Due.DayNumber - day.DayNumber < TestDays) is { } written
+                && (test is null || written.Due.DayNumber - day.DayNumber < test.DaysLeft))
+            {
+                test = await TestOfAsync(reader, written, open, day, now, zone, c.Ct);
+            }
+
             var list = await devices.ListAsync(c.UserId, c.Ct);
-            return new LibraryStart(goOn, cards, own.Count - inSubject.Count, shared.Count, list.Max(device => device.LastSeen), today, now, zone) { HasTimetable = connected };
+            return new LibraryStart(goOn, cards, own.Count - inSubject.Count, shared.Count, list.Max(device => device.LastSeen), today, now, zone) { HasTimetable = connected, Test = test, Todo = todo, Folders = everything };
+        }
+
+        // A test the person wrote down as a task, as the card of the start page shows it.
+        private static async Task<TestCard> TestOfAsync(LibraryReader reader, TaskItem task, List<NotebookCard> open, DateOnly today, DateTimeOffset now, TimeZoneInfo zone, CancellationToken ct)
+        {
+            var local = task.Due.ToDateTime(task.Time ?? TimeOnly.MinValue);
+            var start = new DateTimeOffset(local, zone.GetUtcOffset(local));
+            var notebook = task.Subject is { } id && open.FirstOrDefault(item => item.SubjectId == id) is { } found ? new NotebookLink(found.Id, found.Title, found.Pages) : null;
+            var due = task.Subject is null ? 0 : (await reader.CardsAsync(ct)).Count(card => card.SubjectId == task.Subject && CardDue.IsDue(card.Due, now, zone));
+            return new TestCard(task.Title, start, task.Due.DayNumber - today.DayNumber, task.Subject, notebook, due) { HasTime = task.Time is not null };
         }
 
         // The person's timetable, matched to their subjects and to their own notebooks that can be opened (changed last first) only; null without any event.
@@ -98,8 +138,7 @@ namespace JuNotes.Frontend.Service.Library
             }
 
             var timetable = new Timetable(events, zone);
-            // by the lesson's name, else by its short code
-            Guid? SubjectOf(StoredEvent item) => (SubjectMatcher.Match(item.Summary, subjects) ?? (item.Code is { } code ? SubjectMatcher.Match(code, subjects) : null))?.Id;
+            Guid? SubjectOf(StoredEvent item) => SubjectMatcher.Match(item, subjects)?.Id;
 
             NotebookLink? NotebookOf(Guid? subject) => subject is { } id && open.FirstOrDefault(notebook => notebook.SubjectId == id) is { } found ? new NotebookLink(found.Id, found.Title, found.Pages) : null;
 

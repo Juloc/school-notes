@@ -13,7 +13,7 @@ namespace JuNotes.Backend.School
     /// <summary>What one fetch brought. A part that is null was not asked for (or not allowed) and stays as it is.</summary>
     public sealed record UntisData(IReadOnlyList<IcsEvent> Events, IReadOnlyList<StoredHomework>? Homework, IReadOnlyList<StoredExam>? Exams, IReadOnlyList<StoredMessage>? Messages);
 
-    /// <summary>The rows of Untis (database/migrations/0018_untis.sql). Every statement names the owner. The person's data is read through <see cref="SchoolStore"/>.</summary>
+    /// <summary>The rows of Untis (database/migrations/0019_untis.sql). Every statement names the owner. The person's data is read through <see cref="SchoolStore"/>.</summary>
     public sealed class UntisStore(NpgsqlDataSource dataSource)
     {
         private const string Columns = "c.owner_id, c.server, c.school, c.user_name, c.key_sealed, c.element_id, c.element_type, c.connected_at, c.last_attempt, c.last_success, c.last_error, c.failures, c.next_try, c.next_kind, c.shift_seconds";

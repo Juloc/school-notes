@@ -1,3 +1,5 @@
+using JuNotes.Backend.Library;
+
 namespace JuNotes.Backend.School
 {
     /// <summary>
@@ -29,6 +31,29 @@ namespace JuNotes.Backend.School
         /// <summary>The lessons of the first day after the day of <paramref name="at"/> that has any; empty when none is planned. Web only.</summary>
         public IReadOnlyList<StoredEvent> NextLessonDay(DateTimeOffset at) =>
             ordered.FirstOrDefault(item => !item.AllDay && DayOf(item.Start) > DayOf(at)) is { } first ? Lessons(first.Start) : [];
+
+        /// <summary>
+        /// For each of the subjects the first day after the day of <paramref name="at"/> that has a lesson of it which takes place (matched by <see cref="SubjectMatcher"/>: the lesson's title, else its short code). Web only.
+        /// </summary>
+        public IReadOnlyDictionary<Guid, DateOnly> NextLessonDays(IReadOnlyList<SubjectInfo> subjects, DateTimeOffset at)
+        {
+            var result = new Dictionary<Guid, DateOnly>();
+            var matched = new Dictionary<(string, string?), Guid?>();
+            foreach (var item in ordered.Where(item => !item.AllDay && !item.Cancelled && DayOf(item.Start) > DayOf(at)))
+            {
+                if (!matched.TryGetValue((item.Summary, item.Code), out var subject))
+                {
+                    matched[(item.Summary, item.Code)] = subject = SubjectMatcher.Match(item, subjects)?.Id;
+                }
+
+                if (subject is { } id)
+                {
+                    result.TryAdd(id, DayOf(item.Start));
+                }
+            }
+
+            return result;
+        }
 
         /// <summary>The lesson running at <paramref name="at"/>, if it has not been cancelled.</summary>
         public StoredEvent? Current(DateTimeOffset at) => ordered.FirstOrDefault(item => !item.AllDay && !item.Cancelled && item.Start <= at && at < item.End);

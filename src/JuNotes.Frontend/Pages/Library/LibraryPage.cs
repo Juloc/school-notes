@@ -32,7 +32,7 @@ namespace JuNotes.Frontend.Pages.Library
             page.TitleOf(date).WithoutHead();
             page.Add(DayHead.Of(date, _start.Today is { } day ? words.Sentence(day) : null));
 
-            if (_start.Today is null && _start.GoOn.Count == 0 && _start.Subjects.Count == 0 && _start.SharedTotal == 0 && _start.LooseTotal == 0)
+            if (_start.Today is null && _start.GoOn.Count == 0 && _start.Subjects.Count == 0 && _start.SharedTotal == 0 && _start.LooseTotal == 0 && _start.Todo.Count == 0 && _start.Test is null)
             {
                 page.Add(new EmptyState(Ic.Book, "lib.empty.title", "lib.empty.text", "/devices", "lib.empty_action", Ic.Phone));
                 if (!_start.HasTimetable)
@@ -46,12 +46,25 @@ namespace JuNotes.Frontend.Pages.Library
 
             // the lessons beside the test on a wide screen, above it on a phone
             var lessons = _start.Today is { Lessons.Count: > 0 } today ? Lessons(today, words) : null;
-            var test = _start.Today?.NextTest is { } next ? TestPanel.Of(next, words) : null;
-            if (lessons is not null && test is not null)
+            var side = new List<IComponent>();
+            if (_start.Todo.Count > 0)
             {
-                page.Add(new PanelRow((3, lessons), (2, test)));
+                var todo = new TaskWords(words, words.Day(_start.Now));
+                side.Add(new Card("task.todo", new RowList([.. _start.Todo.Select(task => (IComponent)new TaskRow(task, todo, _start.Folders, "/"))])) { Action = new QuietLink("/tasks", "task.all") });
             }
-            else if ((lessons ?? test) is { } only)
+
+            if (_start.Test is { } next)
+            {
+                side.Add(TestPanel.Of(next, words));
+            }
+
+            var beside = side.Count == 0 ? null : side.Count == 1 ? side[0] : new El(Tag.Div, [.. side]).Class("stack");
+            if (lessons is not null && beside is not null)
+            {
+                // each in a column of its own, so the card of the lessons is not stretched to the height of the tasks beside it
+                page.Add(new PanelRow((3, new El(Tag.Div, lessons).Class("stack")), (2, beside)));
+            }
+            else if ((lessons ?? beside) is { } only)
             {
                 page.Add(only);
             }
