@@ -3,6 +3,8 @@
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <InternalsVisibleTo Include="JuNotes.Backend.Tests" />
     <ProjectReference Include="../JuNotes.Integrations/JuNotes.Integrations.csproj" />
+    <!-- the base's one-time codes (Totp, Base32) and its sealing of a row's secret (RowSecret), for the timetable of a person -->
+    <ProjectReference Include="../../base/src/Base.Accounts/Base.Accounts.csproj" />
     <EmbeddedResource Include="../../database/Schema.sql" LogicalName="JuNotes.Database.Schema.sql" />
     <EmbeddedResource Include="../../database/migrations/*.sql" LogicalName="JuNotes.Database.Migrations.%(Filename)%(Extension)" />
   </ItemGroup>

@@ -387,7 +387,7 @@ namespace JuNotes.Backend.Tests
         // ---------- what the server holds once for everybody ----------
 
         [RequiresDatabaseFact]
-        public async Task The_AI_the_school_feed_and_the_archive_are_not_for_the_device_of_an_ordinary_member_but_for_the_shared_token_the_pinned_person_and_administrators()
+        public async Task The_AI_the_school_news_and_the_archive_are_not_for_the_device_of_an_ordinary_member_but_for_the_shared_token_the_pinned_person_and_administrators()
         {
             await using var scene = await Scene.StartAsync();
             var (second, _) = await scene.Host.SignedInPersonAsync();
@@ -399,7 +399,7 @@ namespace JuNotes.Backend.Tests
             var paths = new[]
             {
                 (HttpMethod.Get, "/api/v1/ai/profiles"), (HttpMethod.Post, "/api/v1/ai/quiz"), (HttpMethod.Post, "/api/v1/ai/anything"), (HttpMethod.Get, "/api/v1/school/status"),
-                (HttpMethod.Get, "/api/v1/school/calendar"), (HttpMethod.Get, "/api/v1/school/news"), (HttpMethod.Get, "/api/v1/export/status"), (HttpMethod.Post, "/api/v1/export/paperless?title=x"),
+                (HttpMethod.Get, "/api/v1/school/news"), (HttpMethod.Get, "/api/v1/export/status"), (HttpMethod.Post, "/api/v1/export/paperless?title=x"),
             };
 
             foreach (var (method, path) in paths)
@@ -411,6 +411,9 @@ namespace JuNotes.Backend.Tests
                     Assert.True(status != HttpStatusCode.Forbidden && status != HttpStatusCode.Unauthorized, $"{who} {method} {path}: {(int)status}");
                 }
             }
+
+            // The calendar is each person's own (the timetable of their connection), so a member's device reads it too; it holds nothing of anybody else.
+            Assert.Equal(HttpStatusCode.OK, await scene.StatusAsync(member, HttpMethod.Get, "/api/v1/school/calendar"));
 
             // What the app needs to sync is the member's as before.
             Assert.Equal(HttpStatusCode.OK, await scene.PullAsync(member));

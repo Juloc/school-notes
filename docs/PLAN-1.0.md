@@ -82,8 +82,8 @@ um, wenn darin keine Sitzung läuft (agent rules C-18).
 5. Schulname und Domain stehen nie in einem Repository (nur in der nicht eingecheckten `LOCAL.md`). Tests laufen gegen eine Attrappe, nie gegen den echten
    Dienst und nie mit echten Zugangsdaten.
 
-Der heutige WebUntis-Client (`src/JuNotes.Backend/School/UntisClient.cs`) mit einem Zugang für alle und dem Passwort in der Umgebung (`School__Untis__*`)
-verschwindet in dieser Form; bis Phase K bleibt er unangetastet und inaktiv.
+Der frühere WebUntis-Client mit einem Zugang für alle und dem Passwort in der Umgebung (`School__Untis__*`) ist weg; jede Person verbindet ihren eigenen
+Stundenplan mit dem Text des QR-Codes (ARCHITECTURE.md 8).
 
 ## Regeln für Einfachheit (gelten für jede Scheibe)
 
