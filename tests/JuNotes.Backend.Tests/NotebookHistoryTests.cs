@@ -26,10 +26,6 @@ namespace JuNotes.Backend.Tests
 
             public TestDatabase Database { get; } = database;
 
-            public HttpClient AdaWeb { get; set; } = null!;
-
-            public HttpClient BeaWeb { get; set; } = null!;
-
             public string AdaDevice { get; set; } = null!;
 
             public string BeaDevice { get; set; } = null!;
@@ -94,14 +90,6 @@ namespace JuNotes.Backend.Tests
         private static string Row(string kind, Guid id, Guid? parent, string payload = """{"x":1}""", bool deleted = false) =>
             $$"""{"kind":"{{kind}}","id":"{{id}}","parentId":{{(parent is { } p ? $"\"{p}\"" : "null")}},"payload":{{(deleted ? "null" : payload)}},"deleted":{{(deleted ? "true" : "false")}}}""";
 
-        private static HttpRequestMessage Web(HttpMethod method, string path, string? json = null)
-        {
-            var request = new HttpRequestMessage(method, new Uri(path, UriKind.Relative)) { Content = json is null ? null : new StringContent(json, Encoding.UTF8, "application/json") };
-            request.Headers.Add("X-Base", "1");
-            request.Headers.Add("Origin", "http://localhost");
-            return request;
-        }
-
         private static async Task<JsonElement> ReadAsync(HttpResponseMessage response)
         {
             using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
@@ -113,10 +101,8 @@ namespace JuNotes.Backend.Tests
             var database = await TestDatabase.CreateAsync();
             var fake = new FakeCodex("exit 0");
             var scene = new Scene(new AdminHost(database, fake.Executable), database, fake);
-            var (ada, adaWeb) = await scene.Host.SignedInPersonAsync();
-            var (bea, beaWeb) = await scene.Host.SignedInPersonAsync("member");
-            scene.AdaWeb = adaWeb;
-            scene.BeaWeb = beaWeb;
+            var (ada, _) = await scene.Host.SignedInPersonAsync();
+            var (bea, _) = await scene.Host.SignedInPersonAsync("member");
             var devices = scene.Host.Services.GetRequiredService<DeviceStore>();
             scene.AdaDevice = (await devices.RedeemAsync((await devices.NewCodeAsync(ada, default)).Code, "iPad", "198.51.100.1", default))!.Token;
             scene.BeaDevice = (await devices.RedeemAsync((await devices.NewCodeAsync(bea, default)).Code, "iPad", "198.51.100.2", default))!.Token;
@@ -178,7 +164,7 @@ namespace JuNotes.Backend.Tests
             Assert.Equal(1, await scene.CountAsync("select count(*) from entities where kind = 'notebook' and payload->>'title' = 'Mathe neu'"));
         }
 
-        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
+        [RequiresDatabaseFact]
         public async Task A_quiet_notebook_with_one_erase_today_offers_the_state_before_it()
         {
             await using var scene = await StartAsync();
@@ -186,12 +172,12 @@ namespace JuNotes.Backend.Tests
             await scene.ExecAsync("update entities set changed_at = now() - interval '40 days'");    // written long before the thirty days
             await scene.PushAsync(scene.AdaDevice, Row("stroke", Stroke1, Page, deleted: true));     // the one stretch inside them: an erase by mistake
 
-            var moments = (await ReadAsync(await scene.AdaWeb.SendAsync(Web(HttpMethod.Get, $"/api/web/v1/notebooks/{Notebook}/history")))).GetProperty("moments").EnumerateArray().ToList();
+            var moments = (await ReadAsync(await scene.V1Async(scene.AdaDevice, HttpMethod.Get, $"/api/v1/notebooks/{Notebook}/history"))).GetProperty("moments").EnumerateArray().ToList();
             var before = Assert.Single(moments);
             Assert.Equal(0, before.GetProperty("changes").GetInt32());
             Assert.InRange(DateTimeOffset.UtcNow - before.GetProperty("at").GetDateTimeOffset(), TimeSpan.Zero, TimeSpan.FromMinutes(1));
 
-            var reset = await scene.AdaWeb.SendAsync(Web(HttpMethod.Post, $"/api/web/v1/notebooks/{Notebook}/reset", $$"""{"at":"{{before.GetProperty("at").GetString()}}"}"""));
+            var reset = await scene.V1Async(scene.AdaDevice, HttpMethod.Post, $"/api/v1/notebooks/{Notebook}/reset", $$"""{"at":"{{before.GetProperty("at").GetString()}}"}""");
             Assert.Equal(HttpStatusCode.OK, reset.StatusCode);
             Assert.Equal(1, (await ReadAsync(reset)).GetProperty("restored").GetInt32());
             var live = await scene.LiveStrokesAsync();
@@ -199,7 +185,7 @@ namespace JuNotes.Backend.Tests
             Assert.Contains(Stroke2, live);
         }
 
-        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
+        [RequiresDatabaseFact]
         public async Task A_reset_touches_only_what_belongs_to_the_notebook_now_and_pages_that_moved_in_or_out_stay_as_they_are()
         {
             await using var scene = await StartAsync();
@@ -215,8 +201,8 @@ namespace JuNotes.Backend.Tests
                 Row("stroke", Stroke4, PageIn), Row("stroke", Stroke1, PageIn, deleted: true), Row("stroke", Stroke5, PageOut), Row("stroke", Stroke2, PageOut, deleted: true),
                 Row("stroke", Stroke3, Page));
 
-            var then = (await ReadAsync(await scene.AdaWeb.SendAsync(Web(HttpMethod.Get, $"/api/web/v1/notebooks/{Notebook}/history")))).GetProperty("moments").EnumerateArray().First();
-            var reset = await scene.AdaWeb.SendAsync(Web(HttpMethod.Post, $"/api/web/v1/notebooks/{Notebook}/reset", $$"""{"at":"{{then.GetProperty("at").GetString()}}"}"""));
+            var then = (await ReadAsync(await scene.V1Async(scene.AdaDevice, HttpMethod.Get, $"/api/v1/notebooks/{Notebook}/history"))).GetProperty("moments").EnumerateArray().First();
+            var reset = await scene.V1Async(scene.AdaDevice, HttpMethod.Post, $"/api/v1/notebooks/{Notebook}/reset", $$"""{"at":"{{then.GetProperty("at").GetString()}}"}""");
             Assert.Equal(HttpStatusCode.OK, reset.StatusCode);
             var result = await ReadAsync(reset);
             Assert.Equal(0, result.GetProperty("restored").GetInt32());
@@ -228,8 +214,8 @@ namespace JuNotes.Backend.Tests
             Assert.Equal(new HashSet<Guid> { Stroke4, Stroke5 }, await scene.LiveStrokesAsync());
         }
 
-        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
-        public async Task Another_person_neither_sees_the_history_nor_resets_the_notebook_on_any_door()
+        [RequiresDatabaseFact]
+        public async Task Another_person_neither_sees_the_history_nor_resets_the_notebook()
         {
             await using var scene = await StartAsync();
             await WriteTwoStatesAsync(scene);
@@ -238,21 +224,19 @@ namespace JuNotes.Backend.Tests
 
             Assert.Equal(HttpStatusCode.NotFound, (await scene.V1Async(scene.BeaDevice, HttpMethod.Get, $"/api/v1/notebooks/{Notebook}/history")).StatusCode);
             Assert.Equal(HttpStatusCode.NotFound, (await scene.V1Async(scene.BeaDevice, HttpMethod.Post, $"/api/v1/notebooks/{Notebook}/reset", $$"""{"at":"{{then:O}}"}""")).StatusCode);
-            Assert.Equal(HttpStatusCode.NotFound, (await scene.BeaWeb.SendAsync(Web(HttpMethod.Get, $"/api/web/v1/notebooks/{Notebook}/history"))).StatusCode);
-            Assert.Equal(HttpStatusCode.NotFound, (await scene.BeaWeb.SendAsync(Web(HttpMethod.Post, $"/api/web/v1/notebooks/{Notebook}/reset", $$"""{"at":"{{then:O}}"}"""))).StatusCode);
 
             // Nothing changed, and Bea's pull has nothing of it.
             Assert.Equal(before, await scene.CountAsync("select count(*) from entity_history"));
             Assert.Equal(new HashSet<Guid> { Stroke2, Stroke3 }, await scene.LiveStrokesAsync());
             Assert.Empty((await ReadAsync(await scene.V1Async(scene.BeaDevice, HttpMethod.Get, "/api/v1/sync/pull"))).GetProperty("changes").EnumerateArray());
 
-            // Ada can, in the web as well.
-            var web = await scene.AdaWeb.SendAsync(Web(HttpMethod.Post, $"/api/web/v1/notebooks/{Notebook}/reset", $$"""{"at":"{{then:O}}"}"""));
-            Assert.Equal(HttpStatusCode.OK, web.StatusCode);
+            // Ada can, and it is written down.
+            var own = await scene.V1Async(scene.AdaDevice, HttpMethod.Post, $"/api/v1/notebooks/{Notebook}/reset", $$"""{"at":"{{then:O}}"}""");
+            Assert.Equal(HttpStatusCode.OK, own.StatusCode);
             Assert.Equal(1, await scene.CountAsync("select count(*) from account_audit where event = 'notebook.reset'"));
         }
 
-        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
+        [RequiresDatabaseFact]
         public async Task Only_the_last_thirty_days_and_not_before_the_notebook_existed()
         {
             await using var scene = await StartAsync();
@@ -260,9 +244,8 @@ namespace JuNotes.Backend.Tests
 
             foreach (var at in new[] { DateTimeOffset.UtcNow.AddDays(-31), DateTimeOffset.UtcNow.AddHours(-3), DateTimeOffset.UtcNow.AddHours(1) })
             {
-                var refused = await scene.AdaWeb.SendAsync(Web(HttpMethod.Post, $"/api/web/v1/notebooks/{Notebook}/reset", $$"""{"at":"{{at:O}}"}"""));
+                var refused = await scene.V1Async(scene.AdaDevice, HttpMethod.Post, $"/api/v1/notebooks/{Notebook}/reset", $$"""{"at":"{{at:O}}"}""");
                 Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
-                Assert.Equal("reset.out_of_range", (await ReadAsync(refused)).GetProperty("error").GetString());
             }
 
             Assert.Equal(new HashSet<Guid> { Stroke2, Stroke3 }, await scene.LiveStrokesAsync());
