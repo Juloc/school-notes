@@ -17,7 +17,10 @@ namespace JuNotes.Frontend.Service.Library
     /// <summary>What the timetable says now. <c>Zone</c> is the school's: the times are shown in it.</summary>
     public sealed record TodayView(LessonCard? Now, LessonCard? Next, IReadOnlyList<LessonCard> Cancelled, TestCard? NextTest, DateOnly Day, TimeZoneInfo Zone);
 
-    public sealed record LibraryStart(IReadOnlyList<NotebookCard> Recent, IReadOnlyList<SubjectCard> Subjects, int LooseTotal, int SharedTotal, DateTimeOffset? LastSynced, TodayView? Today, int CardsDue);
+    /// <summary>A notebook used lately, with the name of the folder it lies in (null for a loose one).</summary>
+    public sealed record RecentCard(NotebookCard Notebook, string? SubjectName);
+
+    public sealed record LibraryStart(IReadOnlyList<RecentCard> Recent, IReadOnlyList<SubjectCard> Subjects, int LooseTotal, int SharedTotal, DateTimeOffset? LastSynced, TodayView? Today, int CardsDue);
 
     /// <summary>
     /// The start page: what the timetable says now, the cards due, the next test, the notebooks edited last, the subjects with the number of their notebooks, their last change and their next test, how many notebooks have no
@@ -53,7 +56,9 @@ namespace JuNotes.Frontend.Service.Library
             }
 
             var known = everything.Select(subject => subject.Id).ToHashSet();
-            var recent = own.OrderByDescending(notebook => notebook.Changed).ThenBy(notebook => notebook.Title, StringComparer.CurrentCultureIgnoreCase).Take(Recent).ToList();
+            var names = everything.ToDictionary(subject => subject.Id, subject => subject.Name);
+            var recent = own.OrderByDescending(notebook => notebook.Changed).ThenBy(notebook => notebook.Title, StringComparer.CurrentCultureIgnoreCase).Take(Recent)
+                .Select(notebook => new RecentCard(notebook, notebook.SubjectId is { } id && names.TryGetValue(id, out var name) ? name : null)).ToList();
             var cards = everything.Where(subject => subject.ParentId is null).Select(subject =>
             {
                 var inside = own.Where(notebook => notebook.SubjectId == subject.Id).ToList();

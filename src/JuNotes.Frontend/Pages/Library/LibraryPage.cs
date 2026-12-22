@@ -48,14 +48,12 @@ namespace JuNotes.Frontend.Pages.Library
             var main = new List<IComponent>();
             if (_start.Recent.Count > 0)
             {
-                main.Add(Heading("lib.recent"));
-                main.Add(new Shelf("lib.recent", _start.Recent.Select(CoverTile.Of)));
+                main.Add(new MediaRow([.. _start.Recent.Select(RecentTile)]) { TitleKey = "lib.recent" });
             }
 
             if (_start.Subjects.Count > 0)
             {
-                main.Add(Heading("lib.subjects"));
-                main.Add(new Card(null, new RowList(_start.Subjects.Select(SubjectRow))) { Flush = true });
+                main.Add(new Card("lib.subjects", new RowList(_start.Subjects.Select(SubjectRow))));
             }
 
             var more = new List<IComponent>();
@@ -111,6 +109,15 @@ namespace JuNotes.Frontend.Pages.Library
             }));
             return new Card(null, new RowList(rows)) { Flush = true };
         }
+
+        // A locked notebook (the Face ID lock of the iPad) shows its title and a lock, no picture of its cover.
+        private static MediaCard RecentTile(RecentCard recent) => new(recent.Notebook.Title, "/notebooks/" + recent.Notebook.Id.ToString("D"))
+        {
+            Image = recent.Notebook.Locked ? null : CoverTile.Thumb(recent.Notebook.Id),
+            Shape = MediaShape.Notebook,
+            KindIcon = recent.Notebook.Locked ? Ic.Lock : Ic.Book,
+            Kind = recent.SubjectName,
+        };
 
         private static ListRow SubjectRow(SubjectCard subject) => new(new Lead(subject.IsSubject ? Ic.Book : Ic.Folder, "f"), new Text(subject.Name), new SubjectLine(subject),
             subject.TestInDays is { } days ? [Badge.Of(new TestDays(days), BadgeKind.Wait)] : [])
