@@ -6,12 +6,15 @@ using JuNotes.Backend.Assets;
 using JuNotes.Backend.Data.Sync;
 using JuNotes.Backend.Library;
 using JuNotes.Backend.Service;
+using JuNotes.Frontend.Admin;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace JuNotes.Backend.Tests
 {
     // Sharing one notebook (milestone 3, slice 3c; PLAN-1.0 H). Three people: Ada owns the notebooks and shares, Bea is the person the notebook is shared with, Cleo is somebody
-    // else (and owns one file and one stray row that Ada's notebook must never make readable). Every path is asked of the one who must not get in as well.
+    // else (and owns one file and one stray row that Ada's notebook must never make readable). Every path is asked of the one who must not get in as well. There is no page for
+    // making a share: the tests make one with the store and read through the pages and file addresses. Reading through a share, the files of a shared notebook and the recipient's
+    // sync are tested in FileAnswerDatabaseTests, LibraryPagesTests and ShareSyncTests too.
     public class SharesTests
     {
         private static readonly Guid Subject = Guid.Parse("50000000-0000-0000-0000-000000000001");
@@ -33,13 +36,13 @@ namespace JuNotes.Backend.Tests
 
         private static byte[] Jpeg(byte tag) => [0xFF, 0xD8, 0xFF, 0xE0, 0, 16, (byte)'J', (byte)'F', (byte)'I', (byte)'F', 0, 1, tag, 0, 0, 1, 0, 1];
 
-        private static Uri Url(string path) => new("/api/web/v1" + path, UriKind.Relative);
+        private static Uri Url(string path) => new(path, UriKind.Relative);
 
         private static StringContent Json(string json) => new(json, Encoding.UTF8, "application/json");
 
         private static HttpRequestMessage Send(HttpMethod method, string path, string? json = null)
         {
-            var request = new HttpRequestMessage(method, Url(path)) { Content = json is null ? null : Json(json) };
+            var request = new HttpRequestMessage(method, Url("/api/web/v1" + path)) { Content = json is null ? null : Json(json) };
             request.Headers.Add("X-Base", "1");
             request.Headers.Add("Origin", "http://localhost");
             return request;
@@ -47,15 +50,13 @@ namespace JuNotes.Backend.Tests
 
         private static SyncChange Row(string kind, Guid id, Guid? parent, string json) => new(kind, id, parent, JsonElement.Parse(json), false);
 
-        private static Task<HttpResponseMessage> Get(HttpClient client, string path) => client.SendAsync(Send(HttpMethod.Get, path));
+        private static Task<HttpResponseMessage> Get(HttpClient client, string path) => client.GetAsync(Url(path));
 
-        private static async Task<JsonElement> ReadAsync(HttpResponseMessage response)
-        {
-            using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-            return document.RootElement.Clone();
-        }
+        private static async Task<HttpStatusCode> StatusAsync(HttpClient client, string path) => (await Get(client, path)).StatusCode;
 
-        private static string[] Ids(JsonElement list) => list.GetProperty("items").EnumerateArray().Select(item => item.GetProperty("id").GetString()!).ToArray();
+        private static Task<string> SharedListAsync(HttpClient client) => client.GetStringAsync(Url("/shared"));
+
+        private static string Link(Guid notebook) => $"href=\"/notebooks/{notebook}\"";
 
         private sealed class Scene : IAsyncDisposable
         {
@@ -138,11 +139,13 @@ namespace JuNotes.Backend.Tests
                 ]), AsAda, null, default);
             }
 
-            public async Task<Guid> ShareAsync(Guid notebook, Guid recipient, HttpClient? owner = null)
+            public ShareStore Shares => Host.Services.GetRequiredService<ShareStore>();
+
+            public async Task<Guid> ShareAsync(Guid notebook, Guid recipient)
             {
-                var response = await (owner ?? AdaClient).SendAsync(Send(HttpMethod.Post, $"/notebooks/{notebook}/shares", $$"""{"recipientId":"{{recipient}}"}"""));
-                Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-                return Guid.Parse((await ReadAsync(response)).GetProperty("id").GetString()!);
+                var (outcome, share) = await Shares.CreateAsync(Ada, notebook, recipient, ShareModes.Read, default);
+                Assert.Equal(ShareOutcome.Created, outcome);
+                return share!.Id;
             }
 
             public async Task<long> CountAsync(string table, string where = "true")
@@ -155,7 +158,7 @@ namespace JuNotes.Backend.Tests
             public static async Task<string> ReadingAsync(HttpClient client)
             {
                 var codes = new List<string>();
-                foreach (var path in new[] { $"/shared/notebooks/{Shared}", $"/shared/notebooks/{Shared}/pages", $"/shared/pages/{PageDrawn}", $"/shared/pages/{PageScan}", $"/shared/assets/{FileCover}", $"/shared/assets/{FileScan}", $"/shared/assets/{FilePicture}" })
+                foreach (var path in new[] { $"/notebooks/{Shared}", $"/pages/{PageDrawn}", $"/pages/{PageScan}", $"/files/pages/{PageDrawn}", $"/files/assets/{FileCover}", $"/files/assets/{FileScan}", $"/files/assets/{FilePicture}" })
                 {
                     codes.Add(((int)(await Get(client, path)).StatusCode).ToString(System.Globalization.CultureInfo.InvariantCulture));
                 }
@@ -166,7 +169,7 @@ namespace JuNotes.Backend.Tests
 
         // ---------- the names list ----------
 
-        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
+        [RequiresDatabaseFact]
         public async Task The_names_list_gives_name_and_id_of_the_other_active_people_and_nothing_else()
         {
             await using var scene = await Scene.StartAsync();
@@ -174,83 +177,32 @@ namespace JuNotes.Backend.Tests
             var blocked = await users.CreateAsync("blocked-" + Guid.NewGuid().ToString("N")[..6], "not-a-hash", "TESTSECRET", confirmed: true, recoveryHashes: [], roles: ["member"], replacePending: false);
             await users.SetStateAsync(blocked.Id, PersonState.Blocked);
 
-            var list = await ReadAsync(await Get(scene.BeaClient, "/people"));
+            var list = await scene.Shares.PeopleAsync(scene.Bea, default);
 
-            Assert.Equal(new[] { scene.Ada, scene.Cleo }.Select(id => id.ToString()).Order().ToArray(), Ids(list).Order().ToArray());
-            Assert.All(list.GetProperty("items").EnumerateArray(), item => Assert.Equal(["id", "name"], item.EnumerateObject().Select(property => property.Name).ToArray()));
-            Assert.DoesNotContain(blocked.Id.ToString(), list.GetRawText(), StringComparison.Ordinal);
-            Assert.Equal(HttpStatusCode.Unauthorized, (await Get(scene.Host.Browser(), "/people")).StatusCode);
+            Assert.Equal(new[] { scene.Ada, scene.Cleo }.Order().ToArray(), list.Select(person => person.Id).Order().ToArray());
+            Assert.Equal(["Id", "Name"], typeof(PersonName).GetProperties().Select(property => property.Name).ToArray());
         }
 
-        // ---------- reading through a share ----------
+        // ---------- what a share opens and what not ----------
 
-        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
-        public async Task Bea_reads_the_shared_notebook_its_pages_its_drawing_and_its_files_and_Cleo_reads_nothing_of_it()
-        {
-            await using var scene = await Scene.StartAsync();
-            Assert.Equal("404,404,404,404,404,404,404", await Scene.ReadingAsync(scene.BeaClient));
-
-            await scene.ShareAsync(Shared, scene.Bea);
-
-            Assert.Equal("200,200,200,200,200,200,200", await Scene.ReadingAsync(scene.BeaClient));
-            Assert.Equal("404,404,404,404,404,404,404", await Scene.ReadingAsync(scene.CleoClient));
-            // The owner is not a recipient of her own notebook: the shared paths do not open it for her either.
-            Assert.Equal("404,404,404,404,404,404,404", await Scene.ReadingAsync(scene.AdaClient));
-
-            var list = await ReadAsync(await Get(scene.BeaClient, "/shared"));
-            var entry = Assert.Single(list.GetProperty("items").EnumerateArray());
-            Assert.Equal("Brüche", entry.GetProperty("title").GetString());
-            Assert.NotEqual(string.Empty, entry.GetProperty("ownerName").GetString());
-            var detail = await ReadAsync(await Get(scene.BeaClient, $"/shared/notebooks/{Shared}"));
-            Assert.Equal(2, detail.GetProperty("pageCount").GetInt32());
-            Assert.Equal([PageDrawn.ToString(), PageScan.ToString()], Ids(await ReadAsync(await Get(scene.BeaClient, $"/shared/notebooks/{Shared}/pages"))));
-
-            // The drawn page: strokes and objects as a picture, the files on it fetched from the shared path (the allow list lets that path through, and only that one).
-            var view = await ReadAsync(await Get(scene.BeaClient, $"/shared/pages/{PageDrawn}"));
-            var svg = view.GetProperty("svg").GetString()!;
-            Assert.Contains($"/api/web/v1/shared/assets/{FilePicture}", svg, StringComparison.Ordinal);
-            Assert.DoesNotContain("/api/web/v1/assets/", svg, StringComparison.Ordinal);
-            Assert.Equal("Seite eins", view.GetProperty("page").GetProperty("heading").GetString());
-
-            // The files are the right bytes.
-            Assert.Equal(Jpeg(1), await (await Get(scene.BeaClient, $"/shared/assets/{FileCover}")).Content.ReadAsByteArrayAsync());
-            Assert.Equal(Jpeg(2), await (await Get(scene.BeaClient, $"/shared/assets/{FileScan}")).Content.ReadAsByteArrayAsync());
-        }
-
-        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
+        [RequiresDatabaseFact]
         public async Task A_share_opens_one_notebook_and_not_another_of_the_same_owner_nor_the_files_that_are_not_in_it()
         {
             await using var scene = await Scene.StartAsync();
             await scene.ShareAsync(Shared, scene.Bea);
 
-            foreach (var path in new[] { $"/shared/notebooks/{Other}", $"/shared/notebooks/{Other}/pages", $"/shared/pages/{PageOther}", $"/shared/assets/{FileOtherOnly}", $"/shared/assets/{FileLoose}", $"/shared/assets/{FileCleo}", $"/shared/notebooks/{Subject}", $"/shared/pages/{Stroke}", $"/shared/assets/{Guid.NewGuid()}" })
+            foreach (var path in new[] { $"/notebooks/{Other}", $"/pages/{PageOther}", $"/files/pages/{PageOther}", $"/files/assets/{FileOtherOnly}", $"/files/assets/{FileLoose}", $"/files/assets/{FileCleo}", $"/notebooks/{Subject}", $"/subjects/{Subject}", $"/pages/{Stroke}", $"/files/assets/{Guid.NewGuid()}" })
             {
-                var response = await Get(scene.BeaClient, path);
-                Assert.True(response.StatusCode == HttpStatusCode.NotFound, $"{path}: {(int)response.StatusCode}");
+                var status = await StatusAsync(scene.BeaClient, path);
+                Assert.True(status == HttpStatusCode.NotFound, $"{path}: {(int)status}");
             }
 
-            // Her own paths know nothing of Ada's notebook, shared or not.
-            foreach (var path in new[] { $"/notebooks/{Shared}", $"/notebooks/{Shared}/pages", $"/pages/{PageDrawn}", $"/assets/{FileCover}", $"/assets/{FileLoose}" })
-            {
-                Assert.Equal(HttpStatusCode.NotFound, (await Get(scene.BeaClient, path)).StatusCode);
-            }
-
-            var notebooks = await ReadAsync(await Get(scene.BeaClient, "/notebooks"));
-            Assert.Empty(Ids(notebooks));
+            var list = await SharedListAsync(scene.BeaClient);
+            Assert.Contains(Link(Shared), list, StringComparison.Ordinal);
+            Assert.DoesNotContain(Link(Other), list, StringComparison.Ordinal);
         }
 
-        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
-        public async Task A_file_that_the_shared_notebook_names_but_that_belongs_to_somebody_else_is_not_given()
-        {
-            await using var scene = await Scene.StartAsync();
-            await scene.ShareAsync(Shared, scene.Bea);
-
-            // Ada's page names Cleo's file (any id can be written into a page); the picture is on the page, but the file is not Ada's to show.
-            Assert.Equal(HttpStatusCode.NotFound, (await Get(scene.BeaClient, $"/shared/assets/{FileCleo}")).StatusCode);
-            Assert.Equal(HttpStatusCode.OK, (await Get(scene.CleoClient, $"/assets/{FileCleo}")).StatusCode);
-        }
-
-        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
+        [RequiresDatabaseFact]
         public async Task A_stray_row_of_somebody_else_under_the_shared_notebook_is_not_shown_and_its_files_are_not_given()
         {
             await using var scene = await Scene.StartAsync();
@@ -267,31 +219,34 @@ namespace JuNotes.Backend.Tests
             await scene.Sync.PushAsync(new PushRequest([Row("notebook", futureNotebook, Subject, """{"title":"Neu","type":"pages","template":"ruled"}""")]), scene.AsAda, null, default);
             await scene.ShareAsync(futureNotebook, scene.Bea);
 
-            Assert.Empty(Ids(await ReadAsync(await Get(scene.BeaClient, $"/shared/notebooks/{futureNotebook}/pages"))));
-            Assert.Equal(HttpStatusCode.NotFound, (await Get(scene.BeaClient, $"/shared/pages/{strayPage}")).StatusCode);
-            Assert.Equal(HttpStatusCode.NotFound, (await Get(scene.BeaClient, $"/shared/assets/{FileCleo}")).StatusCode);
+            var notebook = await Get(scene.BeaClient, $"/notebooks/{futureNotebook}");
+            Assert.Equal(HttpStatusCode.OK, notebook.StatusCode);
+            Assert.DoesNotContain(strayPage.ToString(), await notebook.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+            Assert.Equal(HttpStatusCode.NotFound, await StatusAsync(scene.BeaClient, $"/pages/{strayPage}"));
+            Assert.Equal(HttpStatusCode.NotFound, await StatusAsync(scene.BeaClient, $"/files/pages/{strayPage}"));
+            Assert.Equal(HttpStatusCode.NotFound, await StatusAsync(scene.BeaClient, $"/files/assets/{FileCleo}"));
         }
 
         // ---------- taking a share back ----------
 
-        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
-        public async Task Taking_a_share_back_works_with_the_next_request_for_every_path_and_the_share_can_be_made_again()
+        [RequiresDatabaseFact]
+        public async Task Only_the_owner_takes_a_share_back_it_works_with_the_next_request_and_the_share_can_be_made_again()
         {
             await using var scene = await Scene.StartAsync();
             var share = await scene.ShareAsync(Shared, scene.Bea);
             Assert.Equal("200,200,200,200,200,200,200", await Scene.ReadingAsync(scene.BeaClient));
 
-            // Bea and Cleo cannot take Ada's share back (the same 404 as for an id that is not there); Ada can.
-            Assert.Equal(HttpStatusCode.NotFound, (await scene.BeaClient.SendAsync(Send(HttpMethod.Delete, $"/shares/{share}"))).StatusCode);
-            Assert.Equal(HttpStatusCode.NotFound, (await scene.CleoClient.SendAsync(Send(HttpMethod.Delete, $"/shares/{share}"))).StatusCode);
-            Assert.Equal(HttpStatusCode.NotFound, (await scene.AdaClient.SendAsync(Send(HttpMethod.Delete, $"/shares/{Guid.NewGuid()}"))).StatusCode);
+            // Bea and Cleo cannot take Ada's share back (the same answer as for an id that is not there); Ada can.
+            Assert.Null(await scene.Shares.RevokeAsync(scene.Bea, share, default));
+            Assert.Null(await scene.Shares.RevokeAsync(scene.Cleo, share, default));
+            Assert.Null(await scene.Shares.RevokeAsync(scene.Ada, Guid.NewGuid(), default));
             Assert.Equal("200,200,200,200,200,200,200", await Scene.ReadingAsync(scene.BeaClient));
 
-            Assert.Equal(HttpStatusCode.NoContent, (await scene.AdaClient.SendAsync(Send(HttpMethod.Delete, $"/shares/{share}"))).StatusCode);
+            Assert.NotNull(await scene.Shares.RevokeAsync(scene.Ada, share, default));
 
             Assert.Equal("404,404,404,404,404,404,404", await Scene.ReadingAsync(scene.BeaClient));
-            Assert.Empty(Ids(await ReadAsync(await Get(scene.BeaClient, "/shared"))));
-            Assert.Equal(HttpStatusCode.NotFound, (await scene.AdaClient.SendAsync(Send(HttpMethod.Delete, $"/shares/{share}"))).StatusCode);
+            Assert.DoesNotContain(Link(Shared), await SharedListAsync(scene.BeaClient), StringComparison.Ordinal);
+            Assert.Null(await scene.Shares.RevokeAsync(scene.Ada, share, default));
             Assert.Equal(1, await scene.CountAsync("shares", "revoked_at is not null"));
 
             var again = await scene.ShareAsync(Shared, scene.Bea);
@@ -299,7 +254,7 @@ namespace JuNotes.Backend.Tests
             Assert.Equal("200,200,200,200,200,200,200", await Scene.ReadingAsync(scene.BeaClient));
         }
 
-        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
+        [RequiresDatabaseFact]
         public async Task The_shares_of_a_blocked_owner_are_closed_on_every_path_and_open_again_when_she_is_unblocked()
         {
             await using var scene = await Scene.StartAsync();
@@ -310,7 +265,7 @@ namespace JuNotes.Backend.Tests
             await users.SetStateAsync(scene.Ada, PersonState.Blocked);
 
             Assert.Equal("404,404,404,404,404,404,404", await Scene.ReadingAsync(scene.BeaClient));
-            Assert.Empty(Ids(await ReadAsync(await Get(scene.BeaClient, "/shared"))));
+            Assert.DoesNotContain(Link(Shared), await SharedListAsync(scene.BeaClient), StringComparison.Ordinal);
             Assert.Equal(1, await scene.CountAsync("shares", "revoked_at is null"));
 
             await users.SetStateAsync(scene.Ada, PersonState.Active);
@@ -318,15 +273,16 @@ namespace JuNotes.Backend.Tests
             Assert.Equal("200,200,200,200,200,200,200", await Scene.ReadingAsync(scene.BeaClient));
         }
 
-        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
+        [RequiresDatabaseFact]
         public async Task A_notebook_in_the_trash_or_deleted_is_gone_for_the_recipient_and_comes_back_when_it_does()
         {
             await using var scene = await Scene.StartAsync();
             await scene.ShareAsync(Shared, scene.Bea);
+            Assert.Contains(Link(Shared), await SharedListAsync(scene.BeaClient), StringComparison.Ordinal);
 
             await scene.Sync.PushAsync(new PushRequest([Row("notebook", Shared, Subject, $$$"""{"title":"Brüche","type":"pages","template":"ruled","trashedAt":"2026-11-25T08:00:00Z","cover":{"style":"image","colorA":"#112233","colorB":"#112233","assetID":"{{{FileCover}}}"}}""")]), scene.AsAda, null, default);
             Assert.Equal("404,404,404,404,404,404,404", await Scene.ReadingAsync(scene.BeaClient));
-            Assert.Empty(Ids(await ReadAsync(await Get(scene.BeaClient, "/shared"))));
+            Assert.DoesNotContain(Link(Shared), await SharedListAsync(scene.BeaClient), StringComparison.Ordinal);
 
             await scene.Sync.PushAsync(new PushRequest([Row("notebook", Shared, Subject, $$$"""{"title":"Brüche","type":"pages","template":"ruled","cover":{"style":"image","colorA":"#112233","colorB":"#112233","assetID":"{{{FileCover}}}"}}""")]), scene.AsAda, null, default);
             Assert.Equal("200,200,200,200,200,200,200", await Scene.ReadingAsync(scene.BeaClient));
@@ -335,123 +291,122 @@ namespace JuNotes.Backend.Tests
             Assert.Equal("404,404,404,404,404,404,404", await Scene.ReadingAsync(scene.BeaClient));
         }
 
-        // L1: the files of a shared notebook that is trashed or locked after the recipient saw them are a 404 on every path that gives a shared file (the web answer, the sharing API and the lookup of /api/v1).
-        [RequiresDatabaseFact(Skip = "old web API (the share is made through it), waits for its rewrite: docs/TESTS-OLD-WEB.md")]
+        // L1: the files of a shared notebook that is trashed or locked after the recipient saw them are a 404 on every path that gives a shared file (the web address and the lookup of /api/v1).
+        [RequiresDatabaseFact]
         public async Task A_file_the_recipient_saw_is_a_404_after_the_notebook_is_trashed_or_locked_and_comes_back_with_it()
         {
             await using var scene = await Scene.StartAsync();
             await scene.ShareAsync(Shared, scene.Bea);
-            var shares = scene.Host.Services.GetRequiredService<ShareStore>();
             var open = $$$"""{"title":"Brüche","type":"pages","template":"ruled","cover":{"style":"image","colorA":"#112233","colorB":"#112233","assetID":"{{{FileCover}}}"}""";
             async Task<string> CodesAsync()
             {
                 var codes = new List<string>();
                 foreach (var file in new[] { FileScan, FilePicture })
                 {
-                    codes.Add(((int)(await scene.BeaClient.GetAsync(new Uri($"/files/assets/{file}", UriKind.Relative))).StatusCode).ToString(System.Globalization.CultureInfo.InvariantCulture));
-                    codes.Add(((int)(await Get(scene.BeaClient, $"/shared/assets/{file}")).StatusCode).ToString(System.Globalization.CultureInfo.InvariantCulture));
+                    codes.Add(((int)await StatusAsync(scene.BeaClient, $"/files/assets/{file}")).ToString(System.Globalization.CultureInfo.InvariantCulture));
                 }
 
-                codes.Add(await shares.OwnerOfSharedAssetAsync(scene.Bea, FileScan, default) is null ? "none" : "owner");
+                codes.Add(await scene.Shares.OwnerOfSharedAssetAsync(scene.Bea, FileScan, default) is null ? "none" : "owner");
                 return string.Join(',', codes);
             }
 
-            Assert.Equal("200,200,200,200,owner", await CodesAsync());
+            Assert.Equal("200,200,owner", await CodesAsync());
 
             await scene.Sync.PushAsync(new PushRequest([Row("notebook", Shared, Subject, open + ",\"trashedAt\":\"2026-11-25T08:00:00Z\"}")]), scene.AsAda, null, default);
-            Assert.Equal("404,404,404,404,none", await CodesAsync());
+            Assert.Equal("404,404,none", await CodesAsync());
 
             await scene.Sync.PushAsync(new PushRequest([Row("notebook", Shared, Subject, open + ",\"locked\":true}")]), scene.AsAda, null, default);
-            Assert.Equal("404,404,404,404,none", await CodesAsync());
+            Assert.Equal("404,404,none", await CodesAsync());
 
             await scene.Sync.PushAsync(new PushRequest([Row("notebook", Shared, Subject, open + "}")]), scene.AsAda, null, default);
-            Assert.Equal("200,200,200,200,owner", await CodesAsync());
+            Assert.Equal("200,200,owner", await CodesAsync());
         }
 
-        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
+        [RequiresDatabaseFact]
         public async Task A_template_used_as_paper_is_readable_through_the_share_but_only_the_owners_own_file()
         {
             await using var scene = await Scene.StartAsync();
             await scene.ShareAsync(Shared, scene.Bea);
             var paperPage = Guid.Parse("50000000-0000-0000-0000-0000000000f1");
-            Assert.Equal(HttpStatusCode.NotFound, (await Get(scene.BeaClient, $"/shared/assets/{FileLoose}")).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, await StatusAsync(scene.BeaClient, $"/files/assets/{FileLoose}"));
 
             await scene.Sync.PushAsync(new PushRequest([Row("page", paperPage, Shared, $$$"""{"sort":"c","paper":{"assetID":"{{{FileLoose}}}","isPDF":false,"pageIndex":0}}""")]), scene.AsAda, null, default);
-            Assert.Equal(HttpStatusCode.OK, (await Get(scene.BeaClient, $"/shared/assets/{FileLoose}")).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, await StatusAsync(scene.BeaClient, $"/files/assets/{FileLoose}"));
 
             // a notebook can name any id as its paper: another person's file stays out of reach
             await scene.Sync.PushAsync(new PushRequest([Row("page", paperPage, Shared, $$$"""{"sort":"c","paper":{"assetID":"{{{FileCleo}}}","isPDF":false,"pageIndex":0}}""")]), scene.AsAda, null, default);
-            Assert.Equal(HttpStatusCode.NotFound, (await Get(scene.BeaClient, $"/shared/assets/{FileCleo}")).StatusCode);
-            Assert.Equal(HttpStatusCode.NotFound, (await Get(scene.BeaClient, $"/shared/assets/{FileLoose}")).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, await StatusAsync(scene.BeaClient, $"/files/assets/{FileCleo}"));
+            Assert.Equal(HttpStatusCode.NotFound, await StatusAsync(scene.BeaClient, $"/files/assets/{FileLoose}"));
         }
 
-        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
+        [RequiresDatabaseFact]
         public async Task A_page_in_the_trash_and_a_file_only_that_page_used_are_gone_for_the_recipient()
         {
             await using var scene = await Scene.StartAsync();
             await scene.ShareAsync(Shared, scene.Bea);
-            Assert.Equal(HttpStatusCode.OK, (await Get(scene.BeaClient, $"/shared/assets/{FileScan}")).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, await StatusAsync(scene.BeaClient, $"/files/assets/{FileScan}"));
 
             await scene.Sync.PushAsync(new PushRequest([Row("page", PageScan, Shared, $$$"""{"sort":"b","trashedAt":"2026-11-25T08:00:00Z","content":{"type":"scan","assetID":"{{{FileScan}}}"}}""")]), scene.AsAda, null, default);
 
-            Assert.Equal(HttpStatusCode.NotFound, (await Get(scene.BeaClient, $"/shared/pages/{PageScan}")).StatusCode);
-            Assert.Equal(HttpStatusCode.NotFound, (await Get(scene.BeaClient, $"/shared/assets/{FileScan}")).StatusCode);
-            Assert.Equal([PageDrawn.ToString()], Ids(await ReadAsync(await Get(scene.BeaClient, $"/shared/notebooks/{Shared}/pages"))));
+            Assert.Equal(HttpStatusCode.NotFound, await StatusAsync(scene.BeaClient, $"/pages/{PageScan}"));
+            Assert.Equal(HttpStatusCode.NotFound, await StatusAsync(scene.BeaClient, $"/files/pages/{PageScan}"));
+            Assert.Equal(HttpStatusCode.NotFound, await StatusAsync(scene.BeaClient, $"/files/assets/{FileScan}"));
+            var notebook = await scene.BeaClient.GetStringAsync(Url($"/notebooks/{Shared}"));
+            Assert.Contains($"/pages/{PageDrawn}", notebook, StringComparison.Ordinal);
+            Assert.DoesNotContain($"/pages/{PageScan}", notebook, StringComparison.Ordinal);
         }
 
         // ---------- who may share ----------
 
-        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
+        [RequiresDatabaseFact]
         public async Task Only_the_owner_shares_and_only_a_notebook_that_is_there_with_a_person_who_is_there_and_never_with_oneself()
         {
             await using var scene = await Scene.StartAsync();
-            string Body(Guid person) => $$"""{"recipientId":"{{person}}"}""";
+            async Task<ShareOutcome> ShareAsync(Guid owner, Guid notebook, Guid recipient) => (await scene.Shares.CreateAsync(owner, notebook, recipient, ShareModes.Read, default)).Outcome;
 
             // Bea cannot share Ada's notebook (not with herself, not with Cleo): it is not hers, which looks like a notebook that does not exist.
-            Assert.Equal(HttpStatusCode.NotFound, (await scene.BeaClient.SendAsync(Send(HttpMethod.Post, $"/notebooks/{Shared}/shares", Body(scene.Bea)))).StatusCode);
-            Assert.Equal(HttpStatusCode.NotFound, (await scene.BeaClient.SendAsync(Send(HttpMethod.Post, $"/notebooks/{Shared}/shares", Body(scene.Cleo)))).StatusCode);
-            Assert.Equal(HttpStatusCode.NotFound, (await scene.BeaClient.SendAsync(Send(HttpMethod.Get, $"/notebooks/{Shared}/shares"))).StatusCode);
-            Assert.Equal(HttpStatusCode.NotFound, (await scene.AdaClient.SendAsync(Send(HttpMethod.Post, $"/notebooks/{Guid.NewGuid()}/shares", Body(scene.Bea)))).StatusCode);
+            Assert.Equal(ShareOutcome.NotebookNotFound, await ShareAsync(scene.Bea, Shared, scene.Bea));
+            Assert.Equal(ShareOutcome.NotebookNotFound, await ShareAsync(scene.Bea, Shared, scene.Cleo));
+            Assert.Equal(ShareOutcome.NotebookNotFound, await ShareAsync(scene.Ada, Guid.NewGuid(), scene.Bea));
             // A folder, a page and a stroke are not notebooks.
             foreach (var id in new[] { Subject, PageDrawn, Stroke })
             {
-                Assert.Equal(HttpStatusCode.NotFound, (await scene.AdaClient.SendAsync(Send(HttpMethod.Post, $"/notebooks/{id}/shares", Body(scene.Bea)))).StatusCode);
+                Assert.Equal(ShareOutcome.NotebookNotFound, await ShareAsync(scene.Ada, id, scene.Bea));
             }
 
-            var self = await scene.AdaClient.SendAsync(Send(HttpMethod.Post, $"/notebooks/{Shared}/shares", Body(scene.Ada)));
-            Assert.Equal(HttpStatusCode.BadRequest, self.StatusCode);
-            Assert.Equal("share.self", (await ReadAsync(self)).GetProperty("error").GetString());
-            Assert.Equal(HttpStatusCode.NotFound, (await scene.AdaClient.SendAsync(Send(HttpMethod.Post, $"/notebooks/{Shared}/shares", Body(Guid.NewGuid())))).StatusCode);
-            Assert.Equal(HttpStatusCode.BadRequest, (await scene.AdaClient.SendAsync(Send(HttpMethod.Post, $"/notebooks/{Shared}/shares", "{}"))).StatusCode);
+            Assert.Equal(ShareOutcome.Self, await ShareAsync(scene.Ada, Shared, scene.Ada));
+            Assert.Equal(ShareOutcome.RecipientNotFound, await ShareAsync(scene.Ada, Shared, Guid.NewGuid()));
 
             var users = scene.Host.Services.GetRequiredService<UserStore>();
             await users.SetStateAsync(scene.Cleo, PersonState.Blocked);
-            Assert.Equal(HttpStatusCode.NotFound, (await scene.AdaClient.SendAsync(Send(HttpMethod.Post, $"/notebooks/{Shared}/shares", Body(scene.Cleo)))).StatusCode);
+            Assert.Equal(ShareOutcome.RecipientNotFound, await ShareAsync(scene.Ada, Shared, scene.Cleo));
             Assert.Equal(0, await scene.CountAsync("shares"));
 
             // Twice with the same person is one share (the second answer is the first share), and a notebook in the trash is not shared.
             var first = await scene.ShareAsync(Shared, scene.Bea);
-            Assert.Equal(first, await scene.ShareAsync(Shared, scene.Bea));
+            var (again, share) = await scene.Shares.CreateAsync(scene.Ada, Shared, scene.Bea, ShareModes.Read, default);
+            Assert.Equal(ShareOutcome.AlreadyShared, again);
+            Assert.Equal(first, share!.Id);
             Assert.Equal(1, await scene.CountAsync("shares"));
             await scene.Sync.PushAsync(new PushRequest([Row("notebook", Other, Subject, """{"title":"Privat","type":"pages","template":"ruled","trashedAt":"2026-11-25T08:00:00Z"}""")]), scene.AsAda, null, default);
-            Assert.Equal(HttpStatusCode.NotFound, (await scene.AdaClient.SendAsync(Send(HttpMethod.Post, $"/notebooks/{Other}/shares", Body(scene.Bea)))).StatusCode);
+            Assert.Equal(ShareOutcome.NotebookNotFound, await ShareAsync(scene.Ada, Other, scene.Bea));
         }
 
-        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
+        [RequiresDatabaseFact]
         public async Task The_owner_sees_who_has_the_notebook_and_nobody_else_does()
         {
             await using var scene = await Scene.StartAsync();
             await scene.ShareAsync(Shared, scene.Bea);
             await scene.ShareAsync(Shared, scene.Cleo);
 
-            var list = await ReadAsync(await Get(scene.AdaClient, $"/notebooks/{Shared}/shares"));
+            var list = await scene.Shares.ForNotebookAsync(scene.Ada, Shared, default);
 
-            Assert.Equal(2, list.GetProperty("items").GetArrayLength());
-            Assert.All(list.GetProperty("items").EnumerateArray(), item => Assert.Equal(["id", "recipientId", "recipientName", "createdAt", "mode"], item.EnumerateObject().Select(property => property.Name).ToArray()));
-            Assert.Equal(HttpStatusCode.NotFound, (await Get(scene.BeaClient, $"/notebooks/{Shared}/shares")).StatusCode);
+            Assert.Equal(new[] { scene.Bea, scene.Cleo }.Order().ToArray(), list.Select(share => share.RecipientId).Order().ToArray());
+            Assert.Equal(["Id", "RecipientId", "RecipientName", "CreatedAt", "Mode"], typeof(ShareRecipient).GetProperties().Select(property => property.Name).ToArray());
+            Assert.Empty(await scene.Shares.ForNotebookAsync(scene.Bea, Shared, default));
         }
 
-        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
+        [RequiresDatabaseFact]
         public async Task With_three_people_each_reads_what_was_shared_with_them_and_a_recipient_cannot_pass_it_on()
         {
             await using var scene = await Scene.StartAsync();
@@ -460,38 +415,24 @@ namespace JuNotes.Backend.Tests
 
             // Bea has the first, Cleo the second, and neither can read the other's.
             Assert.Equal("200,200,200,200,200,200,200", await Scene.ReadingAsync(scene.BeaClient));
-            Assert.Equal(HttpStatusCode.NotFound, (await Get(scene.BeaClient, $"/shared/notebooks/{Other}")).StatusCode);
-            Assert.Equal(HttpStatusCode.OK, (await Get(scene.CleoClient, $"/shared/notebooks/{Other}")).StatusCode);
-            Assert.Equal(HttpStatusCode.OK, (await Get(scene.CleoClient, $"/shared/assets/{FileOtherOnly}")).StatusCode);
-            Assert.Equal(HttpStatusCode.NotFound, (await Get(scene.CleoClient, $"/shared/assets/{FileCover}")).StatusCode);
-            Assert.Equal([Other.ToString()], Ids(await ReadAsync(await Get(scene.CleoClient, "/shared"))));
-            Assert.Equal([Shared.ToString()], Ids(await ReadAsync(await Get(scene.BeaClient, "/shared"))));
+            Assert.Equal(HttpStatusCode.NotFound, await StatusAsync(scene.BeaClient, $"/notebooks/{Other}"));
+            Assert.Equal(HttpStatusCode.OK, await StatusAsync(scene.CleoClient, $"/notebooks/{Other}"));
+            Assert.Equal(HttpStatusCode.OK, await StatusAsync(scene.CleoClient, $"/files/assets/{FileOtherOnly}"));
+            Assert.Equal(HttpStatusCode.NotFound, await StatusAsync(scene.CleoClient, $"/files/assets/{FileCover}"));
+            var cleoList = await SharedListAsync(scene.CleoClient);
+            Assert.Contains(Link(Other), cleoList, StringComparison.Ordinal);
+            Assert.DoesNotContain(Link(Shared), cleoList, StringComparison.Ordinal);
+            var beaList = await SharedListAsync(scene.BeaClient);
+            Assert.Contains(Link(Shared), beaList, StringComparison.Ordinal);
+            Assert.DoesNotContain(Link(Other), beaList, StringComparison.Ordinal);
 
-            // Bea cannot share what she may read, nor take away a share of Ada's.
-            Assert.Equal(HttpStatusCode.NotFound, (await scene.BeaClient.SendAsync(Send(HttpMethod.Post, $"/notebooks/{Shared}/shares", $$"""{"recipientId":"{{scene.Cleo}}"}"""))).StatusCode);
-            Assert.Equal(HttpStatusCode.NotFound, (await scene.BeaClient.SendAsync(Send(HttpMethod.Get, $"/notebooks/{Shared}/shares"))).StatusCode);
+            // Bea cannot share what she may read, and Cleo still has nothing of it.
+            Assert.Equal(ShareOutcome.NotebookNotFound, (await scene.Shares.CreateAsync(scene.Bea, Shared, scene.Cleo, ShareModes.Read, default)).Outcome);
+            Assert.Empty(await scene.Shares.ForNotebookAsync(scene.Bea, Shared, default));
             Assert.Equal("404,404,404,404,404,404,404", await Scene.ReadingAsync(scene.CleoClient));
         }
 
         // ---------- what a share does not change ----------
-
-        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
-        public async Task The_sync_of_the_recipient_carries_only_the_shared_notebook_and_does_not_let_her_change_it()
-        {
-            await using var scene = await Scene.StartAsync();
-            await scene.ShareAsync(Shared, scene.Bea);
-
-            // the shared notebook, its two pages and what lies on them: nothing of the notebook that is not shared (see ShareSyncTests for the sync in full)
-            var pull = await scene.Sync.PullAsync(0, 500, scene.Bea, default);
-            Assert.DoesNotContain(pull.Changes, record => record.Id is var id && (id == Other || id == PageOther || id == ObjectOther || id == Subject));
-            Assert.Contains(pull.Changes, record => record.Id == Shared);
-
-            var attempt = await scene.Sync.PushAsync(new PushRequest([Row("notebook", Shared, Subject, """{"title":"Umgetauft","type":"pages","template":"ruled"}"""), Row("page", PageDrawn, Shared, """{"sort":"a","heading":"Überschrieben"}""")]), new SyncOwner(scene.Bea, "bea", "test"), null, default);
-
-            Assert.Equal(0, attempt.Accepted);
-            Assert.Equal("Brüche", (await ReadAsync(await Get(scene.BeaClient, $"/shared/notebooks/{Shared}"))).GetProperty("notebook").GetProperty("title").GetString());
-            Assert.Equal("Seite eins", (await ReadAsync(await Get(scene.BeaClient, $"/shared/pages/{PageDrawn}"))).GetProperty("page").GetProperty("heading").GetString());
-        }
 
         [RequiresDatabaseFact]
         public async Task Through_the_shared_paths_there_is_only_reading_and_the_table_knows_no_mode_but_read_and_write()
@@ -508,43 +449,26 @@ namespace JuNotes.Backend.Tests
             }
         }
 
-        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
+        [RequiresDatabaseFact]
         public async Task The_app_token_and_a_device_token_open_nothing_of_the_shares_and_nobody_without_a_session_does()
         {
             await using var scene = await Scene.StartAsync();
             await scene.ShareAsync(Shared, scene.Bea);
+            var devices = scene.Host.Services.GetRequiredService<DeviceStore>();
+            var deviceToken = (await devices.RedeemAsync((await devices.NewCodeAsync(scene.Bea, default)).Code, "iPad", "198.51.100.1", default))!.Token;
             using var token = scene.Host.Browser();
             token.DefaultRequestHeaders.Authorization = new("Bearer", AdminHost.Token);
+            using var device = scene.Host.Browser();
+            device.DefaultRequestHeaders.Authorization = new("Bearer", deviceToken);
+            using var nobody = scene.Host.Browser();
 
-            foreach (var path in new[] { "/shared", $"/shared/notebooks/{Shared}", $"/shared/pages/{PageDrawn}", $"/shared/assets/{FileCover}", "/people", $"/notebooks/{Shared}/shares" })
+            foreach (var path in new[] { "/shared", $"/notebooks/{Shared}", $"/pages/{PageDrawn}", $"/files/assets/{FileCover}" })
             {
-                Assert.Equal(HttpStatusCode.Unauthorized, (await Get(token, path)).StatusCode);
-                Assert.Equal(HttpStatusCode.Unauthorized, (await Get(scene.Host.Browser(), path)).StatusCode);
+                foreach (var client in new[] { token, device, nobody })
+                {
+                    Assert.True(PageSteps.IsSignedOut(await Get(client, path)), path);
+                }
             }
-        }
-
-        // ---------- the log ----------
-
-        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
-        public async Task Sharing_and_taking_back_are_written_to_the_security_log_with_the_people_and_the_notebook_id_and_nothing_of_the_content()
-        {
-            await using var scene = await Scene.StartAsync();
-            var share = await scene.ShareAsync(Shared, scene.Bea);
-            await scene.ShareAsync(Shared, scene.Bea);
-            await scene.AdaClient.SendAsync(Send(HttpMethod.Delete, $"/shares/{share}"));
-
-            var users = scene.Host.Services.GetRequiredService<UserStore>();
-            var ada = (await users.FindByIdAsync(scene.Ada))!.Name;
-            var bea = (await users.FindByIdAsync(scene.Bea))!.Name;
-            var log = await scene.Host.Services.GetRequiredService<AuditStore>().ListAsync(100);
-
-            var made = Assert.Single(log, entry => entry.Event == "share.created");
-            Assert.Equal(ada, made.UserName);
-            Assert.Equal($"notebook {Shared} with {bea} (read)", made.Detail);
-            var taken = Assert.Single(log, entry => entry.Event == "share.revoked");
-            Assert.Equal(ada, taken.UserName);
-            Assert.Equal($"notebook {Shared} with {bea}", taken.Detail);
-            Assert.DoesNotContain(log, entry => (entry.Detail ?? string.Empty).Contains("Brüche", StringComparison.Ordinal));
         }
 
         // ---------- the allow list of the server (the page script that repeated it is gone) ----------
