@@ -10,7 +10,7 @@ namespace JuNotes.Backend.Tests
     {
         private static readonly DateOnly Wednesday = new(2027, 1, 13);
 
-        private static List<DateOnly> SchoolDays() => [.. Enumerable.Range(0, 5).SelectMany(week => new[] { 0, 1, 2 }.Select(day => Wednesday.AddDays(week * 7 + day)))];
+        private static List<DateOnly> SchoolDays() => [.. Enumerable.Range(0, 5).SelectMany(week => Enumerable.Range(0, 3).Select(day => Wednesday.AddDays(week * 7 + day)))];
 
         private sealed class Scene(TestDatabase database, FakeUntisServer server, ManualTime time) : IAsyncDisposable
         {
