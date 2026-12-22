@@ -229,6 +229,6 @@ namespace JuNotes.Frontend.Pages.Tasks
             }
         }
 
-        private static IComponent Heading(string text) => new El(Tag.H2, new Text(text)).Class("h2");
+        private static El Heading(string text) => new El(Tag.H2, new Text(text)).Class("h2");
     }
 }
