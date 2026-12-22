@@ -205,7 +205,9 @@ namespace JuNotes.Backend.Tests
             // Everybody sees their own list, and only that; the newest device first.
             var listA = await scene.AClient.GetStringAsync(Url("/devices"));
             var listB = await scene.BClient.GetStringAsync(Url("/devices"));
-            Assert.True(listA.IndexOf("iPhone A", StringComparison.Ordinal) >= 0 && listA.IndexOf("iPhone A", StringComparison.Ordinal) < listA.IndexOf("iPad A", StringComparison.Ordinal));
+            Assert.Contains("iPhone A", listA, StringComparison.Ordinal);
+            Assert.Contains("iPad A", listA, StringComparison.Ordinal);
+            Assert.True(listA.IndexOf("iPhone A", StringComparison.Ordinal) < listA.IndexOf("iPad A", StringComparison.Ordinal));
             Assert.DoesNotContain("iPad B", listA, StringComparison.Ordinal);
             Assert.Contains("iPad B", listB, StringComparison.Ordinal);
             Assert.DoesNotContain("iPad A", listB, StringComparison.Ordinal);
