@@ -27,7 +27,8 @@ namespace JuNotes.Frontend.Service.School
 
         public static Error Of(UntisOutcome outcome) => outcome.Problem switch
         {
-            UntisProblems.TooSoon => new Error(ErrorKind.TooMany, "untis.too_soon", "Fetched a moment ago.", RetryAfter: outcome.WaitSeconds),
+            // not ErrorKind.TooMany: the base would answer "too many attempts", and this is one press a moment after a fetch
+            UntisProblems.TooSoon => new Error(ErrorKind.Conflict, "untis.too_soon", "Fetched a moment ago."),
             UntisProblems.Unreachable or UntisProblems.Clock => new Error(ErrorKind.BadGateway, "untis." + outcome.Problem, "Untis gave no usable answer."),
             _ => Error.Invalid("untis." + outcome.Problem, "Untis refused the request."),
         };

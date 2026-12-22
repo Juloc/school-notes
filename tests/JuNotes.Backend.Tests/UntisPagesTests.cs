@@ -189,7 +189,7 @@ namespace JuNotes.Backend.Tests
             Assert.Equal(HttpStatusCode.SeeOther, (await scene.ConnectAsync(scene.AdaClient, scene.Ada, FakeUntisServer.Qr("ada"))).StatusCode);
             // a fetch a moment later is refused in words
             var soon = await scene.PostAsync(scene.AdaClient, scene.Ada, "/settings/timetable", ("_form", "fetch"), ("action", "fetch"));
-            Assert.Equal(HttpStatusCode.TooManyRequests, soon.StatusCode);
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, soon.StatusCode);
             Assert.Contains("Gerade erst geholt", await soon.Content.ReadAsStringAsync(), StringComparison.Ordinal);
 
             var question = await Scene.PageAsync(scene.AdaClient, "/settings/timetable/disconnect");

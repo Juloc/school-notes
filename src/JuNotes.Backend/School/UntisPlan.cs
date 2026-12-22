@@ -21,7 +21,7 @@ namespace JuNotes.Backend.School
         /// <summary>The wait after the first, second and third failure; after that only the planned times.</summary>
         private static readonly TimeSpan[] Backoff = [TimeSpan.FromMinutes(15), TimeSpan.FromMinutes(30), TimeSpan.FromMinutes(60)];
 
-        private const int Ahead = 14;
+        private const int Ahead = 16;
 
         public static DateOnly DayOf(DateTimeOffset at, TimeZoneInfo zone) => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(at, zone).DateTime);
 
@@ -43,16 +43,16 @@ namespace JuNotes.Backend.School
                 }
             }
 
-            if (!Enumerable.Range(1, 7).Any(i => schoolDays.Contains(today.AddDays(i))))
+            // the look of the week: a week after the last fetch (an hour less, so that the same evening counts), and only if no day of the week after it is a school day
+            var due = lastSuccess is { } last ? last.AddDays(7).AddHours(-1) : after;
+            var from = DayOf(due > after ? due : after, zone);
+            var week = At(from, Evening) is var first && first > after && first >= due ? from : from.AddDays(1);
+            if (!Enumerable.Range(1, 7).Any(i => schoolDays.Contains(week.AddDays(i))))
             {
-                // an hour less than a week, so that the same evening of the next week counts
-                var due = lastSuccess is { } last ? last.AddDays(7).AddHours(-1) : after;
-                var day = DayOf(due > after ? due : after, zone);
-                var at = At(day, Evening);
-                found.Add((at > after && at >= due ? at : At(day.AddDays(1), Evening), FetchKind.Week));
+                found.Add((At(week, Evening), FetchKind.Week));
             }
 
-            // never empty: a school day of the coming week gives its evening or its morning, else the look of the week is in the list
+            // never empty: where the look of the week is left out, a school day lies close enough to give an evening above
             return found.MinBy(item => item.At);
 
             DateTimeOffset At(DateOnly day, TimeOnly clock)
