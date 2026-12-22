@@ -1,5 +1,5 @@
--- Made-up data for the walkthrough and the pictures (nothing real): five subjects, eight notebooks with different covers, a few pages with handwriting and a stroke or two, a timetable around now (a lesson running,
--- the next one, a cancelled one, a test in 17 days) and 14 cards due. The walkthrough runs this with psql once the test account exists; the person is the first one of the table.
+-- Made-up data for the walkthrough and the pictures (nothing real): five subjects, eight notebooks with different covers, a few pages with handwriting and a stroke or two, a school day around now (a lesson over, one running,
+-- the next one, a cancelled one, a test in 17 days) and 14 cards due in the test's subject. The walkthrough runs this with psql once the test account exists; the person is the first one of the table.
 do $$
 declare
     me uuid := (select id from users order by created_at limit 1);
@@ -36,17 +36,19 @@ begin
                     'points', jsonb_build_array(jsonb_build_object('x', 60, 'y', 80 + j * 6), jsonb_build_object('x', 250, 'y', 120 + j * 9), jsonb_build_object('x', 420, 'y', 90))), false, n, me, changed);
         end loop;
     end loop;
-    -- 14 cards due (from yesterday back) and three that are not yet
+    -- 14 cards due (from yesterday back) in Pädagogik and three that are not yet
     for i in 1..17 loop
         n := n + 1;
         insert into entities (kind, id, parent_id, payload, deleted, seq, owner_id)
-        values ('card', gen_random_uuid(), sub_ids[1 + i % 3],
+        values ('card', gen_random_uuid(), sub_ids[case when i <= 14 then 3 else 1 end],
                 jsonb_build_object('front', 'Frage ' || i, 'back', 'Antwort ' || i,
                                    'schedule', jsonb_build_object('due', to_char((now() + (case when i <= 14 then -i else i end || ' days')::interval) at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'))), false, n, me);
     end loop;
     -- a source of its own: the import empties 'timetable' 20 seconds after the start when no address is configured
     insert into calendar_events (source, uid, starts_at, ends_at, summary, location, cancelled)
-    values ('walkthrough', 'walk-now', now() - interval '15 minutes', now() + interval '30 minutes', 'Mathematik', 'Raum 2.14', false),
+    values ('walkthrough', 'walk-past', greatest(now() - interval '105 minutes', local_day at time zone 'Europe/Berlin'),
+                                        greatest(now() - interval '60 minutes', (local_day + interval '1 minute') at time zone 'Europe/Berlin'), 'Pädagogik', 'Raum 1.12', false),
+           ('walkthrough', 'walk-now', now() - interval '15 minutes', now() + interval '30 minutes', 'Mathematik', 'Raum 2.14', false),
            ('walkthrough', 'walk-next', now() + interval '45 minutes', now() + interval '90 minutes', 'Deutsch', 'Raum 1.03', false),
            -- cancelled, later today (never past 23:00 of the school's day)
            ('walkthrough', 'walk-cancelled', least(now() + interval '3 hours', (local_day + interval '23 hours') at time zone 'Europe/Berlin'),
