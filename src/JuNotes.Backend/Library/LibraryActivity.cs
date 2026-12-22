@@ -31,5 +31,29 @@ namespace JuNotes.Backend.Library
 
             return result;
         }
+
+        /// <summary>For each of these notebooks of this owner the number (in the order the iPad shows, from 1) of the page changed last; a notebook without pages has no entry.</summary>
+        public async Task<IReadOnlyDictionary<Guid, int>> LastPagesAsync(Guid owner, IReadOnlyCollection<Guid> notebooks, CancellationToken ct)
+        {
+            await using var command = data.CreateCommand("""
+                select notebook, number
+                  from (select p.parent_id as notebook,
+                               row_number() over (partition by p.parent_id order by coalesce(p.payload->>'sort', '') collate "C", p.id) as number,
+                               row_number() over (partition by p.parent_id order by p.changed_at desc, coalesce(p.payload->>'sort', '') collate "C" desc, p.id desc) as latest
+                          from entities p
+                         where p.kind = 'page' and p.owner_id = $1 and p.parent_id = any($2) and not p.deleted and p.payload is not null and p.payload->>'trashedAt' is null) pages
+                 where latest = 1
+                """);
+            command.Parameters.Add(new NpgsqlParameter { Value = owner });
+            command.Parameters.Add(new NpgsqlParameter { Value = notebooks.ToArray(), NpgsqlDbType = NpgsqlTypes.NpgsqlDbType.Array | NpgsqlTypes.NpgsqlDbType.Uuid });
+            var result = new Dictionary<Guid, int>();
+            await using var reader = await command.ExecuteReaderAsync(ct);
+            while (await reader.ReadAsync(ct))
+            {
+                result[reader.GetGuid(0)] = (int)reader.GetInt64(1);
+            }
+
+            return result;
+        }
     }
 }
