@@ -13,6 +13,7 @@ namespace JuNotes.Frontend.Pages.Library
     {
         // the page pictures shown beside the document
         private const int Strip = 6;
+        private const int PhoneStrip = 10;
 
         private NotebookView? _view;
         private bool _phone;
@@ -95,19 +96,38 @@ namespace JuNotes.Frontend.Pages.Library
                 main.Add(new El(Tag.P, new T("lib.page_pdf")).Class("muted"));
             }
 
-            // the cover and the facts, then the outline; on a phone the outline starts folded so that the page stands near the top
-            var left = new List<IComponent> { new Card(null, new El(Tag.Div, new CoverThumb(_id)), new El(Tag.P, new NotebookHeadLine(view)).Class("muted")) };
-            if (reading.Outline.Count > 0)
+            var around = _phone ? PhoneStrip : Strip;
+            var from = Math.Clamp(reading.Current - start - (_phone ? 1 : 2), 0, Math.Max(0, reading.Window.Count - around));
+            var near = reading.Window.Skip(from).Take(around).ToList();
+            var headLine = new NotebookHeadLine(view);
+            var outline = reading.Outline.Count > 0 ? new FoldCard("lib.outline", new OutlineRows(view, reading)) { Open = !_phone } : null;
+            if (_phone)
             {
-                left.Add(new FoldCard("lib.outline", new OutlineRows(view, reading)) { Open = !_phone });
+                // one column, and the pages of the document view stand one under the other at their full length: the strip to swipe and the outline go before it, or nobody would reach them
+                page.Add(new Card(null, new RowList(new ListRow(new CoverThumb(_id, 45, 60), headLine, null))) { Flush = true });
+                page.Add(new SwipeStrip(_id, view.Total, reading.Current, near));
+                if (outline is not null)
+                {
+                    page.Add(outline);
+                }
+
+                foreach (var part in main)
+                {
+                    page.Add(part);
+                }
+
+                return;
             }
 
-            // the pages around the current one
-            var from = Math.Clamp(reading.Current - start - 2, 0, Math.Max(0, reading.Window.Count - Strip));
-            var strip = new FileGrid("lib.other_pages", [.. reading.Window.Skip(from).Take(Strip).Select(item => Tile(item.Id, item.Number, NotebookLinks.View(_id, item.Number, view.Total), item.Number == reading.Current ? "lib.page_here" : "lib.page_n"))]);
+            // three columns on a wide screen (MainSide with no side is the base's column with its spaces; PanelRow stretches what it holds)
+            var left = new List<IComponent> { new Card(null, new El(Tag.Div, new CoverThumb(_id, 120, 160)), new El(Tag.P, headLine).Class("muted")) };
+            if (outline is not null)
+            {
+                left.Add(outline);
+            }
 
-            // three columns on a wide screen, one on a phone (MainSide with no side is the base's column with its spaces)
-            page.Add(new PanelRow((2, new MainSide([.. left], [])), (6, new MainSide([.. main], [])), (1, new MainSide([new El(Tag.Div, strip).Class("pg-grid")], []))));
+            var strip = new FileGrid("lib.other_pages", [.. near.Select(item => Tile(item.Id, item.Number, NotebookLinks.View(_id, item.Number, view.Total), item.Number == reading.Current ? "lib.page_here" : "lib.page_n"))]);
+            page.Add(new PanelRow((3, new MainSide([.. left], [])), (6, new MainSide([.. main], [])), (2, new MainSide([new El(Tag.Div, strip).Class("pg-grid")], []))));
         }
 
         // a whiteboard: its pages as tiles

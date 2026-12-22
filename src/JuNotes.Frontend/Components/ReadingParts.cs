@@ -21,11 +21,11 @@ namespace JuNotes.Frontend
     }
 
     /// <summary>The cover of a notebook at 3:4 (the size stands in the element's attributes).</summary>
-    internal sealed class CoverThumb(Guid notebook) : IComponent
+    internal sealed class CoverThumb(Guid notebook, int width, int height) : IComponent
     {
         public void Write(ref Html h)
         {
-            h.Open(Tag.Img); h.Set(Attr.Src, CoverTile.Thumb(notebook)); h.Set(Attr.Alt, ""); h.Set(Attr.Width, "120"); h.Set(Attr.Height, "160");
+            h.Open(Tag.Img); h.Set(Attr.Src, CoverTile.Thumb(notebook)); h.Set(Attr.Alt, ""); h.Set(Attr.Width, width.ToString(System.Globalization.CultureInfo.InvariantCulture)); h.Set(Attr.Height, height.ToString(System.Globalization.CultureInfo.InvariantCulture));
             h.Close(Tag.Img);
         }
     }
@@ -101,7 +101,7 @@ namespace JuNotes.Frontend
     }
 
     /// <summary>
-    /// The outline beside the document: the bookmarks and headings, each a row that leads to the notebook at its page, the one the current page belongs to marked "here". At most 60 lines, those nearest the current page.
+    /// The outline beside the document: the bookmarks and headings, each a row that leads to the notebook at its page, the one the current page belongs to says "here". At most 60 lines, those nearest the current page.
     /// </summary>
     internal sealed class OutlineRows(NotebookView view, Reading reading) : IComponent
     {
@@ -120,14 +120,30 @@ namespace JuNotes.Frontend
             for (var i = first; i < reading.Outline.Count && i < first + MaxRows; i++)
             {
                 var line = reading.Outline[i];
-                rows.Add(new ListRow(line.Level == 1 ? new Lead(Ic.Bookmark) : null, new Text(NotebookDocument.OutlineTitle(ref h, line, 200)), new Say("lib.page_n", ("n", line.Number.ToString(System.Globalization.CultureInfo.InvariantCulture))),
-                    i == here ? [Badge.Info("lib.here")] : [])
+                // no mark at the start of a row: beside the page the column is narrow and the name needs all of it
+                rows.Add(new ListRow(null, new Text(NotebookDocument.OutlineTitle(ref h, line, 200)), new Say(i == here ? "lib.page_here" : "lib.page_n", ("n", line.Number.ToString(System.Globalization.CultureInfo.InvariantCulture))))
                 {
                     Href = NotebookLinks.View(view.Card.Id, line.Number, view.Total),
                 });
             }
 
             new RowList(rows).Write(ref h);
+        }
+    }
+
+    /// <summary>On a phone the page pictures beside the document are one row that is swiped (the base's row of 3:4 cards).</summary>
+    internal sealed class SwipeStrip(Guid notebook, int total, int current, IReadOnlyList<ReadingPage> pages) : IComponent
+    {
+        public void Write(ref Html h)
+        {
+            var cards = new List<MediaCard>(pages.Count);
+            foreach (var page in pages)
+            {
+                var label = h.Plain(page.Number == current ? "lib.page_here" : "lib.page_n").Replace("{n}", page.Number.ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
+                cards.Add(new MediaCard(label, NotebookLinks.View(notebook, page.Number, total)) { Image = NotebookLinks.Picture(page.Id), Shape = MediaShape.Notebook, KindIcon = Ic.Book });
+            }
+
+            new MediaRow([.. cards]) { TitleKey = "lib.other_pages", Size = 1 }.Write(ref h);
         }
     }
 }

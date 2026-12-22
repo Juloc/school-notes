@@ -420,14 +420,14 @@ namespace JuNotes.Backend.Tests
                 var scan = Guid.Parse("60000000-0000-0000-0000-0000000000f5");
                 Assert.True(await scene.Host.Services.GetRequiredService<AssetService>().SaveAsync(scan, new MemoryStream(Jpeg), scene.A, default));
                 await PushAsync(scene, scene.A, "ada",
-                    Row("page", scanPage, NotebookA, $$$"""{"sort":"b","content":{"type":"scan","assetID":"{{{scan}}}"}}"""),
-                    Row("page", pdfPage, NotebookA, $$$"""{"sort":"c","content":{"type":"pdf","assetID":"{{{scan}}}","pageIndex":0}}"""));
+                    Row("page", scanPage, NotebookA, $$$"""{"sort":"b","content":{"type":"scan","assetID":"{{{scan}}}"}}"""));
 
                 var picture = await BodyAsync(scene.AClient, $"/files/pages/{scanPage}");
                 Assert.Contains("href=\"data:image/jpeg;base64," + Convert.ToBase64String(Jpeg) + "\"", picture, StringComparison.Ordinal);
                 Assert.DoesNotContain("/api/", picture, StringComparison.Ordinal);
-                Assert.DoesNotContain("iPad", await BodyAsync(scene.AClient, $"/pages/{scanPage}"), StringComparison.Ordinal);
-                Assert.Contains("iPad", await BodyAsync(scene.AClient, $"/pages/{pdfPage}"), StringComparison.Ordinal);
+                Assert.DoesNotContain("iPad", await BodyAsync(scene.AClient, $"/notebooks/{NotebookA}?page=1"), StringComparison.Ordinal);
+                await PushAsync(scene, scene.A, "ada", Row("page", pdfPage, NotebookA, $$$"""{"sort":"c","content":{"type":"pdf","assetID":"{{{scan}}}","pageIndex":0}}"""));
+                Assert.Contains("iPad", await BodyAsync(scene.AClient, $"/notebooks/{NotebookA}?page=1"), StringComparison.Ordinal);
             }
             finally
             {
@@ -466,7 +466,7 @@ namespace JuNotes.Backend.Tests
         }
 
         [RequiresDatabaseFact]
-        public async Task The_cursor_stays_inside_the_notebook_and_previous_and_next_go_when_the_share_goes()
+        public async Task The_cursor_stays_inside_the_whiteboard_and_a_page_address_goes_when_the_share_goes()
         {
             var scene = await StartAsync();
             try
@@ -476,20 +476,22 @@ namespace JuNotes.Backend.Tests
                 var second = Guid.Parse("60000000-0000-0000-0000-0000000000b3");
                 await PushAsync(scene, scene.A, "ada", Row("notebook", other, SubjectA, """{"title":"Heft-Zwei","type":"pages","template":"ruled","createdAt":"2026-11-12T08:00:00Z"}"""), Row("page", otherPage, other, """{"sort":"a"}"""));
                 await PushAsync(scene, scene.B, "ben", Row("page", second, NotebookB, """{"sort":"b"}"""));
+                var board = Guid.Parse("60000000-0000-0000-0000-0000000000a9");
+                var boardPage = Guid.Parse("60000000-0000-0000-0000-0000000000aa");
+                await PushAsync(scene, scene.A, "ada", Row("notebook", board, null, """{"title":"Tafel","type":"whiteboard","template":"blank","createdAt":"2026-11-12T08:00:00Z"}"""), Row("page", boardPage, board, """{"sort":"a"}"""));
 
                 // after= names a page of another notebook or of another person: nothing leaks, the list starts at the top
                 foreach (var after in new[] { PageB, otherPage, Guid.NewGuid() })
                 {
-                    var body = await BodyAsync(scene.AClient, $"/notebooks/{NotebookA}?after={after}");
-                    Assert.Contains($"/pages/{PageA}", body, StringComparison.Ordinal);
+                    var body = await BodyAsync(scene.AClient, $"/notebooks/{board}?after={after}");
+                    Assert.Contains($"/pages/{boardPage}", body, StringComparison.Ordinal);
                     Assert.DoesNotContain(PageB.ToString(), body, StringComparison.Ordinal);
                     Assert.DoesNotContain(otherPage.ToString(), body, StringComparison.Ordinal);
                 }
 
                 var shares = scene.Host.Services.GetRequiredService<ShareStore>();
                 var (_, share) = await shares.CreateAsync(scene.B, NotebookB, scene.A, ShareModes.Read, default);
-                var shown = await BodyAsync(scene.AClient, $"/pages/{second}");
-                Assert.Contains($"/pages/{PageB}", shown, StringComparison.Ordinal);   // previous
+                Assert.Equal($"/notebooks/{NotebookB}?page=2#nb-p2", await LeadsToAsync(scene.AClient, $"/pages/{second}"));
                 Assert.NotNull(await shares.RevokeAsync(scene.B, share!.Id, default));
                 await NotFoundAsync(scene.AClient, $"/pages/{PageB}", $"/pages/{second}", $"/files/pages/{second}");
             }
