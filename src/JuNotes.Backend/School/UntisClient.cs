@@ -265,7 +265,20 @@ namespace JuNotes.Backend.School
             => parent.ValueKind == JsonValueKind.Object && parent.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Number && value.TryGetInt64(out var number) ? number : 0;
 
         private static string? Text(JsonElement parent, string name)
-            => parent.ValueKind == JsonValueKind.Object && parent.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String && value.GetString()?.Trim() is { Length: > 0 } text ? text : null;
+            => parent.ValueKind == JsonValueKind.Object && parent.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String && Words(value)?.Trim() is { Length: > 0 } text ? text : null;
+
+        // A string with half a character (a lone surrogate) cannot be read; it counts as not there.
+        private static string? Words(JsonElement value)
+        {
+            try
+            {
+                return value.GetString();
+            }
+            catch (InvalidOperationException)
+            {
+                return null;
+            }
+        }
 
         [GeneratedRegex("<[^>]*>")]
         private static partial Regex Markup();
@@ -279,7 +292,13 @@ namespace JuNotes.Backend.School
             }
 
             var plain = WebUtility.HtmlDecode(Markup().Replace(text, " ")).Replace("\0", string.Empty, StringComparison.Ordinal).Trim();
-            return plain.Length == 0 ? null : plain.Length > MaxText ? plain[..MaxText] : plain;
+            if (plain.Length > MaxText)
+            {
+                // never cut through a character of two halves (an emoji): the database does not take half of one
+                plain = plain[..(char.IsHighSurrogate(plain[MaxText - 1]) ? MaxText - 1 : MaxText)];
+            }
+
+            return plain.Length == 0 ? null : plain;
         }
 
         // "2027-01-11T07:55Z": the school's wall clock; the "Z" is written but it is not UTC.
@@ -352,7 +371,7 @@ namespace JuNotes.Backend.School
             }
 
             var states = item.TryGetProperty("is", out var list) && list.ValueKind == JsonValueKind.Array
-                ? list.EnumerateArray().Where(state => state.ValueKind == JsonValueKind.String).Select(state => state.GetString()!).ToList()
+                ? list.EnumerateArray().Where(state => state.ValueKind == JsonValueKind.String).Select(Words).OfType<string>().ToList()
                 : [];
             var text = Part(item, "text");
             var exam = Part(item, "exam");

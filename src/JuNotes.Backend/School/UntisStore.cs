@@ -84,6 +84,17 @@ namespace JuNotes.Backend.School
             await transaction.CommitAsync(ct);
         }
 
+        /// <summary>Notes that Untis is about to be asked, and when at the earliest again if no outcome follows. False when the connection is gone.</summary>
+        public async Task<bool> ClaimAsync(UntisConnection connection, DateTimeOffset now, DateTimeOffset? nextTry, CancellationToken ct)
+        {
+            await using var command = dataSource.CreateCommand("update untis_connections set last_attempt = $3, next_try = $4 where owner_id = $1 and connected_at = $2");
+            command.Parameters.AddWithValue(connection.Owner);
+            command.Parameters.AddWithValue(connection.ConnectedAt.ToUniversalTime());
+            command.Parameters.Add(Moment(now));
+            command.Parameters.Add(Moment(nextTry));
+            return await command.ExecuteNonQueryAsync(ct) > 0;
+        }
+
         /// <summary>
         /// The outcome of a fetch and what it brought (null: nothing came). False, and nothing is written, when the connection it was made with is gone: a fetch that was still running when the person
         /// pressed "Trennen" (or connected anew) does not bring anything back.

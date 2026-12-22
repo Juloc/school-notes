@@ -27,6 +27,26 @@ namespace JuNotes.Backend.Tests
             Assert.DoesNotContain(account.Key, account.ToString(), StringComparison.Ordinal);
         }
 
+        private sealed class Says(string answer) : HttpMessageHandler
+        {
+            protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+                Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(answer, Encoding.UTF8, "application/json") });
+        }
+
+        [Fact]
+        public async Task Half_a_character_in_a_text_never_reaches_the_database()
+        {
+            // the first message has a lone surrogate, the second an emoji exactly where the text is cut
+            var body = new string('a', 3999) + "\U0001F600 end";
+            var answer = $$$"""{"result":{"messages":[{"id":1,"subject":"\ud83d","body":"ok"},{"id":2,"subject":"s","body":"{{{body}}}"}]}}""";
+            var client = new UntisClient(new HttpClient(new Says(answer)), TimeProvider.System);
+
+            var messages = await client.MessagesAsync(UntisAccount.TryParse(Good, out _)!, new DateOnly(2027, 1, 13), default);
+
+            Assert.Equal(["", "s"], messages.Select(message => message.Subject));
+            Assert.Equal(new string('a', 3999), messages[1].Body);
+        }
+
         [Theory]
         [InlineData(null, UntisQrProblem.NotACode)]
         [InlineData("", UntisQrProblem.NotACode)]

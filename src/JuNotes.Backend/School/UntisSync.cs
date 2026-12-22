@@ -51,6 +51,9 @@ namespace JuNotes.Backend.School
         private const int DaysAhead = 28;
         private const int ExamDays = 90;
 
+        /// <summary>How long a run keeps the connection for itself: if its outcome is never stored (the database fails, the server stops), Untis is asked again only after this.</summary>
+        public static readonly TimeSpan Claim = TimeSpan.FromMinutes(60);
+
         private readonly ConcurrentDictionary<Guid, SemaphoreSlim> _people = new();
 
         public async Task<UntisOutcome> ConnectAsync(Guid owner, UntisAccount account, CancellationToken ct)
@@ -108,7 +111,7 @@ namespace JuNotes.Backend.School
             }
         }
 
-        /// <summary>Every connection whose planned time has come, one after the other.</summary>
+        /// <summary>Every connection whose planned time has come, one after the other. What goes wrong with one never keeps the others waiting, nor stops the worker.</summary>
         public async Task RunDueAsync(CancellationToken ct)
         {
             foreach (var due in await store.DueAsync(time.GetUtcNow(), ct))
@@ -121,6 +124,11 @@ namespace JuNotes.Backend.School
                     {
                         await RunAsync(connection, connection.NextKind, byHand: false, ct);
                     }
+                }
+                catch (Exception failure) when (failure is not OperationCanceledException || !ct.IsCancellationRequested)
+                {
+                    // the claim of the run holds: the next try is an hour away, not a minute
+                    LogBroken(logger, due.Owner, failure.GetType().Name);
                 }
                 finally
                 {
@@ -141,6 +149,13 @@ namespace JuNotes.Backend.School
         private async Task<UntisOutcome> RunAsync(UntisConnection connection, FetchKind kind, bool byHand, CancellationToken ct)
         {
             var now = time.GetUtcNow();
+
+            // the next try is written before Untis is asked, so a run that ends without its outcome cannot ask again every minute
+            if (!await store.ClaimAsync(connection, now, byHand ? connection.NextTry : now + Claim, ct))
+            {
+                return new UntisOutcome(UntisProblems.NotConnected);
+            }
+
             if (secrets.Open(Sealed, connection.Owner, connection.KeySealed) is not { } key)
             {
                 await store.RecordAsync(connection with { LastAttempt = now, LastError = UntisProblems.KeyLost, NextTry = null }, null, ct);
@@ -246,5 +261,8 @@ namespace JuNotes.Backend.School
 
         [LoggerMessage(Level = LogLevel.Warning, Message = "Untis fetch of {Person} failed: {Failure} ({Code})")]
         private static partial void LogFailed(ILogger logger, Guid person, UntisFailure failure, int code);
+
+        [LoggerMessage(Level = LogLevel.Error, Message = "The planned Untis fetch of {Person} ended without a result: {Error}")]
+        private static partial void LogBroken(ILogger logger, Guid person, string error);
     }
 }

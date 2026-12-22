@@ -229,6 +229,8 @@ nicht (die Basis hat keinen QR-Leser). Eine leere Startseite ohne Stundenplan f�
   Hausaufgaben, Klausuren und Mitteilungen liegen in eigenen Tabellen je Person, lesbar über `SchoolStore`, ohne Seite.
 - Fehlt nur eine Zugabe (Klausuren, Hausaufgaben, Mitteilungen), bleibt ihr Stand stehen; ob der Abruf gelang, entscheidet der Stundenplan.
 
+**Kein Dauerfeuer:** Der nächste Versuch (eine Stunde später) steht in der Datenbank, bevor gefragt wird; das Ergebnis ersetzt ihn. Kann es nicht gespeichert werden oder bricht der Server ab, wird deshalb nie jede Minute neu gefragt, und ein Fehler bei einer Person hält die anderen nicht auf.
+
 **Wann geholt wird** (`UntisPlan`, rein, Uhr und Zeitzone der Schule hereingereicht; ersetzt „höchstens ein Abruf am Tag“ durch das Wort des Eigentümers vom 22.12.2026): am Abend vor einem Schultag gegen 19:30 Uhr alle vier;
 am Schultag gegen 6:30 Uhr Stundenplan und Mitteilungen; ohne Schultag in der kommenden Woche einmal in der Woche nur den Stundenplan; je Person bis 10 Minuten verschoben. Schultag ist, was im Stundenplan eine Stunde hat.
 Bei drei Schultagen (Mittwoch bis Freitag) sind das 18 Anfragen in der Woche, beim Verbinden einmal 5. „Jetzt holen“ höchstens alle 5 Minuten. Nach einem Fehler 15, 30, 60 Minuten, dann nur zur nächsten geplanten Zeit; nach

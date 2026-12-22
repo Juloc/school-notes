@@ -240,6 +240,35 @@ namespace JuNotes.Backend.Tests
         }
 
         [RequiresDatabaseFact]
+        public async Task A_fetch_whose_result_cannot_be_stored_does_not_ask_again_every_minute_and_the_others_get_theirs()
+        {
+            await using var scene = await Scene.StartAsync();
+            await scene.Sync.ConnectAsync(scene.Anna, Scene.Account("anna"), default);
+            await scene.Sync.ConnectAsync(scene.Ben, Scene.Account("ben"), default);
+            await using (var command = scene.Database.Data.CreateCommand(
+                "create function broken() returns trigger language plpgsql as $f$ begin raise exception 'broken'; end; $f$; "
+                + $"create trigger broken before insert on calendar_events for each row when (new.owner_id = '{scene.Anna}') execute function broken()"))
+            {
+                await command.ExecuteNonQueryAsync();
+            }
+
+            // both are due: the evening before the school day, with every shift
+            scene.Time.Advance(new DateTimeOffset(2027, 1, 12, 18, 41, 0, TimeSpan.Zero) - scene.Time.GetUtcNow());
+            scene.Server.Calls.Clear();
+            for (var minute = 0; minute < 30; minute++)
+            {
+                await scene.Sync.RunDueAsync(default);
+                scene.Time.Advance(TimeSpan.FromMinutes(1));
+            }
+
+            Assert.Equal(4, scene.Server.Calls.Count(call => call.User == "anna"));
+            Assert.Equal(4, scene.Server.Calls.Count(call => call.User == "ben"));
+            Assert.Null((await scene.Store.GetAsync(scene.Ben, default))!.LastError);
+            Assert.NotEmpty(await scene.EventsAsync(scene.Anna));
+            Assert.Contains(scene.Log.All, line => line.Contains("ended without a result", StringComparison.Ordinal));
+        }
+
+        [RequiresDatabaseFact]
         public async Task After_the_key_was_refused_nothing_is_asked_until_the_person_connects_anew()
         {
             await using var scene = await Scene.StartAsync();
