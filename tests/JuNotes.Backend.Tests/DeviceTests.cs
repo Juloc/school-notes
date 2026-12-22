@@ -5,11 +5,12 @@ using System.Text.Json;
 using Base.Accounts;
 using Base.Core;
 using JuNotes.Frontend.Admin;
+using JuNotes.Frontend.Devices;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace JuNotes.Backend.Tests
 {
-    // Devices and pairing (milestone 3, slice 3a): a device token stands for one person and only for their rows; a pairing code is made against a fresh second factor, works
+    // Devices and pairing (milestone 3, slice 3a): a device token stands for one person and only for their rows; a pairing code is made by the button on /devices, works
     // once and ten minutes, and says nothing about codes that are not valid. Every test with a second person has two people and two devices.
     public class DeviceTests
     {
@@ -23,18 +24,15 @@ namespace JuNotes.Backend.Tests
 
         private static string Change(Guid id, string name) => $$"""{"changes":[{"kind":"subject","id":"{{id}}","parentId":null,"payload":{"name":"{{name}}"},"deleted":false}]}""";
 
-        private static string[] Strings(JsonElement list, string property) => list.GetProperty("items").EnumerateArray().Select(item => item.GetProperty(property).GetString()!).ToArray();
-
         private static async Task<JsonElement> ReadAsync(HttpResponseMessage response)
         {
             using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
             return document.RootElement.Clone();
         }
 
-        // Two people (the first an administrator, the second a member) with a session each, a throwaway database and a second factor whose key the tests know.
+        // Two people (the first an administrator, the second a member) with a session each, and a throwaway database.
         private sealed class Scene : IAsyncDisposable
         {
-            private readonly TestSecondFactor _factor;
             private readonly FakeCodex _fake;
 
             private Scene(AdminHost host, TestDatabase database, FakeCodex fake, Guid a, HttpClient aClient, Guid b, HttpClient bClient)
@@ -42,7 +40,6 @@ namespace JuNotes.Backend.Tests
                 Host = host;
                 Database = database;
                 _fake = fake;
-                _factor = new TestSecondFactor(database.Data);
                 A = a;
                 AClient = aClient;
                 B = b;
@@ -78,28 +75,11 @@ namespace JuNotes.Backend.Tests
                 await Database.DisposeAsync();
             }
 
-            public string SecondFactor(Guid person) => _factor.Next(person);
+            // A pairing code, made by the person with the button on /devices.
+            public static Task<string> MakeCodeAsync(HttpClient client) => PageSteps.MakePairingCodeAsync(client);
 
-            public static HttpRequestMessage Web(HttpMethod method, string path, string? json = null, string? remote = null)
-            {
-                var request = new HttpRequestMessage(method, Url("/api/web/v1" + path)) { Content = json is null ? null : Json(json) };
-                request.Headers.Add("X-Base", "1");
-                request.Headers.Add("Origin", "http://localhost");
-                if (remote is not null)
-                {
-                    request.Headers.Add("X-Test-Remote", remote);
-                }
-
-                return request;
-            }
-
-            // A pairing code, made by the person with a fresh code of the second factor.
-            public async Task<string> MakeCodeAsync(Guid person, HttpClient client)
-            {
-                var response = await client.SendAsync(Web(HttpMethod.Post, "/devices/pairing", $$"""{"code":"{{SecondFactor(person)}}"}"""));
-                Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-                return (await ReadAsync(response)).GetProperty("code").GetString()!;
-            }
+            public async Task<Guid> DeviceIdAsync(Guid person, string name) =>
+                (await Host.Services.GetRequiredService<DeviceStore>().ListAsync(person, default)).Single(device => device.Name == name).Id;
 
             // What the app does with the code: POST /api/v1/pair without any token.
             public async Task<HttpResponseMessage> RedeemAsync(string code, string name = "iPad", string path = "/api/v1/pair", string? remote = null, Uri? uri = null, string? forwardedProto = null)
@@ -118,9 +98,9 @@ namespace JuNotes.Backend.Tests
                 return await Host.Browser().SendAsync(request);
             }
 
-            public async Task<string> PairAsync(Guid person, HttpClient client, string name)
+            public async Task<string> PairAsync(HttpClient client, string name)
             {
-                var response = await RedeemAsync(await MakeCodeAsync(person, client), name);
+                var response = await RedeemAsync(await MakeCodeAsync(client), name);
                 Assert.Equal(HttpStatusCode.OK, response.StatusCode);
                 return (await ReadAsync(response)).GetProperty("token").GetString()!;
             }
@@ -147,12 +127,12 @@ namespace JuNotes.Backend.Tests
 
         // ---------- what a device token is ----------
 
-        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
+        [RequiresDatabaseFact]
         public async Task A_device_writes_and_reads_only_for_its_person_and_a_foreign_row_stays_as_it_was()
         {
             await using var scene = await Scene.StartAsync();
-            var tokenA = await scene.PairAsync(scene.A, scene.AClient, "iPad A");
-            var tokenB = await scene.PairAsync(scene.B, scene.BClient, "iPad B");
+            var tokenA = await scene.PairAsync(scene.AClient, "iPad A");
+            var tokenB = await scene.PairAsync(scene.BClient, "iPad B");
             using var deviceA = scene.Device(tokenA);
             using var deviceB = scene.Device(tokenB);
             var rowA = Guid.NewGuid();
@@ -190,71 +170,82 @@ namespace JuNotes.Backend.Tests
             Assert.Equal(scene.A.ToString(), await scene.OwnerOfAsync(rowShared));
         }
 
-        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
+        [RequiresDatabaseFact]
         public async Task A_device_token_opens_nothing_outside_api_v1_and_a_session_opens_nothing_in_it()
         {
             await using var scene = await Scene.StartAsync();
-            using var device = scene.Device(await scene.PairAsync(scene.B, scene.BClient, "iPad B"));
+            using var device = scene.Device(await scene.PairAsync(scene.BClient, "iPad B"));
 
-            foreach (var path in new[] { "/api/web/v1/folders", "/api/web/v1/devices", "/api/people", "/api/auth/sessions", "/api/web/v1/admin/overview" })
+            var id = Guid.NewGuid();
+            foreach (var path in new[] { "/", "/tasks", "/devices", "/settings", $"/notebooks/{id}", $"/pages/{id}", $"/files/notebooks/{id}/face", $"/files/pages/{id}", $"/files/assets/{id}", "/people", "/account", "/settings/installation", "/files/export" })
             {
                 var response = await device.GetAsync(Url(path));
-                Assert.True(response.StatusCode == HttpStatusCode.Unauthorized, $"{path}: {(int)response.StatusCode}");
+                Assert.True(PageSteps.IsSignedOut(response), $"{path}: {(int)response.StatusCode}");
             }
+
+            // Nor can it press a button: a form with the person's own form token, sent with the device's key instead of the session, is a 401.
+            var pressed = await PageSteps.PostAsync(device, "/devices", await PageSteps.FormTokenAsync(scene.BClient), MakePairingCode.Purpose);
+            Assert.Equal(HttpStatusCode.Unauthorized, pressed.StatusCode);
+            Assert.Equal(0, await scene.CountAsync("pairing_codes"));
 
             Assert.Equal(HttpStatusCode.Unauthorized, (await scene.AClient.GetAsync(Url("/api/v1/sync/pull"))).StatusCode);
         }
 
-        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
+        [RequiresDatabaseFact]
         public async Task A_removed_device_gets_401_at_once_and_a_person_can_remove_only_their_own_devices()
         {
             await using var scene = await Scene.StartAsync();
-            var tokenA1 = await scene.PairAsync(scene.A, scene.AClient, "iPad A");
-            var tokenA2 = await scene.PairAsync(scene.A, scene.AClient, "iPhone A");
-            await scene.PairAsync(scene.B, scene.BClient, "iPad B");
+            var tokenA1 = await scene.PairAsync(scene.AClient, "iPad A");
+            var tokenA2 = await scene.PairAsync(scene.AClient, "iPhone A");
+            await scene.PairAsync(scene.BClient, "iPad B");
             using var a1 = scene.Device(tokenA1);
             using var a2 = scene.Device(tokenA2);
             Assert.Equal(HttpStatusCode.OK, (await a1.GetAsync(Url("/api/v1/sync/pull"))).StatusCode);
 
-            // Everybody sees their own list, and only that.
-            var listA = await ReadAsync(await scene.AClient.SendAsync(Scene.Web(HttpMethod.Get, "/devices")));
-            var listB = await ReadAsync(await scene.BClient.SendAsync(Scene.Web(HttpMethod.Get, "/devices")));
-            Assert.Equal(["iPhone A", "iPad A"], Strings(listA, "name"));
-            Assert.Equal(["iPad B"], Strings(listB, "name"));
-            var idA1 = listA.GetProperty("items").EnumerateArray().Single(item => item.GetProperty("name").GetString() == "iPad A").GetProperty("id").GetString();
-            Assert.DoesNotContain("hash", listA.GetRawText(), StringComparison.OrdinalIgnoreCase);
-            Assert.DoesNotContain("nt1_", listA.GetRawText(), StringComparison.Ordinal);
+            // Everybody sees their own list, and only that; the newest device first.
+            var listA = await scene.AClient.GetStringAsync(Url("/devices"));
+            var listB = await scene.BClient.GetStringAsync(Url("/devices"));
+            Assert.True(listA.IndexOf("iPhone A", StringComparison.Ordinal) >= 0 && listA.IndexOf("iPhone A", StringComparison.Ordinal) < listA.IndexOf("iPad A", StringComparison.Ordinal));
+            Assert.DoesNotContain("iPad B", listA, StringComparison.Ordinal);
+            Assert.Contains("iPad B", listB, StringComparison.Ordinal);
+            Assert.DoesNotContain("iPad A", listB, StringComparison.Ordinal);
+            Assert.DoesNotContain("iPhone A", listB, StringComparison.Ordinal);
+            var idA1 = await scene.DeviceIdAsync(scene.A, "iPad A");
+            Assert.DoesNotContain(Hash(tokenA1), listA, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("nt1_", listA, StringComparison.Ordinal);
 
             // B cannot remove A's device: the answer is the one for an id that does not exist, and the device goes on working.
-            Assert.Equal(HttpStatusCode.NotFound, (await scene.BClient.SendAsync(Scene.Web(HttpMethod.Delete, $"/devices/{idA1}"))).StatusCode);
-            Assert.Equal(HttpStatusCode.NotFound, (await scene.BClient.SendAsync(Scene.Web(HttpMethod.Delete, $"/devices/{Guid.NewGuid()}"))).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, (await PageSteps.PostAsync(scene.BClient, $"/devices/{idA1}/remove")).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, (await PageSteps.PostAsync(scene.BClient, $"/devices/{Guid.NewGuid()}/remove")).StatusCode);
             Assert.Equal(HttpStatusCode.OK, (await a1.GetAsync(Url("/api/v1/sync/pull"))).StatusCode);
 
-            Assert.Equal(HttpStatusCode.NoContent, (await scene.AClient.SendAsync(Scene.Web(HttpMethod.Delete, $"/devices/{idA1}"))).StatusCode);
+            Assert.Equal(HttpStatusCode.SeeOther, (await PageSteps.PostAsync(scene.AClient, $"/devices/{idA1}/remove")).StatusCode);
             Assert.Equal(HttpStatusCode.Unauthorized, (await a1.GetAsync(Url("/api/v1/sync/pull"))).StatusCode);
             Assert.Equal(HttpStatusCode.OK, (await a2.GetAsync(Url("/api/v1/sync/pull"))).StatusCode);
             // A second removal is a 404, and the removed device does not come back in the list.
-            Assert.Equal(HttpStatusCode.NotFound, (await scene.AClient.SendAsync(Scene.Web(HttpMethod.Delete, $"/devices/{idA1}"))).StatusCode);
-            Assert.Equal(1, (await ReadAsync(await scene.AClient.SendAsync(Scene.Web(HttpMethod.Get, "/devices")))).GetProperty("items").GetArrayLength());
+            Assert.Equal(HttpStatusCode.NotFound, (await PageSteps.PostAsync(scene.AClient, $"/devices/{idA1}/remove")).StatusCode);
+            Assert.Equal(["iPhone A"], (await scene.Host.Services.GetRequiredService<DeviceStore>().ListAsync(scene.A, default)).Select(device => device.Name).ToArray());
         }
 
-        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
+        [RequiresDatabaseFact]
         public async Task A_person_can_remove_all_their_own_devices_at_once_and_nobody_elses()
         {
             await using var scene = await Scene.StartAsync();
-            using var a1 = scene.Device(await scene.PairAsync(scene.A, scene.AClient, "iPad A"));
-            using var a2 = scene.Device(await scene.PairAsync(scene.A, scene.AClient, "iPhone A"));
-            using var b = scene.Device(await scene.PairAsync(scene.B, scene.BClient, "iPad B"));
+            using var a1 = scene.Device(await scene.PairAsync(scene.AClient, "iPad A"));
+            using var a2 = scene.Device(await scene.PairAsync(scene.AClient, "iPhone A"));
+            using var b = scene.Device(await scene.PairAsync(scene.BClient, "iPad B"));
 
-            Assert.Equal(HttpStatusCode.Unauthorized, (await scene.Host.Browser().SendAsync(Scene.Web(HttpMethod.Delete, "/devices"))).StatusCode);
-            var answer = await scene.AClient.SendAsync(Scene.Web(HttpMethod.Delete, "/devices"));
+            var audit = scene.Host.Services.GetRequiredService<AuditStore>();
+            using var stranger = scene.Host.Browser();
+            Assert.Equal(HttpStatusCode.Unauthorized, (await PageSteps.PostAsync(stranger, "/devices/remove-all", await PageSteps.FormTokenAsync(scene.AClient))).StatusCode);
+            Assert.Equal(HttpStatusCode.SeeOther, (await PageSteps.PostAsync(scene.AClient, "/devices/remove-all")).StatusCode);
 
-            Assert.Equal(2, (await ReadAsync(answer)).GetProperty("removed").GetInt32());
+            Assert.Equal("2 device(s)", (await audit.ListAsync(50)).First(line => line.Event == "device.removed_all").Detail);
             Assert.Equal(HttpStatusCode.Unauthorized, (await a1.GetAsync(Url("/api/v1/sync/pull"))).StatusCode);
             Assert.Equal(HttpStatusCode.Unauthorized, (await a2.GetAsync(Url("/api/v1/sync/pull"))).StatusCode);
             Assert.Equal(HttpStatusCode.OK, (await b.GetAsync(Url("/api/v1/sync/pull"))).StatusCode);
-            Assert.Equal(0, (await ReadAsync(await scene.AClient.SendAsync(Scene.Web(HttpMethod.Delete, "/devices")))).GetProperty("removed").GetInt32());
-            var entry = (await scene.Host.Services.GetRequiredService<AuditStore>().ListAsync(50)).First(line => line.Event == "device.removed_all");
+            Assert.Equal(HttpStatusCode.SeeOther, (await PageSteps.PostAsync(scene.AClient, "/devices/remove-all")).StatusCode);
+            var entry = (await audit.ListAsync(50)).First(line => line.Event == "device.removed_all");
             Assert.Equal("0 device(s)", entry.Detail);
         }
 
@@ -284,11 +275,11 @@ namespace JuNotes.Backend.Tests
             Assert.Equal(1, await scene.CountAsync("pairing_codes"));
         }
 
-        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
+        [RequiresDatabaseFact]
         public async Task Device_tokens_survive_a_new_password_and_a_new_second_factor_and_signing_out_the_other_sessions_on_purpose()
         {
             await using var scene = await Scene.StartAsync();
-            using var a = scene.Device(await scene.PairAsync(scene.A, scene.AClient, "iPad A"));
+            using var a = scene.Device(await scene.PairAsync(scene.AClient, "iPad A"));
             var users = scene.Host.Services.GetRequiredService<UserStore>();
 
             // What the person does to their account: a new password (other sessions end), a new second factor (all sessions end), signing the others out.
@@ -298,15 +289,15 @@ namespace JuNotes.Backend.Tests
 
             // The key of the device is a key of its own and is not touched: this is the decision (STATE.md), and "remove all devices" is the way to end it.
             Assert.Equal(HttpStatusCode.OK, (await a.GetAsync(Url("/api/v1/sync/pull"))).StatusCode);
-            Assert.Equal(HttpStatusCode.Unauthorized, (await scene.AClient.GetAsync(Url("/api/web/v1/devices"))).StatusCode);
+            Assert.True(PageSteps.IsSignedOut(await scene.AClient.GetAsync(Url("/devices"))));
         }
 
-        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
+        [RequiresDatabaseFact]
         public async Task The_device_of_a_blocked_person_gets_401_and_the_other_persons_device_goes_on()
         {
             await using var scene = await Scene.StartAsync();
-            using var a = scene.Device(await scene.PairAsync(scene.A, scene.AClient, "iPad A"));
-            using var b = scene.Device(await scene.PairAsync(scene.B, scene.BClient, "iPad B"));
+            using var a = scene.Device(await scene.PairAsync(scene.AClient, "iPad A"));
+            using var b = scene.Device(await scene.PairAsync(scene.BClient, "iPad B"));
 
             await scene.Host.Services.GetRequiredService<UserStore>().SetStateAsync(scene.B, PersonState.Blocked);
 
@@ -314,11 +305,11 @@ namespace JuNotes.Backend.Tests
             Assert.Equal(HttpStatusCode.OK, (await a.GetAsync(Url("/api/v1/sync/pull"))).StatusCode);
         }
 
-        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
+        [RequiresDatabaseFact]
         public async Task A_wrong_device_token_is_401_is_counted_like_any_wrong_token_and_a_right_one_still_gets_through_from_that_address()
         {
             await using var scene = await Scene.StartAsync();
-            using var device = scene.Device(await scene.PairAsync(scene.A, scene.AClient, "iPad A"));
+            using var device = scene.Device(await scene.PairAsync(scene.AClient, "iPad A"));
             var brake = scene.Host.Services.GetRequiredService<TokenBrake>();
 
             for (var i = 0; i < TokenBrake.FailuresPerMinute + 2; i++)
@@ -332,16 +323,16 @@ namespace JuNotes.Backend.Tests
             Assert.True(brake.IsLocked("203.0.113.7"));
             var right = new HttpRequestMessage(HttpMethod.Get, Url("/api/v1/sync/pull"));
             right.Headers.Add("X-Test-Remote", "203.0.113.7");
-            right.Headers.Authorization = new("Bearer", await scene.PairAsync(scene.A, scene.AClient, "iPhone A"));
+            right.Headers.Authorization = new("Bearer", await scene.PairAsync(scene.AClient, "iPhone A"));
             Assert.Equal(HttpStatusCode.OK, (await scene.Host.Browser().SendAsync(right)).StatusCode);
             Assert.Equal(HttpStatusCode.OK, (await device.GetAsync(Url("/api/v1/sync/pull"))).StatusCode);
         }
 
-        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
+        [RequiresDatabaseFact]
         public async Task Only_the_hash_of_a_token_and_of_a_code_is_stored_and_a_used_code_is_deleted_not_marked()
         {
             await using var scene = await Scene.StartAsync();
-            var code = await scene.MakeCodeAsync(scene.A, scene.AClient);
+            var code = await Scene.MakeCodeAsync(scene.AClient);
             Assert.Equal(10, code.Length);
             Assert.Equal(1, await scene.CountAsync("pairing_codes", $"hash = '{Hash(code)}'"));
             Assert.Equal(0, await scene.CountAsync("pairing_codes", $"hash = '{code}'"));
@@ -358,31 +349,31 @@ namespace JuNotes.Backend.Tests
 
         // ---------- pairing codes ----------
 
-        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
+        [RequiresDatabaseFact]
         public async Task A_code_works_exactly_once_and_a_new_code_replaces_the_old_one_of_the_person()
         {
             await using var scene = await Scene.StartAsync();
-            var code = await scene.MakeCodeAsync(scene.A, scene.AClient);
+            var code = await Scene.MakeCodeAsync(scene.AClient);
             Assert.Equal(HttpStatusCode.OK, (await scene.RedeemAsync(code)).StatusCode);
             Assert.Equal(HttpStatusCode.Unauthorized, (await scene.RedeemAsync(code)).StatusCode);
 
-            var first = await scene.MakeCodeAsync(scene.A, scene.AClient);
-            var second = await scene.MakeCodeAsync(scene.A, scene.AClient);
+            var first = await Scene.MakeCodeAsync(scene.AClient);
+            var second = await Scene.MakeCodeAsync(scene.AClient);
             Assert.Equal(HttpStatusCode.Unauthorized, (await scene.RedeemAsync(first)).StatusCode);
             Assert.Equal(HttpStatusCode.OK, (await scene.RedeemAsync(second)).StatusCode);
             Assert.Equal(2, await scene.CountAsync("device_tokens"));
 
             // Typed as a person types it: small letters, with a dash and blanks.
-            var typed = await scene.MakeCodeAsync(scene.B, scene.BClient);
+            var typed = await Scene.MakeCodeAsync(scene.BClient);
             var spelled = typed[..5].ToLowerInvariant() + " - " + typed[5..].ToLowerInvariant();
             Assert.Equal(HttpStatusCode.OK, (await scene.RedeemAsync(spelled)).StatusCode);
         }
 
-        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
+        [RequiresDatabaseFact]
         public async Task Two_requests_with_the_same_code_at_once_get_one_token()
         {
             await using var scene = await Scene.StartAsync();
-            var code = await scene.MakeCodeAsync(scene.A, scene.AClient);
+            var code = await Scene.MakeCodeAsync(scene.AClient);
 
             var answers = await Task.WhenAll(Enumerable.Range(0, 6).Select(i => scene.RedeemAsync(code, remote: "127.0.0." + (100 + i))));
 
@@ -414,11 +405,11 @@ namespace JuNotes.Backend.Tests
             Assert.Equal(1, await scene.CountAsync("pairing_codes"));
         }
 
-        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
+        [RequiresDatabaseFact]
         public async Task A_code_of_a_person_who_has_been_blocked_since_gets_no_token_and_is_used_up()
         {
             await using var scene = await Scene.StartAsync();
-            var code = await scene.MakeCodeAsync(scene.B, scene.BClient);
+            var code = await Scene.MakeCodeAsync(scene.BClient);
             await scene.Host.Services.GetRequiredService<UserStore>().SetStateAsync(scene.B, PersonState.Blocked);
 
             Assert.Equal(HttpStatusCode.Unauthorized, (await scene.RedeemAsync(code)).StatusCode);
@@ -426,19 +417,19 @@ namespace JuNotes.Backend.Tests
             Assert.Equal(0, await scene.CountAsync("pairing_codes"));
         }
 
-        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
+        [RequiresDatabaseFact]
         public async Task The_answer_is_the_same_for_a_code_that_never_was_one_that_ran_out_one_used_and_one_over_http()
         {
             await using var scene = await Scene.StartAsync();
-            var used = await scene.MakeCodeAsync(scene.A, scene.AClient);
+            var used = await Scene.MakeCodeAsync(scene.AClient);
             Assert.Equal(HttpStatusCode.OK, (await scene.RedeemAsync(used)).StatusCode);
-            var ranOut = await scene.MakeCodeAsync(scene.A, scene.AClient);
+            var ranOut = await Scene.MakeCodeAsync(scene.AClient);
             await using (var expire = scene.Database.Data.CreateCommand("update pairing_codes set expires_at = now() - interval '1 second'"))
             {
                 await expire.ExecuteNonQueryAsync();
             }
 
-            var live = await scene.MakeCodeAsync(scene.B, scene.BClient);
+            var live = await Scene.MakeCodeAsync(scene.BClient);
             var answers = new List<(HttpStatusCode Status, string Body, string Type)>();
             foreach (var response in new[]
             {
@@ -460,11 +451,11 @@ namespace JuNotes.Backend.Tests
             Assert.DoesNotContain("expired", shapes[0].Replace("has expired", string.Empty, StringComparison.Ordinal), StringComparison.OrdinalIgnoreCase);
         }
 
-        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
+        [RequiresDatabaseFact]
         public async Task Only_exactly_POST_api_v1_pair_is_open_and_every_other_spelling_leaves_the_code_unspent()
         {
             await using var scene = await Scene.StartAsync();
-            var code = await scene.MakeCodeAsync(scene.A, scene.AClient);
+            var code = await Scene.MakeCodeAsync(scene.AClient);
             var client = scene.Host.Browser();
 
             foreach (var method in new[] { HttpMethod.Get, HttpMethod.Put, HttpMethod.Delete, HttpMethod.Head, HttpMethod.Patch, HttpMethod.Options })
@@ -483,11 +474,11 @@ namespace JuNotes.Backend.Tests
             Assert.Equal(HttpStatusCode.OK, (await scene.RedeemAsync(code)).StatusCode);
         }
 
-        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
+        [RequiresDatabaseFact]
         public async Task Pairing_is_refused_over_http_with_the_code_left_unspent_unless_a_trusted_proxy_says_https_or_it_is_localhost()
         {
             await using var scene = await Scene.StartAsync();
-            var code = await scene.MakeCodeAsync(scene.A, scene.AClient);
+            var code = await Scene.MakeCodeAsync(scene.AClient);
             var outside = new Uri("http://notes.example/api/v1/pair");
 
             // Plain http under another name: refused. A proxy that is not trusted (a public address) saying https changes nothing.
@@ -499,16 +490,16 @@ namespace JuNotes.Backend.Tests
             Assert.Equal(HttpStatusCode.OK, (await scene.RedeemAsync(code, uri: outside, remote: "10.0.0.5", forwardedProto: "https")).StatusCode);
 
             // localhost itself (development): allowed, but not under that name from a far address.
-            var second = await scene.MakeCodeAsync(scene.A, scene.AClient);
+            var second = await Scene.MakeCodeAsync(scene.AClient);
             Assert.Equal(HttpStatusCode.Unauthorized, (await scene.RedeemAsync(second, uri: new Uri("http://localhost/api/v1/pair"), remote: "203.0.113.11")).StatusCode);
             Assert.Equal(HttpStatusCode.OK, (await scene.RedeemAsync(second, uri: new Uri("http://localhost/api/v1/pair"), remote: "127.0.0.1")).StatusCode);
         }
 
-        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
+        [RequiresDatabaseFact]
         public async Task Three_wrong_codes_from_an_address_lock_it_even_for_a_right_code_and_other_addresses_are_not_affected()
         {
             await using var scene = await Scene.StartAsync();
-            var code = await scene.MakeCodeAsync(scene.A, scene.AClient);
+            var code = await Scene.MakeCodeAsync(scene.AClient);
 
             for (var i = 0; i < TokenBrake.PairFailuresBeforeLock; i++)
             {
@@ -571,71 +562,14 @@ namespace JuNotes.Backend.Tests
             }
         }
 
-        // ---------- making a code ----------
-
-        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
-        public async Task A_code_needs_a_fresh_code_of_the_second_factor_that_works_once_and_a_session_alone_is_not_enough()
-        {
-            await using var scene = await Scene.StartAsync();
-            var anonymous = scene.Host.Browser();
-
-            Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.SendAsync(Scene.Web(HttpMethod.Post, "/devices/pairing", """{"code":"123456"}"""))).StatusCode);
-            var wrong = await scene.AClient.SendAsync(Scene.Web(HttpMethod.Post, "/devices/pairing", """{"code":"000000"}"""));
-            Assert.Equal(HttpStatusCode.Forbidden, wrong.StatusCode);
-            Assert.Equal("totp.wrong", (await ReadAsync(wrong)).GetProperty("error").GetString());
-            Assert.Equal(HttpStatusCode.Forbidden, (await scene.AClient.SendAsync(Scene.Web(HttpMethod.Post, "/devices/pairing", "{}"))).StatusCode);
-            Assert.Equal(0, await scene.CountAsync("pairing_codes"));
-
-            var right = scene.SecondFactor(scene.A);
-            Assert.Equal(HttpStatusCode.OK, (await scene.AClient.SendAsync(Scene.Web(HttpMethod.Post, "/devices/pairing", $$"""{"code":"{{right}}"}"""))).StatusCode);
-            // The same code of the second factor a second time is spent.
-            Assert.Equal(HttpStatusCode.Forbidden, (await scene.AClient.SendAsync(Scene.Web(HttpMethod.Post, "/devices/pairing", $$"""{"code":"{{right}}"}"""))).StatusCode);
-            Assert.Equal(1, await scene.CountAsync("pairing_codes"));
-            // A member can pair too (it is their own device).
-            Assert.Equal(10, (await scene.MakeCodeAsync(scene.B, scene.BClient)).Length);
-        }
-
-        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
-        public async Task Wrong_codes_of_the_second_factor_lock_pairing_for_that_account_and_a_right_one_does_not_get_through_meanwhile()
-        {
-            await using var scene = await Scene.StartAsync();
-
-            for (var i = 0; i < 5; i++)
-            {
-                Assert.Equal(HttpStatusCode.Forbidden, (await scene.AClient.SendAsync(Scene.Web(HttpMethod.Post, "/devices/pairing", """{"code":"000000"}"""))).StatusCode);
-            }
-
-            var locked = await scene.AClient.SendAsync(Scene.Web(HttpMethod.Post, "/devices/pairing", $$"""{"code":"{{scene.SecondFactor(scene.A)}}"}"""));
-            Assert.Equal(HttpStatusCode.TooManyRequests, locked.StatusCode);
-            Assert.Equal(0, await scene.CountAsync("pairing_codes"));
-        }
-
-        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
-        public async Task A_person_without_a_second_factor_here_gets_a_clear_answer_and_no_code()
-        {
-            await using var scene = await Scene.StartAsync();
-            // As a person who signs in only through the hub: active, but no second factor of their own in this account.
-            var (hubPerson, client) = await scene.Host.SignedInPersonAsync("member");
-            await using (var unconfirm = scene.Database.Data.CreateCommand($"update users set totp_confirmed = false, hub_sub = 'hub-test-subject' where id = '{hubPerson}'"))
-            {
-                await unconfirm.ExecuteNonQueryAsync();
-            }
-
-            var response = await client.SendAsync(Scene.Web(HttpMethod.Post, "/devices/pairing", """{"code":"123456"}"""));
-
-            Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
-            Assert.Equal("pairing.needs_totp", (await ReadAsync(response)).GetProperty("error").GetString());
-            Assert.Equal(0, await scene.CountAsync("pairing_codes"));
-        }
-
         // ---------- the log ----------
 
-        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
+        [RequiresDatabaseFact]
         public async Task The_security_log_names_the_device_that_broke_a_rule_and_the_pairing_and_removal_are_logged()
         {
             await using var scene = await Scene.StartAsync();
-            using var a = scene.Device(await scene.PairAsync(scene.A, scene.AClient, "iPad A"));
-            using var b = scene.Device(await scene.PairAsync(scene.B, scene.BClient, "iPad von Bea"));
+            using var a = scene.Device(await scene.PairAsync(scene.AClient, "iPad A"));
+            using var b = scene.Device(await scene.PairAsync(scene.BClient, "iPad von Bea"));
             var row = Guid.NewGuid();
             await a.PostAsync(Url("/api/v1/sync/push"), Json(Change(row, "Von A")));
             await b.PostAsync(Url("/api/v1/sync/push"), Json(Change(row, "Fremd")));
@@ -655,8 +589,8 @@ namespace JuNotes.Backend.Tests
             // No token and no code in any line.
             Assert.DoesNotContain(all, entry => (entry.Detail ?? string.Empty).Contains("nt1_", StringComparison.Ordinal));
 
-            var id = (await ReadAsync(await scene.AClient.SendAsync(Scene.Web(HttpMethod.Get, "/devices")))).GetProperty("items")[0].GetProperty("id").GetString();
-            await scene.AClient.SendAsync(Scene.Web(HttpMethod.Delete, $"/devices/{id}"));
+            var id = await scene.DeviceIdAsync(scene.A, "iPad A");
+            await PageSteps.PostAsync(scene.AClient, $"/devices/{id}/remove");
             Assert.Contains(await audit.ListAsync(100), entry => entry.Event == "device.removed" && entry.Detail == "device iPad A");
         }
 
@@ -772,8 +706,8 @@ namespace JuNotes.Backend.Tests
             return await scene.Host.Browser().SendAsync(request);
         }
 
-        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
-        public async Task The_sign_in_window_of_the_app_makes_a_code_for_the_person_who_has_just_signed_in_and_refuses_an_older_sign_in()
+        [RequiresDatabaseFact]
+        public async Task The_sign_in_window_of_the_app_makes_a_code_for_the_person_signed_in_there_and_only_the_apps_secret_redeems_it()
         {
             await using var scene = await Scene.StartAsync();
 
@@ -781,13 +715,17 @@ namespace JuNotes.Backend.Tests
             Assert.Equal("E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM", DeviceStore.Challenge(Verifier));
 
             // Only from the app: without a challenge (the SHA-256 of the app's secret) there is no code.
-            Assert.Equal(HttpStatusCode.BadRequest, (await scene.BClient.SendAsync(Scene.Web(HttpMethod.Post, "/devices/pairing/app", "{}"))).StatusCode);
-            Assert.Equal(HttpStatusCode.BadRequest, (await scene.BClient.SendAsync(Scene.Web(HttpMethod.Post, "/devices/pairing/app", """{"challenge":"short"}"""))).StatusCode);
+            const string State = "S7ate-_1234567890";
+            Assert.Equal(HttpStatusCode.BadRequest, (await PageSteps.PostAsync(scene.BClient, $"/app-login?state={State}", confirms: MakeAppPairingCode.Purpose)).StatusCode);
+            Assert.Equal(HttpStatusCode.BadRequest, (await PageSteps.PostAsync(scene.BClient, $"/app-login?state={State}&challenge=short", confirms: MakeAppPairingCode.Purpose)).StatusCode);
+            Assert.Equal(0, await scene.CountAsync("pairing_codes"));
 
-            // A fresh sign-in is the proof: no code of the second factor is asked for, and the code is the person's own (B's code pairs a device of B, not of A).
-            var made = await scene.BClient.SendAsync(Scene.Web(HttpMethod.Post, "/devices/pairing/app", $$"""{"challenge":"{{DeviceStore.Challenge(Verifier)}}"}"""));
+            // The code is the person's own (B's code pairs a device of B, not of A).
+            var path = $"/app-login?state={State}&challenge={DeviceStore.Challenge(Verifier)}";
+            var made = await PageSteps.PostAsync(scene.BClient, path, confirms: MakeAppPairingCode.Purpose);
             Assert.Equal(HttpStatusCode.OK, made.StatusCode);
-            var code = (await ReadAsync(made)).GetProperty("code").GetString()!;
+            var code = System.Text.RegularExpressions.Regex.Match(await made.Content.ReadAsStringAsync(), "junotes://paired\\?code=([A-Z2-7]{10})").Groups[1].Value;
+            Assert.Equal(10, code.Length);
 
             // Whoever catches the code on its way to the app cannot use it: without the secret, or with another one, it is refused like a wrong code and stays unspent.
             Assert.Equal(HttpStatusCode.Unauthorized, (await scene.RedeemAsync(code, "Fremd")).StatusCode);
@@ -795,38 +733,28 @@ namespace JuNotes.Backend.Tests
             Assert.Equal(1, await scene.CountAsync("pairing_codes", $"person_id = '{scene.B}'"));
             var redeemed = await RedeemWithSecretAsync(scene, code, Verifier, "iPad von B");
             Assert.Equal(HttpStatusCode.OK, redeemed.StatusCode);
-            Assert.Equal(scene.B.ToString(), (await ReadAsync(redeemed)).GetProperty("personId").GetString());
-            var token = (await ReadAsync(redeemed)).GetProperty("token").GetString()!;
-            Assert.Equal(["iPad von B"], Strings(await ReadAsync(await scene.BClient.SendAsync(Scene.Web(HttpMethod.Get, "/devices"))), "name"));
-            Assert.Empty(Strings(await ReadAsync(await scene.AClient.SendAsync(Scene.Web(HttpMethod.Get, "/devices"))), "name"));
+            var answer = await ReadAsync(redeemed);
+            Assert.Equal(scene.B.ToString(), answer.GetProperty("personId").GetString());
+            var token = answer.GetProperty("token").GetString()!;
+            Assert.Contains("iPad von B", await scene.BClient.GetStringAsync(Url("/devices")), StringComparison.Ordinal);
+            Assert.Empty(await scene.Host.Services.GetRequiredService<DeviceStore>().ListAsync(scene.A, default));
             Assert.Equal(HttpStatusCode.OK, (await scene.Device(token).GetAsync(Url("/api/v1/sync/pull"))).StatusCode);
 
-            // A sign-in older than five minutes (a browser that was signed in already) is refused, and no code is made.
-            await using (var older = scene.Database.Data.CreateCommand($"update sessions set created_at = now() - interval '6 minutes' where user_id = '{scene.A}'"))
-            {
-                await older.ExecuteNonQueryAsync();
-            }
-
-            var refused = await scene.AClient.SendAsync(Scene.Web(HttpMethod.Post, "/devices/pairing/app", $$"""{"challenge":"{{DeviceStore.Challenge(Verifier)}}"}"""));
-            Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
-            Assert.Equal("pairing.not_fresh", (await ReadAsync(refused)).GetProperty("error").GetString());
-            Assert.Equal(0, await scene.CountAsync("pairing_codes", $"person_id = '{scene.A}'"));
-
-            // Without a session there is nothing to make a code for, and the token of a device does not open the web paths.
-            var anonymous = Scene.Web(HttpMethod.Post, "/devices/pairing/app", "{}");
-            Assert.Equal(HttpStatusCode.Unauthorized, (await scene.Host.Browser().SendAsync(anonymous)).StatusCode);
-            var withToken = Scene.Web(HttpMethod.Post, "/devices/pairing/app", "{}");
-            withToken.Headers.Authorization = new("Bearer", token);
-            Assert.Equal(HttpStatusCode.Unauthorized, (await scene.Host.Browser().SendAsync(withToken)).StatusCode);
+            // Without a session there is nothing to make a code for, and the token of a device does not press the button.
+            var formToken = await PageSteps.FormTokenAsync(scene.BClient);
+            using var stranger = scene.Host.Browser();
+            Assert.Equal(HttpStatusCode.Unauthorized, (await PageSteps.PostAsync(stranger, path, formToken, MakeAppPairingCode.Purpose)).StatusCode);
+            Assert.Equal(HttpStatusCode.Unauthorized, (await PageSteps.PostAsync(scene.Device(token), path, formToken, MakeAppPairingCode.Purpose)).StatusCode);
+            Assert.Equal(0, await scene.CountAsync("pairing_codes"));
         }
 
-        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
+        [RequiresDatabaseFact]
         public async Task A_device_signs_out_with_its_own_token_and_only_itself()
         {
             await using var scene = await Scene.StartAsync();
-            var a = await scene.PairAsync(scene.A, scene.AClient, "iPad von A");
-            var b = await scene.PairAsync(scene.B, scene.BClient, "iPad von B");
-            var b2 = await scene.PairAsync(scene.B, scene.BClient, "iPhone von B");
+            var a = await scene.PairAsync(scene.AClient, "iPad von A");
+            var b = await scene.PairAsync(scene.BClient, "iPad von B");
+            var b2 = await scene.PairAsync(scene.BClient, "iPhone von B");
 
             Assert.Equal(HttpStatusCode.NoContent, (await scene.Device(b).DeleteAsync(Url("/api/v1/device"))).StatusCode);
 
@@ -834,8 +762,10 @@ namespace JuNotes.Backend.Tests
             Assert.Equal(HttpStatusCode.Unauthorized, (await scene.Device(b).GetAsync(Url("/api/v1/sync/pull"))).StatusCode);
             Assert.Equal(HttpStatusCode.OK, (await scene.Device(b2).GetAsync(Url("/api/v1/sync/pull"))).StatusCode);
             Assert.Equal(HttpStatusCode.OK, (await scene.Device(a).GetAsync(Url("/api/v1/sync/pull"))).StatusCode);
-            Assert.Equal(["iPhone von B"], Strings(await ReadAsync(await scene.BClient.SendAsync(Scene.Web(HttpMethod.Get, "/devices"))), "name"));
-            Assert.Equal(["iPad von A"], Strings(await ReadAsync(await scene.AClient.SendAsync(Scene.Web(HttpMethod.Get, "/devices"))), "name"));
+            var pageB = await scene.BClient.GetStringAsync(Url("/devices"));
+            Assert.Contains("iPhone von B", pageB, StringComparison.Ordinal);
+            Assert.DoesNotContain("iPad von B", pageB, StringComparison.Ordinal);
+            Assert.Contains("iPad von A", await scene.AClient.GetStringAsync(Url("/devices")), StringComparison.Ordinal);
 
             // The shared token is not a device: it cannot sign out. Without any token the door says 401 as everywhere.
             var shared = scene.Host.Browser();
