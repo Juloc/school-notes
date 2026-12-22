@@ -185,10 +185,10 @@ namespace JuNotes.Backend.Tests
             await using var scene = await Scene.StartAsync();
             var token = await Scene.TokenAsync(scene.AClient);
 
-            // Without the button's purpose the step asks for a confirmation and makes nothing (no second way in).
+            // Without the button's purpose the base answers the same page with "Really?" (200, base decision 762) and makes nothing (no second way in): no code stands in the answer.
             var plain = await Scene.PostAsync(scene.AClient, "/devices", token);
-            Assert.Equal(HttpStatusCode.SeeOther, plain.StatusCode);
-            Assert.StartsWith("/confirm", plain.Headers.Location!.OriginalString, StringComparison.Ordinal);
+            Assert.Equal(HttpStatusCode.OK, plain.StatusCode);
+            Assert.False(Regex.IsMatch(await plain.Content.ReadAsStringAsync(), "[A-Z2-7]{5}-[A-Z2-7]{5}"), "no code in the question");
             Assert.Equal(0, await scene.CodesAsync());
 
             var made = await Scene.PostAsync(scene.AClient, "/devices", token, ("_confirms", MakePairingCode.Purpose));
@@ -258,10 +258,11 @@ namespace JuNotes.Backend.Tests
             var path = AppLoginPath(Scene.NewState(), DeviceStore.Challenge(Scene.NewVerifier()));
 
             Assert.Equal(HttpStatusCode.OK, (await scene.AClient.GetAsync(path)).StatusCode);
-            // No purpose in the post: the step asks to be confirmed first.
+            // No purpose in the post: the base asks "Really?" on the same page (200) and hands nothing back.
             var withoutButton = await Scene.PostAsync(scene.AClient, path);
-            Assert.Equal(HttpStatusCode.SeeOther, withoutButton.StatusCode);
-            Assert.StartsWith("/confirm", withoutButton.Headers.Location!.OriginalString, StringComparison.Ordinal);
+            Assert.Equal(HttpStatusCode.OK, withoutButton.StatusCode);
+            Assert.False(withoutButton.Headers.Contains("Refresh"));
+            Assert.DoesNotContain("junotes://", await withoutButton.Content.ReadAsStringAsync(), StringComparison.Ordinal);
             // No token, and a foreign origin, with the purpose named.
             var noToken = new HttpRequestMessage(HttpMethod.Post, path) { Content = new FormUrlEncodedContent([new("_confirms", MakeAppPairingCode.Purpose)]) };
             noToken.Headers.Add("Origin", Origin);
@@ -371,13 +372,14 @@ namespace JuNotes.Backend.Tests
             await using var scene = await Scene.StartAsync();
             var path = AppLoginPath(Scene.NewState(), DeviceStore.Challenge(Scene.NewVerifier()));
 
-            // The button of the typed code does not confirm the app sign-in, and the other way round: both lead to the confirm page.
+            // The button of the typed code does not confirm the app sign-in, and the other way round: both are answered with "Really?" (200), no hand-back, no code.
             var onAppLogin = await Scene.PostAsync(scene.AClient, path, null, ("_confirms", MakePairingCode.Purpose));
-            Assert.Equal(HttpStatusCode.SeeOther, onAppLogin.StatusCode);
-            Assert.StartsWith("/confirm", onAppLogin.Headers.Location!.OriginalString, StringComparison.Ordinal);
+            Assert.Equal(HttpStatusCode.OK, onAppLogin.StatusCode);
+            Assert.False(onAppLogin.Headers.Contains("Refresh"));
+            Assert.DoesNotContain("junotes://", await onAppLogin.Content.ReadAsStringAsync(), StringComparison.Ordinal);
             var onDevices = await Scene.PostAsync(scene.AClient, "/devices", null, ("_confirms", MakeAppPairingCode.Purpose));
-            Assert.Equal(HttpStatusCode.SeeOther, onDevices.StatusCode);
-            Assert.StartsWith("/confirm", onDevices.Headers.Location!.OriginalString, StringComparison.Ordinal);
+            Assert.Equal(HttpStatusCode.OK, onDevices.StatusCode);
+            Assert.False(Regex.IsMatch(await onDevices.Content.ReadAsStringAsync(), "[A-Z2-7]{5}-[A-Z2-7]{5}"), "no code in the question");
 
             Assert.Equal(0, await scene.CodesAsync());
         }
