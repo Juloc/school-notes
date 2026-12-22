@@ -6,7 +6,7 @@ namespace JuNotes.Backend.Library
 {
     // What the picture of a page may contain: exactly what PageRenderer writes, element by element and attribute by attribute, with a pattern for every value. Anything else
     // (a script, a style, a link, a form, an animation, a reference to another address, any other HTML inside a foreignObject, any other CSS property) is dropped when the server
-    // answers, so the page of the browser never sees it. The page repeats the same lists (pages/util.js; a test keeps both the same).
+    // answers, so the page of the browser never sees it.
     public static partial class SvgAllowList
     {
         public const string Svg = "http://www.w3.org/2000/svg";
@@ -21,7 +21,7 @@ namespace JuNotes.Backend.Library
             ["rect"] = ["x", "y", "width", "height", "rx", "fill", "fill-opacity", "stroke", "stroke-width", "stroke-opacity", "stroke-dasharray"],
             ["line"] = ["x1", "y1", "x2", "y2", "stroke", "stroke-width"],
             ["circle"] = ["cx", "cy", "r", "fill", "stroke"],
-            ["path"] = ["d", "stroke", "stroke-width", "stroke-opacity"],
+            ["path"] = ["d", "fill", "fill-opacity", "stroke", "stroke-width", "stroke-opacity"],
             ["text"] = ["x", "y", "font-size", "font-weight", "text-anchor", "dominant-baseline", "fill", "stroke"],
             ["image"] = ["href", "x", "y", "width", "height", "preserveAspectRatio"],
             ["foreignObject"] = ["x", "y", "width", "height"],
@@ -173,7 +173,7 @@ namespace JuNotes.Backend.Library
         [GeneratedRegex(@"^rotate\(-?[0-9.]+ -?[0-9.]+ -?[0-9.]+\)$", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
         private static partial Regex Rotation();
 
-        [GeneratedRegex(@"^[MLmlZz0-9 .\-e]+$", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
+        [GeneratedRegex(@"^[MLCmlcZz0-9 .\-e]+$", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
         private static partial Regex PathData();
 
         [GeneratedRegex(@"^[0-9.]+px sans-serif$", RegexOptions.None, matchTimeoutMilliseconds: 1000)]

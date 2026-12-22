@@ -9,7 +9,7 @@ namespace JuNotes.Backend.Tests
     public class PageRendererTests
     {
         private static StrokeInfo Stroke(string tool = "pen", string color = "#112233", double width = 2, params (double, double)[] points)
-            => new(Guid.NewGuid(), tool, color, width, points);
+            => new(Guid.NewGuid(), tool, color, width, points.Select(point => (Nib)point).ToList());
 
         private static XDocument Parse(string svg) => XDocument.Parse(svg);
 
@@ -151,12 +151,15 @@ namespace JuNotes.Backend.Tests
         }
 
         [Fact]
-        public void A_stroke_is_a_path_through_its_points_in_its_colour_and_width()
+        public void A_stroke_of_one_width_is_a_smooth_curve_from_its_first_to_its_last_point()
         {
             var svg = Parse(PageRenderer.Svg("pages", "blank", [Stroke(width: 2.5, points: [(1, 2), (10.126, 5.5), (20, 0)])]));
 
             var path = Assert.Single(svg.Descendants(), node => node.Name.LocalName == "path");
-            Assert.Equal("M1 2 L10.13 5.5 L20 0", path.Attribute("d")!.Value);
+            var d = path.Attribute("d")!.Value;
+            Assert.StartsWith("M1 2l", d, StringComparison.Ordinal);
+            Assert.Contains("c", d, StringComparison.Ordinal);
+            Assert.Equal((20.0, 0.0), InkPainterTests.End(d));
             Assert.Equal("#112233", path.Attribute("stroke")!.Value);
             Assert.Equal("2.5", path.Attribute("stroke-width")!.Value);
             Assert.Null(path.Attribute("stroke-opacity"));
@@ -170,7 +173,7 @@ namespace JuNotes.Backend.Tests
             var paths = svg.Descendants().Where(node => node.Name.LocalName == "path").ToList();
             Assert.Equal(2, paths.Count);
             Assert.Equal("0.45", paths[0].Attribute("stroke-opacity")!.Value);
-            Assert.Equal("M7 8 L7 8", paths[1].Attribute("d")!.Value);
+            Assert.Equal("M7 8l0 0", paths[1].Attribute("d")!.Value);
         }
 
         [Theory]
