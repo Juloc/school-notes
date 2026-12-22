@@ -124,16 +124,16 @@ namespace JuNotes.Backend.Tests
         private static IcsEvent Event(string uid, DateTimeOffset start, DateTimeOffset end, string summary, bool cancelled = false) => new(uid, start, end, summary, "Raum 7", null, cancelled, false);
 
         [RequiresDatabaseFact]
-        public async Task The_start_page_counts_only_own_cards_and_shows_the_timetable_only_to_a_person_with_a_subject()
+        public async Task The_start_page_counts_only_own_cards_and_shows_the_timetable_only_to_whom_the_app_door_gives_it_too()
         {
             var database = await TestDatabase.CreateAsync();
             using var fake = new FakeCodex("exit 0");
             using var host = new AdminHost(database, fake.Executable);
             try
             {
-                var (a, aClient) = await host.SignedInPersonAsync("member");
+                var (a, aClient) = await host.SignedInPersonAsync("admin");
                 var (b, bClient) = await host.SignedInPersonAsync("member");
-                var (_, cClient) = await host.SignedInPersonAsync("member");
+                var (_, cClient) = await host.SignedInPersonAsync("admin");
                 var sync = host.Services.GetRequiredService<SyncService>();
                 var subjectA = Guid.NewGuid();
                 var subjectB = Guid.NewGuid();
@@ -164,14 +164,25 @@ namespace JuNotes.Backend.Tests
                 Assert.Contains("<b>2</b>", ada, StringComparison.Ordinal);
                 Assert.DoesNotContain("Sport", ada, StringComparison.Ordinal);
 
-                // B has a subject: the same timetable, none of A's subjects, notebooks or cards, and no link for a lesson that matches nothing of B's
+                // B is a member with a subject: neither the timetable of the installation nor A's subjects, notebooks or cards
                 var ben = await StartAsync(bClient);
-                Assert.Contains("Mathematik", ben, StringComparison.Ordinal);
+                Assert.DoesNotContain("Mathematik", ben, StringComparison.Ordinal);
+                Assert.DoesNotContain("Klassenarbeit", ben, StringComparison.Ordinal);
                 Assert.Contains("<b>1</b>", ben, StringComparison.Ordinal);
                 Assert.DoesNotContain("Heft-Alpha", ben, StringComparison.Ordinal);
                 Assert.DoesNotContain(subjectA.ToString(), ben, StringComparison.Ordinal);
 
-                // without a subject of one's own: no lesson, no test
+                // B as the person the shared token was written down for: the timetable, and no link for a lesson that matches nothing of B's
+                await using (var pin = database.Data.CreateCommand($"insert into app_instance_settings (key, value) values ('token_owner', '{b}') on conflict (key) do update set value = excluded.value"))
+                {
+                    await pin.ExecuteNonQueryAsync();
+                }
+
+                var pinned = await StartAsync(bClient);
+                Assert.Contains("Mathematik", pinned, StringComparison.Ordinal);
+                Assert.DoesNotContain(subjectA.ToString(), pinned, StringComparison.Ordinal);
+
+                // an administrator without a subject of their own: no lesson, no test
                 var none = await StartAsync(cClient);
                 Assert.DoesNotContain("Mathematik", none, StringComparison.Ordinal);
                 Assert.DoesNotContain("Klassenarbeit", none, StringComparison.Ordinal);

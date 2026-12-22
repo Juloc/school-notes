@@ -9,7 +9,7 @@ und was nicht.
 |---|---|
 | Server (.NET 11, PostgreSQL) | automatische Tests gegen eine echte Datenbank, dazu der echte Host mit echten HTTP-Aufrufen (`WebApplicationFactory`) |
 | `JuNotesCore` (Swift 6.4) | automatische Tests unter Linux, die SQLite-Teile zusätzlich auf macOS in der CI |
-| iPad-App (SwiftUI, PencilKit, VisionKit) | **nur übersetzt** (Xcode 27 in GitHub Actions). Sie wurde **nie auf einem iPad gestartet.** |
+| iPad-App (SwiftUI, PencilKit, VisionKit) | **nur übersetzt** (Xcode 27 in GitHub Actions). Auf einem iPad wurde sie bisher nur installiert und geöffnet (Version 0.1.38, November 2026), **nicht im Gebrauch geprüft.** |
 | Fremddienste (Codex, Google Drive, Paperless) | gegen Attrappen getestet, **nicht gegen die echten Dienste** |
 
 Das ist der wichtigste Satz dieser Datei: Die Logik ist gründlich getestet, aber ob die App sich auf dem iPad gut anfühlt, wissen wir erst, wenn
