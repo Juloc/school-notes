@@ -138,18 +138,4 @@ namespace JuNotes.Frontend
             h.Close(Tag.Li);
         }
     }
-
-    /// <summary>
-    /// The base's scripts of the task dialog, asked for by the pages that open it over themselves: the base's dialog host takes the card out of the fetched page but loads none of the scripts that card needs, so without this the date field,
-    /// the lists and the step lines of an opened dialog stay plain. Writes nothing.
-    /// </summary>
-    internal sealed class TaskDialogScripts : IComponent
-    {
-        public void Write(ref Html h)
-        {
-            h.Use("c/DatePicker.js");
-            h.Use("c/Dropdown.js");
-            h.Use("c/LineEditor.js");
-        }
-    }
 }

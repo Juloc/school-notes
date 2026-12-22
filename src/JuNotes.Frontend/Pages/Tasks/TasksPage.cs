@@ -41,7 +41,6 @@ namespace JuNotes.Frontend.Pages.Tasks
         {
             var words = _words!;
             page.Title("task.title");
-            page.Add(new TaskDialogScripts());
             page.Add(new Capsule("task.views",
                 new NavLink(Address(TaskViews.List), "task.view.list", _data.View == TaskViews.List, "list"),
                 new NavLink(Address(TaskViews.Week), "task.view.week", _data.View == TaskViews.Week, Ic.Calendar),
@@ -57,14 +56,15 @@ namespace JuNotes.Frontend.Pages.Tasks
             chips.Add(new Chip(Address(_data.View, _data.By, !_done), "task.show_done", _done, IconName: Ic.CheckCircle));
             page.Add(new Chips("task.views", [.. chips]) { Wrap = true });
 
+            // The dialog of a task is a page of its own, not a dialog over this one: the lists of the base's date picker and dropdown open behind a modal dialog (a base defect).
             // The place of the one-line input of the draft: it waits for a base part (the sentence reader of another app). Until then the plain action.
-            page.Add(new ActionBar(null, null, new LinkButton("/tasks/new", "task.new", ButtonKind.Primary) { IconName = Ic.Plus, Dialog = true }) { InHeadWide = true });
+            page.Add(new ActionBar(null, null, new LinkButton("/tasks/new", "task.new", ButtonKind.Primary) { IconName = Ic.Plus }) { InHeadWide = true });
 
             var open = Sorted(_data.Tasks.Where(task => !task.Done));
             var done = _done ? _data.Tasks.Where(task => task.Done).OrderByDescending(task => task.DoneAt).Take(DoneShown).ToList() : [];
             if (_data.Tasks.Count == 0)
             {
-                page.Add(new EmptyState(Ic.CheckCircle, "task.empty.title", "task.empty.text", "/tasks/new", "task.new") { Dialog = true });
+                page.Add(new EmptyState(Ic.CheckCircle, "task.empty.title", "task.empty.text", "/tasks/new", "task.new"));
                 return;
             }
 
