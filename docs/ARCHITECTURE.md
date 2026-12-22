@@ -216,7 +216,7 @@ Entscheidung des Eigentümers (24.11.2026): **eigene Anmeldung für den Stundenp
 ### Gebaut (22.12.2026): Weg (b), der Text des QR-Codes
 
 **Was die Person tut:** Einstellungen, „Stundenplan“ (`/settings/timetable`): in WebUntis Profil, „Freigaben“, „Zugriff über Untis Mobile“, „Anzeigen“; den Text des QR-Codes einfügen
-(`untis://setschool?url=…&school=…&user=…&key=…`), „Verbinden“. Danach: verbunden seit, zuletzt geholt, nächster Abruf, „Jetzt holen“, „Trennen“ mit kurzer Rückfrage. Ein Scannen mit der Kamera gibt es
+(`untis://setschool?url=…&school=…&user=…&key=…`), „Verbinden“. Danach: verbunden seit, zuletzt geholt, nächster Abruf, „Jetzt holen“, „Trennen“ mit kurzer Rückfrage. Die Seite steht in den Einstellungen (`/settings`, die Seite der App mit den Bereichen, die der Basis überlassen ist). Ein Scannen mit der Kamera gibt es
 nicht (die Basis hat keinen QR-Leser). Eine leere Startseite ohne Stundenplan führt dorthin.
 
 **Was der Server tut** (`School/Untis*.cs`):

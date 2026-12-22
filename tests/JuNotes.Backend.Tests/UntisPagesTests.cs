@@ -120,6 +120,8 @@ namespace JuNotes.Backend.Tests
             Assert.Contains("name=\"code\"", empty, StringComparison.Ordinal);
             var start = await Scene.PageAsync(scene.BeaClient, "/");
             Assert.Contains("href=\"/settings/timetable\"", start, StringComparison.Ordinal);
+            // and the settings, the way back of the page, list it
+            Assert.Contains("href=\"/settings/timetable\"", await Scene.PageAsync(scene.BeaClient, "/settings"), StringComparison.Ordinal);
 
             // a text that is no code is answered at the form, without asking the service and without writing it back
             var wrong = await scene.ConnectAsync(scene.AdaClient, scene.Ada, "untis://setschool?url=example.com&school=s&user=ada&key=" + FakeUntisServer.Key);

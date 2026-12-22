@@ -42,6 +42,13 @@ namespace JuNotes.Frontend.Pages.School
         public override void Define(PageBody page)
         {
             page.Title("school.title").Back("/settings");
+            // above the cards, so it has the page's room around it
+            if (_state is { Connected: true, Problem: { } problem })
+            {
+                var words = new T("school.problem." + problem);
+                page.Add(UntisProblems.IsFinal(problem) ? Notice.Danger(words) : Notice.Warn(words));
+            }
+
             var broken = UntisProblems.IsFinal(_state.Problem);
             if (_state.Connected && !broken)
             {
@@ -61,24 +68,18 @@ namespace JuNotes.Frontend.Pages.School
 
         private Card Status()
         {
-            var parts = new List<IComponent>();
-            if (_state.Problem is { } problem)
-            {
-                var words = new T("school.problem." + problem);
-                parts.Add(UntisProblems.IsFinal(problem) ? Notice.Danger(words) : Notice.Warn(words));
-            }
-
             var facts = new List<(string, IComponent)> { ("school.school", new Text(_state.School ?? "")) };
             if (_state.ConnectedAt is { } since) facts.Add(("school.since", new Stamp(since)));
             facts.Add(("school.last", _state.LastSuccess is { } last ? new Stamp(last) : new T("school.never")));
             if (_state.NextTry is { } next) facts.Add(("school.next", new Stamp(next)));
-            parts.Add(new Facts([.. facts]));
 
             var drop = new LinkButton(Address + "/disconnect", "school.disconnect", ButtonKind.QuietDanger) { IconName = Ic.Trash, Dialog = true };
-            parts.Add(UntisProblems.IsFinal(_state.Problem)
-                ? new El(Tag.Div, drop).Class("form-actions")
-                : new Form(Address, new El(Tag.Div, new Button("school.fetch") { IconName = Ic.Refresh, Name = "action", Value = "fetch" }, drop).Class("form-actions")) { Id = "fetch" });
-            return new Card("school.connected", [.. parts]);
+            var shown = new Facts([.. facts]);
+            return UntisProblems.IsFinal(_state.Problem)
+                ? new Card("school.connected", shown, new El(Tag.Div, drop).Class("form-actions"))
+                // the facts stand in the form, which gives the buttons their room
+                : new Card("school.connected", new Form(Address, shown,
+                    new El(Tag.Div, new Button("school.fetch") { IconName = Ic.Refresh, Name = "action", Value = "fetch" }, drop).Class("form-actions")) { Id = "fetch" });
         }
 
         // a moment in the person's zone, in the family's words ("today 06:31")
