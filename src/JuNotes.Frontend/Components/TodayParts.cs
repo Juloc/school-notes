@@ -11,7 +11,7 @@ namespace JuNotes.Frontend
     /// The words of the start page as strings, for the places base takes a string (the heading, the second line of a media card): texts of the person's language with data put in (encoded once, when written), and dates
     /// in words in the school's zone.
     /// </summary>
-    internal sealed class Words(TextSet texts, DateTimeOffset now, TimeZoneInfo zone)
+    internal sealed class StartWords(TextSet texts, DateTimeOffset now, TimeZoneInfo zone)
     {
         public string Get(string key, params (string Name, string Value)[] values)
         {
@@ -44,7 +44,7 @@ namespace JuNotes.Frontend
         /// <summary>"Dienstag, 22. Dezember".</summary>
         public string Heading(DateTimeOffset at) => Heading(Day(at));
 
-        private string Heading(DateOnly day) => Get("date.heading", ("weekday", Weekday(day)), ("day", Number(day.Day)), ("month", Month(day)));
+        private string Heading(DateOnly day) => Get("startdate.heading", ("weekday", Weekday(day)), ("day", Number(day.Day)), ("month", Month(day)));
 
         /// <summary>"Freitag, 8. Januar, 9:00 Uhr".</summary>
         public string TestAt(DateTimeOffset at) => Get("today.test_at", ("date", Heading(at)), ("time", TimeZoneInfo.ConvertTime(at, zone).ToString("H:mm", CultureInfo.InvariantCulture)));
@@ -56,16 +56,16 @@ namespace JuNotes.Frontend
             var ago = today.DayNumber - day.DayNumber;
             return ago switch
             {
-                <= 0 => Get("date.today"),
-                1 => Get("date.yesterday"),
+                <= 0 => Get("startdate.today"),
+                1 => Get("startdate.yesterday"),
                 < 7 => Weekday(day),
-                _ => Get(day.Year == today.Year ? "date.short" : "date.short_year", day.Year == today.Year ? [("day", Number(day.Day)), ("month", Month(day))] : [("day", Number(day.Day)), ("month", Month(day)), ("year", Number(day.Year))]),
+                _ => Get(day.Year == today.Year ? "startdate.short" : "startdate.short_year", day.Year == today.Year ? [("day", Number(day.Day)), ("month", Month(day))] : [("day", Number(day.Day)), ("month", Month(day)), ("year", Number(day.Year))]),
             };
         }
 
-        private string Weekday(DateOnly day) => Get("date.weekday." + Number(((int)day.DayOfWeek + 6) % 7 + 1));
+        private string Weekday(DateOnly day) => Get("startdate.weekday." + Number(((int)day.DayOfWeek + 6) % 7 + 1));
 
-        private string Month(DateOnly day) => Get("date.month." + Number(day.Month));
+        private string Month(DateOnly day) => Get("startdate.month." + Number(day.Month));
 
         private static string Number(int n) => n.ToString(CultureInfo.InvariantCulture);
 
@@ -76,20 +76,20 @@ namespace JuNotes.Frontend
             var gone = off.Count switch
             {
                 0 => null,
-                1 => Get("day.off_one", ("a", off[0])),
-                _ => Get("day.off_many", ("a", Get("day.and", ("a", string.Join(", ", off[..^1])), ("b", off[^1])))),
+                1 => Get("schoolday.off_one", ("a", off[0])),
+                _ => Get("schoolday.off_many", ("a", Get("schoolday.and", ("a", string.Join(", ", off[..^1])), ("b", off[^1])))),
             };
-            var alone = gone is null ? "" : " " + Get("day.off_alone", ("off", gone));
+            var alone = gone is null ? "" : " " + Get("schoolday.off_alone", ("off", gone));
             return today.Phase switch
             {
-                DayPhase.Weekend => Get("day.weekend"),
-                DayPhase.NoLesson => Get("day.none"),
-                DayPhase.AllOff => Get("day.all_off"),
-                DayPhase.Over => Get("day.over"),
-                DayPhase.Before => Get("day.before", ("time", Time(today.Next!.Start)), ("next", today.Next.Title)) + alone,
-                DayPhase.Break => Get("day.break", ("time", Time(today.Next!.Start)), ("next", today.Next.Title)) + alone,
-                _ when today.Next is null => Get("day.last", ("now", today.Now!.Title)) + alone,
-                _ => Get("day.now", ("now", today.Now!.Title)) + " " + (gone is null ? Get("day.then", ("next", today.Next.Title)) : Get("day.then_off", ("next", today.Next.Title), ("off", gone))),
+                DayPhase.Weekend => Get("schoolday.weekend"),
+                DayPhase.NoLesson => Get("schoolday.none"),
+                DayPhase.AllOff => Get("schoolday.all_off"),
+                DayPhase.Over => Get("schoolday.over"),
+                DayPhase.Before => Get("schoolday.before", ("time", Time(today.Next!.Start)), ("next", today.Next.Title)) + alone,
+                DayPhase.Break => Get("schoolday.break", ("time", Time(today.Next!.Start)), ("next", today.Next.Title)) + alone,
+                _ when today.Next is null => Get("schoolday.last", ("now", today.Now!.Title)) + alone,
+                _ => Get("schoolday.now", ("now", today.Now!.Title)) + " " + (gone is null ? Get("schoolday.then", ("next", today.Next.Title)) : Get("schoolday.then_off", ("next", today.Next.Title), ("off", gone))),
             };
         }
     }
@@ -100,7 +100,7 @@ namespace JuNotes.Frontend
     /// </summary>
     internal static class LessonRow
     {
-        public static ListRow Of(LessonCard lesson, Words words)
+        public static ListRow Of(LessonCard lesson, StartWords words)
         {
             var lead = lesson.State switch
             {
@@ -142,7 +142,7 @@ namespace JuNotes.Frontend
     /// <summary>The big "17 Tage" of the next test. Stand-in for base's CountTile, which comes with the next lift: one number box. This is the one place to swap.</summary>
     internal static class TestCount
     {
-        public static IComponent Of(int days, Words words) => new NumberStrip("today.next_test", days == 0
+        public static IComponent Of(int days, StartWords words) => new NumberStrip("today.next_test", days == 0
             ? new NumberBox(Ic.Calendar, words.Get("today.today"), "today.is_test")
             : new NumberBox(Ic.Calendar, days, days == 1 ? "today.day" : "today.days"));
     }
@@ -153,7 +153,7 @@ namespace JuNotes.Frontend
     /// </summary>
     internal static class TestPanel
     {
-        public static Card Of(TestCard test, Words words)
+        public static Card Of(TestCard test, StartWords words)
         {
             var parts = new List<IComponent>
             {

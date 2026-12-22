@@ -14,14 +14,14 @@ namespace JuNotes.Frontend.Pages.Library
     internal sealed class LibraryPage(ReadLibrary read, TextCatalog texts) : Page
     {
         private LibraryStart _start = new([], [], 0, 0, null, null, default, TimeZoneInfo.Utc);
-        private Words? _words;
+        private StartWords? _words;
 
         public override async ValueTask Load(PageContext c)
         {
             var result = await c.Run(read, new Base.Service.None());
             if (!result.Ok) { c.Fail(result.Error!); return; }
             _start = result.Value;
-            _words = new Words(texts.For(c.Caller?.Language, c.Request.Headers.AcceptLanguage), _start.Now, _start.Zone);
+            _words = new StartWords(texts.For(c.Caller?.Language, c.Request.Headers.AcceptLanguage), _start.Now, _start.Zone);
         }
 
         public override void Define(PageBody page)
@@ -84,15 +84,15 @@ namespace JuNotes.Frontend.Pages.Library
         }
 
         // every card has a second line ("Seite 12 · heute"), so all are equally high
-        private static MediaCard GoOnTile(GoOnCard notebook, Words words)
+        private static MediaCard GoOnTile(GoOnCard notebook, StartWords words)
         {
-            var when = notebook.Changed is { } changed ? words.Since(changed) : words.Get("date.today");
+            var when = notebook.Changed is { } changed ? words.Since(changed) : words.Get("startdate.today");
             return new(notebook.Title, "/notebooks/" + notebook.Id.ToString("D"))
             {
                 Image = CoverTile.Thumb(notebook.Id),
                 Shape = MediaShape.Notebook,
                 KindIcon = Ic.Book,
-                Kind = notebook.Page is { } page ? words.Get("date.page", ("n", page.ToString(System.Globalization.CultureInfo.InvariantCulture)), ("when", when)) : when,
+                Kind = notebook.Page is { } page ? words.Get("startdate.page", ("n", page.ToString(System.Globalization.CultureInfo.InvariantCulture)), ("when", when)) : when,
             };
         }
 

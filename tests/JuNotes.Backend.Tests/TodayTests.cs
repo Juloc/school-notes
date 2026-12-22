@@ -169,7 +169,7 @@ namespace JuNotes.Backend.Tests
 
         private static readonly IReadOnlyDictionary<string, TextSet> Sets = Texts.Load(typeof(Program).Assembly);
 
-        private static Words WordsIn(string language, DateTimeOffset now) => new(Sets[language], now, Berlin);
+        private static StartWords WordsIn(string language, DateTimeOffset now) => new(Sets[language], now, Berlin);
 
         // the sentence as the page writes it, from the day the timetable gives
         private static string Sentence(string language, SchoolDay day, DateTimeOffset now)
