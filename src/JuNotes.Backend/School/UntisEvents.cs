@@ -21,7 +21,7 @@ namespace JuNotes.Backend.School
         {
             var subjects = period.Subjects.Select(id => names.Subjects.GetValueOrDefault(id)).OfType<UntisName>().ToList();
             var rooms = period.Rooms.Select(id => names.Rooms.GetValueOrDefault(id)).OfType<UntisName>().Take(3).ToList();
-            var subject = subjects.Count > 0 ? subjects[0].Long : period.Lesson ?? "Unterricht";
+            var subject = subjects.Count > 0 ? subjects[0].Full : period.Lesson ?? "Unterricht";
             var cancelled = period.States.Contains("CANCELLED");
 
             string? change = null;
@@ -31,7 +31,7 @@ namespace JuNotes.Backend.School
                 if (period.ReplacedRooms.Count > 0)
                 {
                     change = RoomChanged;
-                    var before = string.Join(", ", period.ReplacedRooms.Select(id => names.Rooms.GetValueOrDefault(id)?.Short).OfType<string>());
+                    var before = string.Join(", ", period.ReplacedRooms.Select(id => names.Rooms.GetValueOrDefault(id)?.Brief).OfType<string>());
                     words = before.Length == 0 ? "Raum geändert" : "Raum geändert (statt " + before + ")";
                 }
                 else if (period.States.Contains("IRREGULAR"))
@@ -43,12 +43,12 @@ namespace JuNotes.Backend.School
             }
 
             var notes = new[] { words, period.Substitution, period.Info, period.ExamName }.OfType<string>().Distinct(StringComparer.Ordinal).ToList();
-            var room = rooms.Count == 0 ? null : string.Join(", ", rooms.Select(item => item.Short));
+            var room = rooms.Count == 0 ? null : string.Join(", ", rooms.Select(item => item.Brief));
             return new IcsEvent("untis-" + period.Id.ToString(System.Globalization.CultureInfo.InvariantCulture), At(period.Start, zone), At(period.End, zone),
                 period.Exam ? "Klassenarbeit " + subject : subject, room, notes.Count == 0 ? null : string.Join(" · ", notes), cancelled, false)
             {
-                Code = subjects.Count > 0 ? subjects[0].Short : null,
-                RoomName = rooms.Count == 0 ? null : string.Join(", ", rooms.Select(item => item.Long)),
+                Code = subjects.Count > 0 ? subjects[0].Brief : null,
+                RoomName = rooms.Count == 0 ? null : string.Join(", ", rooms.Select(item => item.Full)),
                 Change = change,
             };
         }

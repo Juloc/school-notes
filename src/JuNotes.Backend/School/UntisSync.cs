@@ -222,7 +222,7 @@ namespace JuNotes.Backend.School
                 names.Add((await client.UserDataAsync(account, ct)).Names);
             }
 
-            string? SubjectOf(long id) => names.Subjects.GetValueOrDefault(id)?.Long;
+            string? SubjectOf(long id) => names.Subjects.GetValueOrDefault(id)?.Full;
             return new UntisData(
                 UntisEvents.From(timetable.Periods, names, zone),
                 homework?.Select(item => new StoredHomework(item.Id, SubjectOf(item.SubjectId), item.Assigned, item.Due, item.Text, item.Remark, item.Done)).ToList(),

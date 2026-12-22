@@ -23,7 +23,7 @@ namespace JuNotes.Backend.School
     /// <summary>The element whose timetable is asked for: the signed-in student.</summary>
     public sealed record UntisElement(long Id, string Type);
 
-    public sealed record UntisName(string Short, string Long);
+    public sealed record UntisName(string Brief, string Full);
 
     /// <summary>Subjects and rooms by their number, as far as an answer names them. Teachers and pupils are never read.</summary>
     public sealed record UntisNames(Dictionary<long, UntisName> Subjects, Dictionary<long, UntisName> Rooms)
