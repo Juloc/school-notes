@@ -76,7 +76,12 @@ namespace JuNotes.Backend.Tests
                     await purge.ExecuteNonQueryAsync();
                 }
 
-                await users.DeleteAsync(first);
+                // UserStore.DeleteAsync is internal to base since 2.0.1 (only PeopleService deletes, after the veto); the notes are gone, so the row goes directly here.
+                await using (var drop = database.Data.CreateCommand($"delete from users where id = '{first}'"))
+                {
+                    await drop.ExecuteNonQueryAsync();
+                }
+
                 Assert.Equal(HttpStatusCode.Unauthorized, (await app.GetAsync(Url("/api/v1/sync/pull"))).StatusCode);
                 Assert.Equal(first.ToString(), await ScalarAsync(database, "select value from app_instance_settings where key = 'token_owner'"));
             }
