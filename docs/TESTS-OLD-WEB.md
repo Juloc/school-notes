@@ -1,25 +1,29 @@
 # Tests that still wait for the rewrite of the old web API
 
-Source: the full server test run of build/library-200 (631 tests) and the run after build/tests-200; every test below fails because the old `/api/web/v1` JSON route it calls is gone (404 or an empty body). The old tests are kept, not skipped: each class is rewritten against the pages and file addresses with slice 6.
+The old `/api/web/v1` JSON routes are gone. The tests that call them are **skipped** (`[RequiresDatabaseFact(Skip = ...)]`, reason: this page) until their area is rewritten against pages and services.
 
-Count is the number of failing tests of the class in the last full run (before the four fixes of build/tests-200). Check the list with `grep -c` on the test log when the slice is done.
+43 tests are skipped (counted in the source on 22 Dec 2026):
 
-| Test class | Failing | Reason |
-|---|---|---|
-| DeviceTests | 21 | old /api/web/v1 route, rewritten with slice 6 |
-| SharesTests | 17 | old /api/web/v1 route, rewritten with slice 6 |
-| WriteTests | 10 | old /api/web/v1 route, rewritten with slice 6 |
-| WebApiTests | 9 | old /api/web/v1 route, rewritten with slice 6 |
-| DevicesAdminTests | 8 | old /api/web/v1 route, rewritten with slice 6 |
-| BackupSettingsTests | 8 | old /api/web/v1 route, rewritten with slice 6 |
-| AiHubTests | 7 | old /api/web/v1 route, rewritten with slice 6 |
-| AdminApiTests | 5 | old /api/web/v1 route, rewritten with slice 6 |
-| NotebookHistoryTests | 4 | old /api/web/v1 route, rewritten with slice 6 |
-| HandwritingSearchTests | 4 | old /api/web/v1 route, rewritten with slice 6 |
-| PersonDeleteTests | 3 | old /api/web/v1 route, rewritten with slice 6 |
-| OwnerTests | 3 | old /api/web/v1 route, rewritten with slice 6 |
-| SecurityFindingsTests | 1 | old /api/web/v1 route, rewritten with slice 6 |
-| AiSwitchTests | 1 | old /api/web/v1 route, rewritten with slice 6 |
+| Test class | Skipped |
+|---|---|
+| WriteTests | 10 |
+| WebApiTests | 9 |
+| BackupSettingsTests | 8 |
+| AiHubTests | 7 |
+| AdminApiTests | 5 |
+| HandwritingSearchTests | 4 |
+
+DeviceTests, DevicesAdminTests, OwnerTests, PersonDeleteTests, SecurityFindingsTests, AiSwitchTests, NotebookHistoryTests and SharesTests run again.
+
+## Carry over when the pages are built
+
+These rules lived only in the removed routes, so no test holds them now. The stores behind them are there and tested.
+
+- Devices of everybody: only the administrator sees the counts, revokes a person's devices (logged) and sees who has the AI off.
+- Shared token: switching off needs a fresh second factor and a device of the pinned person seen in the last 30 days; switching on needs the token in the environment; both are logged.
+- Deleting a person's notes: a backup first, never one's own, only the administrator, logged.
+- Sharing: a page to share and take back (none today), both logged.
+- A failed claim of the old rows is shown to the administrator.
 
 ## Failing for another reason (not old-route)
 
