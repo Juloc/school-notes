@@ -169,7 +169,7 @@ namespace JuNotes.Backend.Tests
             {
                 await scene.Host.Services.GetRequiredService<SyncService>().PushAsync(new PushRequest(
                 [
-                    Row("notebook", Guid.Parse("60000000-0000-0000-0000-0000000000a3"), null, """{"title":"<script>x()</script>","type":"pages","template":"ruled","createdAt":"2026-11-12T08:00:00Z","cover":{"style":"color","colorA":"#12345\"/><script>","colorB":"#000000"}}"""),
+                    Row("notebook", Guid.Parse("60000000-0000-0000-0000-0000000000a3"), SubjectA, """{"title":"<script>x()</script>","type":"pages","template":"ruled","createdAt":"2026-11-12T08:00:00Z","cover":{"style":"color","colorA":"#12345\"/><script>","colorB":"#000000"}}"""),
                 ]), new SyncOwner(scene.A, "ada", "test"), null, default);
                 var start = await BodyAsync(scene.AClient, "/");
                 Assert.DoesNotContain("<script>x()", start, StringComparison.Ordinal);
@@ -210,8 +210,9 @@ namespace JuNotes.Backend.Tests
                 await PushAsync(scene, scene.B, "ben", Row("notebook", lockedB, null, """{"title":"Beta-Gesperrt","type":"pages","template":"ruled","createdAt":"2026-11-12T08:00:00Z","locked":true}"""),
                     Row("page", lockedPageB, lockedB, """{"sort":"a"}"""));
 
-                // the owner: the title, no picture, a plain locked page, no page pictures, no files
-                var start = await BodyAsync(scene.AClient, "/");
+                // the owner: the title, no picture, a plain locked page, no page pictures, no files; the start page does not lead to it
+                Assert.DoesNotContain("Heft-Gesperrt", await BodyAsync(scene.AClient, "/"), StringComparison.Ordinal);
+                var start = await BodyAsync(scene.AClient, "/loose");
                 Assert.Contains("Heft-Gesperrt", start, StringComparison.Ordinal);
                 Assert.DoesNotContain($"/files/notebooks/{locked}/face", start, StringComparison.Ordinal);
                 var notebook = await BodyAsync(scene.AClient, $"/notebooks/{locked}");
@@ -340,9 +341,9 @@ namespace JuNotes.Backend.Tests
 
                 var start = await BodyAsync(scene.AClient, "/");
                 Assert.Contains("href=\"/loose\"", start, StringComparison.Ordinal);
-                // the loose ones are a row that leads to /loose; only the 8 of "recently used" are tiles, never the 50
+                // the loose ones have their place in the menu; they are not among the notebooks to go on with
                 var tiles = System.Text.RegularExpressions.Regex.Matches(start, "/notebooks/(61000000-0000-0000-0000-[0-9]{12})").Select(m => m.Groups[1].Value).Distinct().Count();
-                Assert.InRange(tiles, 1, 8);
+                Assert.Equal(0, tiles);
             }
             finally
             {

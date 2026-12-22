@@ -80,6 +80,9 @@ namespace JuNotes.Frontend.Service.Library
         /// <summary>The page counts and the last change of the notebooks of one owner (the caller checked that they are the person's own or shared with them).</summary>
         public Task<IReadOnlyDictionary<Guid, NotebookActivity>> ActivityOfAsync(Guid owner, IReadOnlyCollection<Guid> notebooks, CancellationToken ct) => activity.OfAsync(owner, notebooks, ct);
 
+        /// <summary>The number of the page changed last in these notebooks of this owner (checked by the caller, as in <see cref="ActivityOfAsync"/>).</summary>
+        public Task<IReadOnlyDictionary<Guid, int>> LastPagesAsync(Guid owner, IReadOnlyCollection<Guid> notebooks, CancellationToken ct) => activity.LastPagesAsync(owner, notebooks, ct);
+
         /// <summary>Whether a notebook of this owner holds data about children: it is marked itself, or the folder it lies in, or a folder above that (the mark of the iPad, <c>sensitive</c>, travels in the rows).</summary>
         public async Task<bool> ChildrenDataAsync(Guid owner, NotebookInfo notebook, CancellationToken ct) => ChildrenData(await libraries.Of(owner).SubjectsAsync(ct), notebook);
 

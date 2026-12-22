@@ -4,6 +4,9 @@ using JuNotes.Backend.Data.Sync;
 using JuNotes.Backend.Library;
 using JuNotes.Backend.School;
 using JuNotes.Backend.Service;
+using Base.Ui;
+using JuNotes.Frontend;
+using JuNotes.Frontend.Service.Library;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace JuNotes.Backend.Tests
@@ -115,6 +118,66 @@ namespace JuNotes.Backend.Tests
             Assert.True(CardDue.IsDue(At(8, day: 18), At(8), Berlin));
         }
 
+        private static readonly StoredEvent[] School = [Lesson("Pädagogik", At(8)), Lesson("Mathematik", At(9, 45)), Lesson("Deutsch", At(11, 30)), Lesson("Musik", At(13, 15), cancelled: true)];
+
+        [Theory]
+        [InlineData(7, 0, DayPhase.Before, "Um 08:00 geht es mit Pädagogik los. Musik fällt aus.", "The day starts at 08:00 with Pädagogik. Musik is cancelled.", "Later Later Later Off")]
+        [InlineData(8, 0, DayPhase.Lesson, "Gerade ist Pädagogik. Danach kommt Mathematik, Musik fällt aus.", "Right now it is Pädagogik. Then comes Mathematik, Musik is cancelled.", "Now Later Later Off")]
+        [InlineData(8, 45, DayPhase.Break, "Gerade ist Pause. Um 09:45 kommt Mathematik. Musik fällt aus.", "It is a break. Mathematik starts at 09:45. Musik is cancelled.", "Past Later Later Off")]
+        [InlineData(10, 0, DayPhase.Lesson, "Gerade ist Mathematik. Danach kommt Deutsch, Musik fällt aus.", "Right now it is Mathematik. Then comes Deutsch, Musik is cancelled.", "Past Now Later Off")]
+        [InlineData(11, 30, DayPhase.Lesson, "Gerade ist Deutsch, danach ist Schluss. Musik fällt aus.", "Right now it is Deutsch, the last lesson. Musik is cancelled.", "Past Past Now Off")]
+        [InlineData(12, 15, DayPhase.Over, "Der Unterricht ist für heute vorbei.", "School is over for today.", "Past Past Past Off")]
+        [InlineData(23, 59, DayPhase.Over, "Der Unterricht ist für heute vorbei.", "School is over for today.", "Past Past Past Off")]
+        public void The_lessons_of_a_day_have_their_state_and_the_day_its_sentence(int hour, int minute, DayPhase phase, string german, string english, string states)
+        {
+            var day = SchoolDay.Of(new Timetable(School, Berlin), At(hour, minute).ToUniversalTime());
+            Assert.Equal(phase, day.Phase);
+            Assert.Equal(states, string.Join(' ', day.Lessons.Select(lesson => lesson.State)));
+            Assert.Equal(german, Sentence("de", day, At(hour, minute)));
+            Assert.Equal(english, Sentence("en", day, At(hour, minute)));
+        }
+
+        [Fact]
+        public void A_day_without_lessons_a_weekend_and_a_day_all_cancelled_have_their_sentence()
+        {
+            var thursday = SchoolDay.Of(new Timetable([], Berlin), At(10));
+            Assert.Equal("Heute ist kein Unterricht.", Sentence("de", thursday, At(10)));
+            var saturday = SchoolDay.Of(new Timetable(School, Berlin), At(10, day: 21));
+            Assert.Equal(DayPhase.Weekend, saturday.Phase);
+            Assert.Equal("It is the weekend.", Sentence("en", saturday, At(10, day: 21)));
+            var off = SchoolDay.Of(new Timetable([Lesson("Sport", At(8), cancelled: true)], Berlin), At(7));
+            Assert.Equal("Heute fällt der ganze Unterricht aus.", Sentence("de", off, At(7)));
+            var two = SchoolDay.Of(new Timetable([Lesson("Bio", At(8)), Lesson("Sport", At(10), cancelled: true), Lesson("Musik", At(11), cancelled: true)], Berlin), At(8, 5));
+            Assert.Equal("Gerade ist Bio, danach ist Schluss. Sport und Musik fallen aus.", Sentence("de", two, At(8, 5)));
+        }
+
+        [Fact]
+        public void The_day_is_the_schools_day_around_midnight_and_dates_are_words()
+        {
+            // 23:30 UTC on the 19th is the 20th in Berlin: the 19th's lessons are gone and the 20th's are to come
+            var moment = new DateTimeOffset(2026, 11, 19, 23, 30, 0, TimeSpan.Zero);
+            var day = SchoolDay.Of(new Timetable([Lesson("Gestern", At(8)), Lesson("Morgen", At(8, day: 20))], Berlin), moment);
+            Assert.Equal(["Morgen"], day.Lessons.Select(lesson => lesson.Event.Summary));
+            var words = WordsIn("de", moment);
+            Assert.Equal("Freitag, 20. November", words.Heading(moment));
+            Assert.Equal("heute", words.Since(moment));
+            Assert.Equal("gestern", words.Since(At(12)));
+            Assert.Equal("Samstag", words.Since(At(12, day: 14)));
+            Assert.Equal("13. November", words.Since(At(12, day: 13)));
+            Assert.Equal("19. November 2025", words.Since(At(12).AddYears(-1)));
+        }
+
+        private static readonly IReadOnlyDictionary<string, TextSet> Sets = Texts.Load(typeof(Program).Assembly);
+
+        private static Words WordsIn(string language, DateTimeOffset now) => new(Sets[language], now, Berlin);
+
+        // the sentence as the page writes it, from the day the timetable gives
+        private static string Sentence(string language, SchoolDay day, DateTimeOffset now)
+        {
+            LessonCard Of(StoredEvent item) => new(item.Summary, item.Start, item.End, item.Location, SchoolDay.StateOf(item, now), null, null);
+            return WordsIn(language, now).Sentence(new TodayView(day.Phase, [], day.Now is null ? null : Of(day.Now), day.Next is null ? null : Of(day.Next), [.. day.OffAhead.Select(Of)], null));
+        }
+
         // The start page with a timetable and cards: two people, and one without a subject.
         private static SyncChange Row(string kind, Guid id, Guid? parent, string json) => new(kind, id, parent, JsonElement.Parse(json), false);
 
@@ -124,7 +187,7 @@ namespace JuNotes.Backend.Tests
         private static IcsEvent Event(string uid, DateTimeOffset start, DateTimeOffset end, string summary, bool cancelled = false) => new(uid, start, end, summary, "Raum 7", null, cancelled, false);
 
         [RequiresDatabaseFact]
-        public async Task The_start_page_counts_only_own_cards_and_shows_the_timetable_only_to_whom_the_app_door_gives_it_too()
+        public async Task The_start_page_counts_only_own_cards_and_leads_only_to_own_notebooks_and_shows_the_timetable_only_to_whom_the_app_door_gives_it_too()
         {
             var database = await TestDatabase.CreateAsync();
             using var fake = new FakeCodex("exit 0");
@@ -137,11 +200,18 @@ namespace JuNotes.Backend.Tests
                 var sync = host.Services.GetRequiredService<SyncService>();
                 var subjectA = Guid.NewGuid();
                 var subjectB = Guid.NewGuid();
+                var heft = Guid.NewGuid();
+                var locked = Guid.NewGuid();
+                var loose = Guid.NewGuid();
                 var now = DateTimeOffset.UtcNow;
                 await sync.PushAsync(new PushRequest(
                 [
                     Row("subject", subjectA, null, """{"name":"Mathe","color":"#0a84ff","symbol":"book","sort":0}"""),
-                    Row("notebook", Guid.NewGuid(), subjectA, """{"title":"Heft-Alpha","type":"pages","template":"ruled"}"""),
+                    Row("notebook", heft, subjectA, """{"title":"Heft-Alpha","type":"pages","template":"ruled"}"""),
+                    Row("page", Guid.NewGuid(), heft, """{"sort":"a"}"""),
+                    // changed after Heft-Alpha, but locked or without a subject: no lesson and no "go on" leads there
+                    Row("notebook", locked, subjectA, """{"title":"Heft-Zu","type":"pages","template":"ruled","locked":true}"""),
+                    Row("notebook", loose, null, """{"title":"Zettel-Alpha","type":"pages","template":"ruled"}"""),
                     Card(subjectA, now.AddDays(-2)), Card(subjectA, now.AddDays(-1)), Card(subjectA, now.AddDays(5)),
                 ]), new SyncOwner(a, "ada", "test"), null, default);
                 await sync.PushAsync(new PushRequest(
@@ -161,14 +231,18 @@ namespace JuNotes.Backend.Tests
                 Assert.Contains("Mathematik", ada, StringComparison.Ordinal);
                 Assert.Contains("Klassenarbeit Mathe", ada, StringComparison.Ordinal);
                 Assert.Contains($"href=\"/subjects/{subjectA}\"", ada, StringComparison.Ordinal);
-                Assert.Contains("<b>2</b>", ada, StringComparison.Ordinal);
+                Assert.Contains($"href=\"/notebooks/{heft}\"", ada, StringComparison.Ordinal);
+                Assert.Contains("2 Karteikarten", ada, StringComparison.Ordinal);
+                Assert.Contains("Seite 1 · heute", ada, StringComparison.Ordinal);
+                Assert.DoesNotContain("Heft-Zu", ada, StringComparison.Ordinal);
+                Assert.DoesNotContain("Zettel-Alpha", ada, StringComparison.Ordinal);
                 Assert.DoesNotContain("Sport", ada, StringComparison.Ordinal);
 
                 // B is a member with a subject: neither the timetable of the installation nor A's subjects, notebooks or cards
                 var ben = await StartAsync(bClient);
                 Assert.DoesNotContain("Mathematik", ben, StringComparison.Ordinal);
                 Assert.DoesNotContain("Klassenarbeit", ben, StringComparison.Ordinal);
-                Assert.Contains("<b>1</b>", ben, StringComparison.Ordinal);
+                Assert.DoesNotContain("Karteikarte", ben, StringComparison.Ordinal);
                 Assert.DoesNotContain("Heft-Alpha", ben, StringComparison.Ordinal);
                 Assert.DoesNotContain(subjectA.ToString(), ben, StringComparison.Ordinal);
 
@@ -181,6 +255,7 @@ namespace JuNotes.Backend.Tests
                 var pinned = await StartAsync(bClient);
                 Assert.Contains("Mathematik", pinned, StringComparison.Ordinal);
                 Assert.DoesNotContain(subjectA.ToString(), pinned, StringComparison.Ordinal);
+                Assert.DoesNotContain(heft.ToString(), pinned, StringComparison.Ordinal);
 
                 // an administrator without a subject of their own: no lesson, no test
                 var none = await StartAsync(cClient);

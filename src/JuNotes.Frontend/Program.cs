@@ -61,8 +61,9 @@ builder.AddBase(new BaseAppOptions("notes", "School Notes", typeof(Program).Asse
     // The menu (SEC-03: a place shows only for a role that holds its permission). Cards, grades and the administration of the app get their place with their page (an entry without a page is a 404); "/settings" is the base's own page.
     Places =
     [
-        new("/", "nav.library", "book", Perm.Read),
+        new("/", "nav.start", "home", Perm.Read),
         new("/search", "nav.search", "search", Perm.Read),
+        new("/loose", "nav.loose", "file", Perm.Read),
         new("/devices", "nav.devices", "phone", Perm.Read),
         new("/settings", "settings.title", "sliders", Permissions.Session, Foot: true),
     ],

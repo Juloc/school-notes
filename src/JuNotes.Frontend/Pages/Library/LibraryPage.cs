@@ -4,128 +4,97 @@ using JuNotes.Frontend.Service.Library;
 namespace JuNotes.Frontend.Pages.Library
 {
     /// <summary>
-    /// The start page shows today first (the owner-approved draft): the lesson now and next with today's cancellations, the cards due and the next test, the notebooks edited last, the subjects, and rows that lead to the
-    /// notebooks without a subject and the shared ones; the sync state is one line at the foot. Only their own rows and live shares, and the timetable only for a person with a subject (ReadLibrary).
-    /// Read only; works without script (PAGE-01). The now card stands before the numbers in the source, so a phone reads it first; on a wide screen the numbers stand beside it (WidgetGrid). No action bar: search and devices are places of the menu.
+    /// The start page "Mein Schultag" (the owner-approved draft): the date and one sentence about the day, today's lessons with the notebook of each beside the next test with what to learn for it (one above the other on a
+    /// phone), the notebooks to go on with, all subjects, and a row to the shared notebooks when there are any (the loose ones have their place in the menu). Without a timetable, and for who does not get it, the page starts
+    /// with the notebooks. Only their own rows and live shares (ReadLibrary). Read only; works without script (PAGE-01).
     /// </summary>
     // Budget: one service call; it is an Execute service (it goes through the app's old readers, which open their own connection), so PERF-02 asks the page to say so.
     [Page("/", Perm.Read)]
     [Budget(Calls = 1, Trips = 3, Kb = 100)]
-    internal sealed class LibraryPage(ReadLibrary read) : Page
+    internal sealed class LibraryPage(ReadLibrary read, TextCatalog texts) : Page
     {
-        private LibraryStart _start = new([], [], 0, 0, null, null, 0);
+        private LibraryStart _start = new([], [], 0, 0, null, null, default, TimeZoneInfo.Utc);
+        private Words? _words;
 
         public override async ValueTask Load(PageContext c)
         {
             var result = await c.Run(read, new Base.Service.None());
             if (!result.Ok) { c.Fail(result.Error!); return; }
             _start = result.Value;
+            _words = new Words(texts.For(c.Caller?.Language, c.Request.Headers.AcceptLanguage), _start.Now, _start.Zone);
         }
 
         public override void Define(PageBody page)
         {
-            page.Title("today.title");
-            if (_start.Recent.Count == 0 && _start.Subjects.Count == 0 && _start.SharedTotal == 0)
+            var words = _words!;
+            page.TitleOf(words.Heading(_start.Now)).KeepTitle();
+            if (_start.Today is { } day)
+            {
+                page.SubOf(words.Sentence(day));
+            }
+
+            if (_start.GoOn.Count == 0 && _start.Subjects.Count == 0 && _start.SharedTotal == 0 && _start.LooseTotal == 0)
             {
                 page.Add(new EmptyState(Ic.Book, "lib.empty.title", "lib.empty.text", "/devices", "lib.empty_action", Ic.Phone));
                 page.Add(SyncLine());
                 return;
             }
 
-            // two columns on a wide screen, one on a phone; the source order is the order of the phone
-            var widgets = new List<(int Span, IComponent Widget)>();
-            var now = NowCard();
-            if (now is not null)
+            // the lessons beside the test on a wide screen, above it on a phone
+            var lessons = _start.Today is { Lessons.Count: > 0 } today ? new Card("today.school_day", new RowList(today.Lessons.Select(lesson => LessonRow.Of(lesson, words)))) : null;
+            var test = _start.Today?.NextTest is { } next ? TestPanel.Of(next, words) : null;
+            if (lessons is not null && test is not null)
             {
-                widgets.Add((1, now));
+                page.Add(new PanelRow((3, lessons), (2, test)));
+            }
+            else if ((lessons ?? test) is { } only)
+            {
+                page.Add(only);
             }
 
-            widgets.Add((now is null ? 2 : 1, Numbers()));
-            if (_start.Recent.Count > 0)
+            if (_start.GoOn.Count > 0)
             {
-                widgets.Add((2, new MediaRow([.. _start.Recent.Select(RecentTile)]) { TitleKey = "lib.recent" }));
+                page.Add(new MediaRow([.. _start.GoOn.Select(notebook => GoOnTile(notebook, words))]) { TitleKey = "lib.go_on" });
+            }
+
+            if (_start.Subjects.Count > 0)
+            {
+                page.Add(Heading("lib.all_subjects"));
+                page.Add(new Shelf("lib.all_subjects", _start.Subjects.Select(SubjectStack.Of)));
             }
 
             var more = new List<IComponent>();
-            if (_start.LooseTotal > 0)
-            {
-                more.Add(new ListRow(new Lead(Ic.Book), new T("lib.loose"), new Counted("lib.notebooks_n", _start.LooseTotal)) { Href = "/loose" });
-            }
-
             if (_start.SharedTotal > 0)
             {
                 more.Add(new ListRow(new Lead(Ic.Share), new T("lib.shared"), new Counted("lib.notebooks_n", _start.SharedTotal)) { Href = "/shared" });
             }
 
-            if (_start.Subjects.Count > 0)
+            // only loose sheets: the page would be empty, and they are not among the notebooks to go on with
+            if (_start.Subjects.Count == 0 && _start.LooseTotal > 0)
             {
-                widgets.Add((more.Count > 0 ? 1 : 2, new Card("lib.subjects", new RowList(_start.Subjects.Select(SubjectRow)))));
+                more.Add(new ListRow(new Lead(Ic.File), new T("lib.loose"), new Counted("lib.notebooks_n", _start.LooseTotal)) { Href = "/loose" });
             }
 
             if (more.Count > 0)
             {
-                widgets.Add((_start.Subjects.Count > 0 ? 1 : 2, new Card("lib.more", new RowList(more))));
+                page.Add(new Card(null, new RowList(more)) { Flush = true });
             }
 
-            page.Add(new WidgetGrid([.. widgets]));
             page.Add(SyncLine());
         }
 
-        // Cards due (always) and the days to the next test (when the timetable shows one).
-        private NumberStrip Numbers()
+        // every card has a second line ("Seite 12 · heute"), so all are equally high
+        private static MediaCard GoOnTile(GoOnCard notebook, Words words)
         {
-            var boxes = new List<NumberBox> { new(Ic.Bookmark, _start.CardsDue, "today.cards_due") { ShowIcon = true } };
-            if (_start.Today?.NextTest is { } test)
+            var when = notebook.Changed is { } changed ? words.Since(changed) : words.Get("date.today");
+            return new(notebook.Title, "/notebooks/" + notebook.Id.ToString("D"))
             {
-                boxes.Add(new NumberBox(Ic.Calendar, test.DaysLeft, test.DaysLeft == 1 ? "today.day_to_test" : "today.days_to_test", SubjectHref(test.SubjectId)) { ShowIcon = true, Sub = test.Title });
-            }
-
-            return new NumberStrip("today.numbers", [.. boxes]) { Many = true, Raised = true };
+                Image = CoverTile.Thumb(notebook.Id),
+                Shape = MediaShape.Notebook,
+                KindIcon = Ic.Book,
+                Kind = notebook.Page is { } page ? words.Get("date.page", ("n", page.ToString(System.Globalization.CultureInfo.InvariantCulture)), ("when", when)) : when,
+            };
         }
-
-        // No timetable, or nothing left of it: no card.
-        private Card? NowCard()
-        {
-            if (_start.Today is not { } today || (today.Now is null && today.Next is null && today.Cancelled.Count == 0))
-            {
-                return null;
-            }
-
-            var rows = new List<IComponent>();
-            if (today.Now is { } running)
-            {
-                rows.Add(new ListRow(new Lead(Ic.Clock, "c"), new Text(running.Title), new LessonLine("today.now_until", running.End, running.Location, today)) { Href = SubjectHref(running.SubjectId) });
-            }
-
-            if (today.Next is { } next)
-            {
-                var key = today.Now is null ? "today.next" : "today.after";
-                rows.Add(new ListRow(new Lead(today.Now is null ? Ic.Clock : Ic.Right), new Text(next.Title), new LessonLine(key, next.Start, next.Location, today)) { Href = SubjectHref(next.SubjectId) });
-            }
-
-            rows.AddRange(today.Cancelled.Select(lesson => new ListRow(new Lead(Ic.X), new Text(lesson.Title), new LessonLine("today.at", lesson.Start, null, today), new StateTag("warn") { TextKey = "today.cancelled", Fixed = false })
-            {
-                Href = SubjectHref(lesson.SubjectId),
-            }));
-            return new Card(null, new RowList(rows)) { Flush = true };
-        }
-
-        // A locked notebook (the Face ID lock of the iPad) shows its title and a lock, no picture of its cover.
-        private static MediaCard RecentTile(RecentCard recent) => new(recent.Notebook.Title, "/notebooks/" + recent.Notebook.Id.ToString("D"))
-        {
-            Image = recent.Notebook.Locked ? null : CoverTile.Thumb(recent.Notebook.Id),
-            Shape = MediaShape.Notebook,
-            KindIcon = recent.Notebook.Locked ? Ic.Lock : Ic.Book,
-            Kind = recent.SubjectName,
-        };
-
-        private static ListRow SubjectRow(SubjectCard subject) => new(new Lead(subject.IsSubject ? Ic.Book : Ic.Folder, "f"), new Text(subject.Name), new SubjectLine(subject),
-            subject.TestInDays is { } days ? [Badge.Of(new TestDays(days), BadgeKind.Wait)] : [])
-        {
-            Href = "/subjects/" + subject.Id.ToString("D"),
-        };
-
-        private static string? SubjectHref(Guid? subject) => subject is { } id ? "/subjects/" + id.ToString("D") : null;
 
         internal static IComponent Heading(string key) => new El(Tag.H2, new T(key)).Class("h2");
 
