@@ -139,7 +139,7 @@ namespace JuNotes.Frontend
             var cards = new List<MediaCard>(pages.Count);
             foreach (var page in pages)
             {
-                var label = h.Plain(page.Number == current ? "lib.page_here" : "lib.page_n").Replace("{n}", page.Number.ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
+                var label = h.Plain(page.Number == current ? "lib.page_here_short" : "lib.page_n").Replace("{n}", page.Number.ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
                 cards.Add(new MediaCard(label, NotebookLinks.View(notebook, page.Number, total)) { Image = NotebookLinks.Picture(page.Id), Shape = MediaShape.Notebook, KindIcon = Ic.Book });
             }
 

@@ -39,6 +39,7 @@ lib.pages_later = Later pages
 lib.pages_window = More pages of the notebook
 lib.here = here
 lib.page_here = Page {n} · here
+lib.page_here_short = {n} · here
 lib.type.drawing = Drawing
 lib.type.scan = Scan
 lib.type.pdf = PDF

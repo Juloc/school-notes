@@ -39,6 +39,7 @@ lib.pages_later = Spätere Seiten
 lib.pages_window = Weitere Seiten des Hefts
 lib.here = hier
 lib.page_here = Seite {n} · hier
+lib.page_here_short = {n} · hier
 lib.type.drawing = Zeichnung
 lib.type.scan = Scan
 lib.type.pdf = PDF
