@@ -142,12 +142,32 @@ namespace JuNotes.Frontend
         }
     }
 
-    /// <summary>The big "17 Tage" of the next test. Stand-in for base's CountTile, which comes with the next lift: one number box. This is the one place to swap.</summary>
+    /// <summary>The date as the heading of the page, with the sentence about the day under it.</summary>
+    internal static class DayHead
+    {
+        public static IComponent Of(string date, string? sentence)
+        {
+            var head = new El(Tag.Div, new El(Tag.H1, new Text(date)).Class("page-title")).Class("stack").Class("s");
+            return sentence is null ? head : head.Add(new El(Tag.P, new Text(sentence)).Class("muted"));
+        }
+    }
+
+    /// <summary>
+    /// The big "17 Tage" of the next test with its name and date. Stand-in for base's CountTile, which comes with the next lift: one number box with its icon. This is the one place to swap.
+    /// </summary>
     internal static class TestCount
     {
-        public static IComponent Of(int days, StartWords words) => new NumberStrip("today.next_test", days == 0
-            ? new NumberBox(Ic.Calendar, words.Get("today.today"), "today.is_test")
-            : new NumberBox(Ic.Calendar, days, days == 1 ? "today.day" : "today.days"));
+        public static IComponent Of(TestCard test, StartWords words)
+        {
+            var count = test.DaysLeft switch
+            {
+                0 => words.Get("today.today"),
+                1 => words.Get("today.tomorrow"),
+                var days => words.Get("today.in_days", ("n", days.ToString(CultureInfo.InvariantCulture))),
+            };
+            var href = test.SubjectId is { } subject ? "/subjects/" + subject.ToString("D") : null;
+            return new NumberStrip("today.next_test", new NumberBox(Ic.Calendar, count, "today.next_test", href) { LabelText = test.Title, Sub = words.TestAt(test.Start), ShowIcon = true }) { Many = true };
+        }
     }
 
     /// <summary>
@@ -158,11 +178,7 @@ namespace JuNotes.Frontend
     {
         public static Card Of(TestCard test, StartWords words)
         {
-            var parts = new List<IComponent>
-            {
-                TestCount.Of(test.DaysLeft, words),
-                new RowList(new ListRow(new Lead(Ic.Calendar), new Text(test.Title), new Text(words.TestAt(test.Start))) { Href = test.SubjectId is { } subject ? "/subjects/" + subject.ToString("D") : null }),
-            };
+            var parts = new List<IComponent> { TestCount.Of(test, words) };
             var learn = new List<IComponent>();
             if (test.Notebook is { } notebook)
             {

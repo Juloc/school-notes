@@ -27,11 +27,10 @@ namespace JuNotes.Frontend.Pages.Library
         public override void Define(PageBody page)
         {
             var words = _words!;
-            page.TitleOf(words.Heading(_start.Now)).KeepTitle();
-            if (_start.Today is { } day)
-            {
-                page.SubOf(words.Sentence(day));
-            }
+            // base hides a page's head under its bar; the date and the sentence are what the page says first, so they stand in the page itself (the draft)
+            var date = words.Heading(_start.Now);
+            page.TitleOf(date).WithoutHead();
+            page.Add(DayHead.Of(date, _start.Today is { } day ? words.Sentence(day) : null));
 
             if (_start.GoOn.Count == 0 && _start.Subjects.Count == 0 && _start.SharedTotal == 0 && _start.LooseTotal == 0)
             {
