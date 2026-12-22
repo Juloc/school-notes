@@ -2,72 +2,55 @@ using System.Net;
 using System.Text;
 using System.Text.Json;
 using Base.Accounts;
+using JuNotes.Backend.Service;
 using JuNotes.Frontend.Admin;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace JuNotes.Backend.Tests
 {
-    // The administration of devices and the switch of the shared token (milestone 3, slice 3d). Ada is the administrator, Bea and Cleo are members.
+    // The devices of everybody as the administrator deals with them, and the switch of the shared token (milestone 3, slice 3d). Ada is the administrator, Bea and Cleo are members.
+    // There is no page for any of this yet (the old JSON routes are gone): the tests use the stores and the door of the app, which are what such a page will call.
     public class DevicesAdminTests
     {
         private static Uri Url(string path) => new(path, UriKind.Relative);
-
-        private static HttpRequestMessage Admin(HttpMethod method, string path, string? json = null)
-        {
-            var request = new HttpRequestMessage(method, Url("/api/web/v1/admin" + path)) { Content = json is null ? null : new StringContent(json, Encoding.UTF8, "application/json") };
-            request.Headers.Add("X-Base", "1");
-            request.Headers.Add("Origin", "http://localhost");
-            return request;
-        }
-
-        private static async Task<JsonElement> ReadAsync(HttpResponseMessage response)
-        {
-            using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-            return document.RootElement.Clone();
-        }
 
         private sealed class Scene : IAsyncDisposable
         {
             private readonly FakeCodex _fake;
 
-            private Scene(AdminHost host, TestDatabase database, FakeCodex fake, (Guid Id, HttpClient Client) ada, (Guid Id, HttpClient Client) bea, (Guid Id, HttpClient Client) cleo)
+            private Scene(AdminHost host, TestDatabase database, FakeCodex fake, Guid ada, Guid bea, Guid cleo)
             {
                 Host = host;
                 Database = database;
                 _fake = fake;
-                Factor = new TestSecondFactor(database.Data);
-                Ada = ada.Id;
-                AdaClient = ada.Client;
-                Bea = bea.Id;
-                BeaClient = bea.Client;
-                Cleo = cleo.Id;
-                CleoClient = cleo.Client;
+                Ada = ada;
+                Bea = bea;
+                Cleo = cleo;
             }
 
             public AdminHost Host { get; }
 
             public TestDatabase Database { get; }
 
-            public TestSecondFactor Factor { get; }
-
             public Guid Ada { get; }
-
-            public HttpClient AdaClient { get; }
 
             public Guid Bea { get; }
 
-            public HttpClient BeaClient { get; }
-
             public Guid Cleo { get; }
 
-            public HttpClient CleoClient { get; }
+            public DeviceStore Devices => Host.Services.GetRequiredService<DeviceStore>();
 
-            public static async Task<Scene> StartAsync(string? sharedToken = AdminHost.Token)
+            public SharedToken Shared => Host.Services.GetRequiredService<SharedToken>();
+
+            public static async Task<Scene> StartAsync()
             {
                 var database = await TestDatabase.CreateAsync();
                 var fake = new FakeCodex("exit 0");
-                var host = new AdminHost(database, fake.Executable) { SharedToken = sharedToken };
-                return new Scene(host, database, fake, await host.SignedInPersonAsync(), await host.SignedInPersonAsync("member"), await host.SignedInPersonAsync("member"));
+                var host = new AdminHost(database, fake.Executable);
+                var (ada, _) = await host.SignedInPersonAsync();
+                var (bea, _) = await host.SignedInPersonAsync("member");
+                var (cleo, _) = await host.SignedInPersonAsync("member");
+                return new Scene(host, database, fake, ada, bea, cleo);
             }
 
             public async ValueTask DisposeAsync()
@@ -110,12 +93,12 @@ namespace JuNotes.Backend.Tests
                 return (long)(await command.ExecuteScalarAsync())!;
             }
 
-            public async Task<HttpResponseMessage> SwitchAsync(string which, string code) => await AdaClient.SendAsync(Admin(HttpMethod.Post, $"/shared-token/{which}", $$"""{"code":"{{code}}"}"""));
+            public async Task<int> RecentAddressesAsync() => (await Shared.StateAsync(default)).RecentAddresses;
         }
 
         // ---------- the devices of the people ----------
 
-        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
+        [RequiresDatabaseFact]
         public async Task The_administrator_sees_how_many_devices_each_person_has_and_nothing_about_them()
         {
             await using var scene = await Scene.StartAsync();
@@ -123,26 +106,21 @@ namespace JuNotes.Backend.Tests
             await scene.DeviceAsync(scene.Bea, "iPhone von Bea");
             await scene.DeviceAsync(scene.Cleo, "iPad von Cleo");
 
-            var response = await scene.AdaClient.SendAsync(Admin(HttpMethod.Get, "/devices"));
-            var body = await ReadAsync(response);
+            var people = await scene.Devices.CountsAsync(default);
 
-            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-            var counts = body.GetProperty("people").EnumerateArray().ToDictionary(person => person.GetProperty("id").GetString()!, person => person.GetProperty("devices").GetInt32());
-            Assert.Equal(0, counts[scene.Ada.ToString()]);
-            Assert.Equal(2, counts[scene.Bea.ToString()]);
-            Assert.Equal(1, counts[scene.Cleo.ToString()]);
-            Assert.All(body.GetProperty("people").EnumerateArray(), person => Assert.Equal(["id", "name", "state", "devices", "aiEnabled"], person.EnumerateObject().Select(property => property.Name).ToArray()));
-            Assert.DoesNotContain("iPad", body.GetRawText(), StringComparison.Ordinal);
-            Assert.DoesNotContain("nt1_", body.GetRawText(), StringComparison.Ordinal);
-            Assert.DoesNotContain(bea1, body.GetRawText(), StringComparison.Ordinal);
-
-            // Only for the role admin.
-            Assert.Equal(HttpStatusCode.Forbidden, (await scene.BeaClient.SendAsync(Admin(HttpMethod.Get, "/devices"))).StatusCode);
-            Assert.Equal(HttpStatusCode.Unauthorized, (await scene.Host.Browser().SendAsync(Admin(HttpMethod.Get, "/devices"))).StatusCode);
+            var counts = people.ToDictionary(person => person.Id, person => person.Devices);
+            Assert.Equal(0, counts[scene.Ada]);
+            Assert.Equal(2, counts[scene.Bea]);
+            Assert.Equal(1, counts[scene.Cleo]);
+            Assert.Equal(["Id", "Name", "State", "Devices"], typeof(PersonDevices).GetProperties().Select(property => property.Name).ToArray());
+            var all = JsonSerializer.Serialize(people);
+            Assert.DoesNotContain("iPad", all, StringComparison.Ordinal);
+            Assert.DoesNotContain("nt1_", all, StringComparison.Ordinal);
+            Assert.DoesNotContain(bea1, all, StringComparison.Ordinal);
         }
 
-        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
-        public async Task Revoking_all_devices_of_a_person_works_at_once_touches_nobody_else_and_is_logged()
+        [RequiresDatabaseFact]
+        public async Task Revoking_all_devices_of_a_person_works_at_once_and_touches_nobody_else()
         {
             await using var scene = await Scene.StartAsync();
             var bea1 = await scene.DeviceAsync(scene.Bea, "iPad von Bea");
@@ -150,44 +128,37 @@ namespace JuNotes.Backend.Tests
             var cleo = await scene.DeviceAsync(scene.Cleo, "iPad von Cleo");
             Assert.Equal(HttpStatusCode.OK, await scene.PullAsync(bea1));
 
-            // A member cannot, nobody without a session can, and a person who is not there is a 404.
-            Assert.Equal(HttpStatusCode.Forbidden, (await scene.BeaClient.SendAsync(Admin(HttpMethod.Post, $"/people/{scene.Cleo}/devices/revoke"))).StatusCode);
-            Assert.Equal(HttpStatusCode.Unauthorized, (await scene.Host.Browser().SendAsync(Admin(HttpMethod.Post, $"/people/{scene.Cleo}/devices/revoke"))).StatusCode);
-            Assert.Equal(HttpStatusCode.NotFound, (await scene.AdaClient.SendAsync(Admin(HttpMethod.Post, $"/people/{Guid.NewGuid()}/devices/revoke"))).StatusCode);
+            // A person who is not there is nobody's devices.
+            Assert.Null(await scene.Devices.RevokeAllAsync(Guid.NewGuid(), default));
             Assert.Equal(HttpStatusCode.OK, await scene.PullAsync(cleo));
 
-            var answer = await scene.AdaClient.SendAsync(Admin(HttpMethod.Post, $"/people/{scene.Bea}/devices/revoke"));
+            var answer = await scene.Devices.RevokeAllAsync(scene.Bea, default);
 
-            Assert.Equal(2, (await ReadAsync(answer)).GetProperty("revoked").GetInt32());
+            Assert.Equal(2, answer!.Value.Revoked);
             Assert.Equal(HttpStatusCode.Unauthorized, await scene.PullAsync(bea1));
             Assert.Equal(HttpStatusCode.Unauthorized, await scene.PullAsync(bea2));
             Assert.Equal(HttpStatusCode.OK, await scene.PullAsync(cleo));
-            Assert.Equal(0, (await ReadAsync(await scene.AdaClient.SendAsync(Admin(HttpMethod.Get, "/devices")))).GetProperty("people").EnumerateArray().Single(person => person.GetProperty("id").GetString() == scene.Bea.ToString()).GetProperty("devices").GetInt32());
-
-            var users = scene.Host.Services.GetRequiredService<UserStore>();
-            var entry = Assert.Single(await scene.Host.Services.GetRequiredService<AuditStore>().ListAsync(50), line => line.Event == "device.revoked_by_admin");
-            Assert.Equal((await users.FindByIdAsync(scene.Ada))!.Name, entry.UserName);
-            Assert.Equal($"2 device(s) of {(await users.FindByIdAsync(scene.Bea))!.Name}", entry.Detail);
+            Assert.Equal(0, (await scene.Devices.CountsAsync(default)).Single(person => person.Id == scene.Bea).Devices);
         }
 
         // ---------- the shared token ----------
 
-        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
+        [RequiresDatabaseFact]
         public async Task The_addresses_that_use_the_shared_token_are_counted_for_thirty_days_and_a_row_is_written_once_a_minute()
         {
             await using var scene = await Scene.StartAsync();
-            Assert.Equal(0, (await ReadAsync(await scene.AdaClient.SendAsync(Admin(HttpMethod.Get, "/shared-token")))).GetProperty("recentAddresses").GetInt32());
+            Assert.Equal(0, await scene.RecentAddressesAsync());
 
             Assert.Equal(HttpStatusCode.OK, await scene.PullAsync(AdminHost.Token, "203.0.113.1"));
-            var first = await ReadAsync(await scene.AdaClient.SendAsync(Admin(HttpMethod.Get, "/shared-token")));
+            var first = await scene.RecentAddressesAsync();
             await scene.PullAsync(AdminHost.Token, "203.0.113.1");
             await scene.PullAsync(AdminHost.Token, "203.0.113.2");
-            var state = await ReadAsync(await scene.AdaClient.SendAsync(Admin(HttpMethod.Get, "/shared-token")));
+            var state = await scene.RecentAddressesAsync();
 
-            Assert.True(first.GetProperty("configured").GetBoolean());
-            Assert.True(first.GetProperty("enabled").GetBoolean());
-            Assert.Equal(1, first.GetProperty("recentAddresses").GetInt32());
-            Assert.Equal(2, state.GetProperty("recentAddresses").GetInt32());
+            Assert.True(scene.Host.Services.GetRequiredService<SyncAccess>().IsConfigured);
+            Assert.False(await scene.Shared.IsOffAsync(default));
+            Assert.Equal(1, first);
+            Assert.Equal(2, state);
             Assert.Equal(2, await scene.CountAsync("shared_token_seen"));
             // Nothing but the address and two times is kept.
             Assert.Equal(3, await scene.CountAsync("information_schema.columns", "table_name = 'shared_token_seen'"));
@@ -203,38 +174,23 @@ namespace JuNotes.Backend.Tests
                 await old.ExecuteNonQueryAsync();
             }
 
-            Assert.Equal(1, (await ReadAsync(await scene.AdaClient.SendAsync(Admin(HttpMethod.Get, "/shared-token")))).GetProperty("recentAddresses").GetInt32());
+            Assert.Equal(1, await scene.RecentAddressesAsync());
             await scene.PullAsync(AdminHost.Token, "203.0.113.5");
             Assert.Equal(2, await scene.CountAsync("shared_token_seen"));
         }
 
-        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
-        public async Task Switching_the_shared_token_off_needs_a_fresh_code_and_then_the_right_token_is_refused_but_devices_go_on()
+        [RequiresDatabaseFact]
+        public async Task With_the_shared_token_switched_off_the_right_token_is_refused_but_devices_go_on()
         {
             await using var scene = await Scene.StartAsync();
             var device = await scene.DeviceAsync(scene.Bea, "iPad von Bea");
-            await scene.DeviceAsync(scene.Ada, "iPad von Ada"); // the person the shared token stands for has a device of her own, so it may be switched off
+            await scene.DeviceAsync(scene.Ada, "iPad von Ada");
             Assert.Equal(HttpStatusCode.OK, await scene.PullAsync(AdminHost.Token, "203.0.113.1"));
 
-            // Not for a member, not without a session, not without a right code of the second factor.
-            Assert.Equal(HttpStatusCode.Forbidden, (await scene.BeaClient.SendAsync(Admin(HttpMethod.Post, "/shared-token/off", $$"""{"code":"{{scene.Factor.Next(scene.Bea)}}"}"""))).StatusCode);
-            Assert.Equal(HttpStatusCode.Unauthorized, (await scene.Host.Browser().SendAsync(Admin(HttpMethod.Post, "/shared-token/off", """{"code":"123456"}"""))).StatusCode);
-            var wrong = await scene.SwitchAsync("off", "000000");
-            Assert.Equal(HttpStatusCode.Forbidden, wrong.StatusCode);
-            Assert.Equal("totp.wrong", (await ReadAsync(wrong)).GetProperty("error").GetString());
-            Assert.Equal(0, await scene.CountAsync("app_instance_settings", "key = 'shared_token_off'"));
-            Assert.Equal(HttpStatusCode.OK, await scene.PullAsync(AdminHost.Token, "203.0.113.1"));
+            await scene.Shared.SetOffAsync(true, default);
 
-            var code = scene.Factor.Next(scene.Ada);
-            var off = await scene.SwitchAsync("off", code);
-
-            Assert.Equal(HttpStatusCode.OK, off.StatusCode);
-            var state = await ReadAsync(off);
-            Assert.False(state.GetProperty("enabled").GetBoolean());
-            Assert.True(state.GetProperty("configured").GetBoolean());
+            Assert.True(await scene.Shared.IsOffAsync(default));
             Assert.Equal(1, await scene.CountAsync("app_instance_settings", "key = 'shared_token_off'"));
-            // The same code of the second factor is spent.
-            Assert.Equal(HttpStatusCode.Forbidden, (await scene.SwitchAsync("off", code)).StatusCode);
 
             // The right token is refused on every path of the door (status stays open), a wrong one is refused as before, and the device goes on.
             Assert.Equal(HttpStatusCode.Unauthorized, await scene.PullAsync(AdminHost.Token, "203.0.113.1"));
@@ -244,26 +200,19 @@ namespace JuNotes.Backend.Tests
             Assert.Equal(HttpStatusCode.OK, await scene.PullAsync(device));
         }
 
-        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
-        public async Task The_shared_token_cannot_be_switched_off_until_a_device_with_its_own_key_has_been_seen_in_the_last_thirty_days()
+        [RequiresDatabaseFact]
+        public async Task Only_devices_of_the_person_behind_the_shared_token_seen_in_the_last_thirty_days_count_as_hers()
         {
             await using var scene = await Scene.StartAsync();
+            var owners = scene.Host.Services.GetRequiredService<OwnerDirectory>();
+            async Task<int> SeenAsync() => await scene.Devices.SeenRecentlyAsync(await owners.PinnedAsync(default), default);
             Assert.Equal(HttpStatusCode.OK, await scene.PullAsync(AdminHost.Token, "203.0.113.1"));
-            var none = await ReadAsync(await scene.AdaClient.SendAsync(Admin(HttpMethod.Get, "/shared-token")));
-            Assert.Equal(0, none.GetProperty("devicesSeen").GetInt32());
-
-            // No device yet: refused with a sentence, and the code of the second factor is not spent on it (a right code works at once afterwards).
-            var code = scene.Factor.Next(scene.Ada);
-            var refused = await scene.SwitchAsync("off", code);
-            Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
-            Assert.Equal("sharedtoken.no_device", (await ReadAsync(refused)).GetProperty("error").GetString());
-            Assert.Equal(0, await scene.CountAsync("app_instance_settings", "key = 'shared_token_off'"));
-            Assert.Equal(HttpStatusCode.OK, await scene.PullAsync(AdminHost.Token, "203.0.113.1"));
+            Assert.Equal(scene.Ada, await owners.PinnedAsync(default));
+            Assert.Equal(0, await SeenAsync());
 
             // The shared token stands for Ada (the pull above pinned her): a device of somebody else says nothing about Ada's iPad and does not count.
             await scene.DeviceAsync(scene.Bea, "iPad von Bea");
-            Assert.Equal(HttpStatusCode.Conflict, (await scene.SwitchAsync("off", scene.Factor.Next(scene.Ada))).StatusCode);
-            Assert.Equal(0, (await ReadAsync(await scene.AdaClient.SendAsync(Admin(HttpMethod.Get, "/shared-token")))).GetProperty("devicesSeen").GetInt32());
+            Assert.Equal(0, await SeenAsync());
 
             // A device of Ada that was not seen for 31 days does not count, and neither does a removed one.
             var token = await scene.DeviceAsync(scene.Ada, "iPad von Ada");
@@ -272,28 +221,28 @@ namespace JuNotes.Backend.Tests
                 await old.ExecuteNonQueryAsync();
             }
 
-            Assert.Equal(HttpStatusCode.Conflict, (await scene.SwitchAsync("off", scene.Factor.Next(scene.Ada))).StatusCode);
+            Assert.Equal(0, await SeenAsync());
             await using (var seen = scene.Database.Data.CreateCommand($"update device_tokens set last_seen = now() - interval '29 days' where person_id = '{scene.Ada}'"))
             {
                 await seen.ExecuteNonQueryAsync();
             }
 
-            Assert.Equal(1, (await ReadAsync(await scene.AdaClient.SendAsync(Admin(HttpMethod.Get, "/shared-token")))).GetProperty("devicesSeen").GetInt32());
-            await scene.AdaClient.SendAsync(Admin(HttpMethod.Post, $"/people/{scene.Ada}/devices/revoke"));
-            Assert.Equal(HttpStatusCode.Conflict, (await scene.SwitchAsync("off", scene.Factor.Next(scene.Ada))).StatusCode);
+            Assert.Equal(1, await SeenAsync());
+            await scene.Devices.RevokeAllAsync(scene.Ada, default);
+            Assert.Equal(0, await SeenAsync());
             Assert.Equal(HttpStatusCode.Unauthorized, await scene.PullAsync(token));
 
-            // A device of Ada seen within 30 days is enough.
+            // A device of Ada seen within 30 days counts again.
             await scene.DeviceAsync(scene.Ada, "iPhone von Ada");
-            Assert.Equal(HttpStatusCode.OK, (await scene.SwitchAsync("off", scene.Factor.Next(scene.Ada))).StatusCode);
+            Assert.Equal(1, await SeenAsync());
         }
 
-        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
+        [RequiresDatabaseFact]
         public async Task A_right_token_that_is_switched_off_is_not_counted_as_a_wrong_one_and_shows_up_once_in_the_log()
         {
             await using var scene = await Scene.StartAsync();
             await scene.DeviceAsync(scene.Bea, "iPad von Bea");
-            Assert.Equal(HttpStatusCode.OK, (await scene.SwitchAsync("off", scene.Factor.Next(scene.Ada))).StatusCode);
+            await scene.Shared.SetOffAsync(true, default);
             var brake = scene.Host.Services.GetRequiredService<TokenBrake>();
 
             for (var i = 0; i < TokenBrake.FailuresPerMinute + 5; i++)
@@ -335,53 +284,19 @@ namespace JuNotes.Backend.Tests
             Assert.Equal(HttpStatusCode.OK, await scene.PullAsync(ada, "203.0.113.20"));
         }
 
-        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
-        public async Task Switching_it_on_again_needs_a_fresh_code_and_an_environment_that_still_has_the_token_and_both_ways_are_logged()
+        [RequiresDatabaseFact]
+        public async Task Switching_it_on_again_lets_the_token_in_again()
         {
             await using var scene = await Scene.StartAsync();
-            await scene.DeviceAsync(scene.Bea, "iPad von Bea");
-            await scene.DeviceAsync(scene.Ada, "iPad von Ada"); // the person the shared token stands for has a device of her own, so it may be switched off
             Assert.Equal(HttpStatusCode.OK, await scene.PullAsync(AdminHost.Token));
-            Assert.Equal(HttpStatusCode.OK, (await scene.SwitchAsync("off", scene.Factor.Next(scene.Ada))).StatusCode);
+            await scene.Shared.SetOffAsync(true, default);
             Assert.Equal(HttpStatusCode.Unauthorized, await scene.PullAsync(AdminHost.Token));
 
-            Assert.Equal(HttpStatusCode.Forbidden, (await scene.SwitchAsync("on", "000000")).StatusCode);
-            Assert.Equal(HttpStatusCode.Unauthorized, await scene.PullAsync(AdminHost.Token));
-            var on = await scene.SwitchAsync("on", scene.Factor.Next(scene.Ada));
+            await scene.Shared.SetOffAsync(false, default);
 
-            Assert.Equal(HttpStatusCode.OK, on.StatusCode);
-            Assert.True((await ReadAsync(on)).GetProperty("enabled").GetBoolean());
+            Assert.False(await scene.Shared.IsOffAsync(default));
             Assert.Equal(HttpStatusCode.OK, await scene.PullAsync(AdminHost.Token));
             Assert.Equal(0, await scene.CountAsync("app_instance_settings", "key = 'shared_token_off'"));
-
-            var users = scene.Host.Services.GetRequiredService<UserStore>();
-            var log = await scene.Host.Services.GetRequiredService<AuditStore>().ListAsync(50);
-            var ada = (await users.FindByIdAsync(scene.Ada))!.Name;
-            Assert.Equal(ada, Assert.Single(log, entry => entry.Event == "sharedtoken.off").UserName);
-            Assert.Contains("address(es)", log.First(entry => entry.Event == "sharedtoken.off").Detail, StringComparison.Ordinal);
-            Assert.Equal(ada, Assert.Single(log, entry => entry.Event == "sharedtoken.on").UserName);
-
-            // Not for a member, and not without a session.
-            Assert.Equal(HttpStatusCode.Forbidden, (await scene.BeaClient.SendAsync(Admin(HttpMethod.Post, "/shared-token/on", $$"""{"code":"{{scene.Factor.Next(scene.Bea)}}"}"""))).StatusCode);
-            Assert.Equal(HttpStatusCode.Unauthorized, (await scene.Host.Browser().SendAsync(Admin(HttpMethod.Post, "/shared-token/on", """{"code":"123456"}"""))).StatusCode);
-        }
-
-        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
-        public async Task A_token_that_the_environment_does_not_carry_cannot_be_switched_on()
-        {
-            await using var scene = await Scene.StartAsync(sharedToken: null);
-            await scene.DeviceAsync(scene.Bea, "iPad von Bea");
-
-            var state = await ReadAsync(await scene.AdaClient.SendAsync(Admin(HttpMethod.Get, "/shared-token")));
-            Assert.False(state.GetProperty("configured").GetBoolean());
-            Assert.True(state.GetProperty("enabled").GetBoolean());
-
-            var on = await scene.SwitchAsync("on", scene.Factor.Next(scene.Ada));
-
-            Assert.Equal(HttpStatusCode.Conflict, on.StatusCode);
-            Assert.Equal("sharedtoken.not_configured", (await ReadAsync(on)).GetProperty("error").GetString());
-            // The code of the second factor was not spent on it.
-            Assert.Equal(HttpStatusCode.OK, (await scene.SwitchAsync("off", scene.Factor.Next(scene.Ada))).StatusCode);
         }
 
         // ---------- what the server holds once for everybody ----------
