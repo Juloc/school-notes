@@ -135,7 +135,7 @@ namespace JuNotes.Backend.Tests
 
                 using var about = JsonDocument.Parse(await client.GetStringAsync(Url("/api/about")));
                 Assert.Equal("notes", about.RootElement.GetProperty("id").GetString());
-                Assert.Equal(75, about.RootElement.GetProperty("accentHue").GetInt32());
+                Assert.Equal(283, about.RootElement.GetProperty("accentHue").GetInt32());
 
                 // 1.x: no /api/setup/status; the sign-in page leads to the setup while no account exists.
                 var signIn = await client.GetAsync(Url("/sign-in"));

@@ -44,11 +44,12 @@ begin
                 jsonb_build_object('front', 'Frage ' || i, 'back', 'Antwort ' || i,
                                    'schedule', jsonb_build_object('due', to_char((now() + (case when i <= 14 then -i else i end || ' days')::interval) at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'))), false, n, me);
     end loop;
+    -- a source of its own: the import empties 'timetable' 20 seconds after the start when no address is configured
     insert into calendar_events (source, uid, starts_at, ends_at, summary, location, cancelled)
-    values ('timetable', 'walk-now', now() - interval '15 minutes', now() + interval '30 minutes', 'Mathematik', 'Raum 2.14', false),
-           ('timetable', 'walk-next', now() + interval '45 minutes', now() + interval '90 minutes', 'Deutsch', 'Raum 1.03', false),
+    values ('walkthrough', 'walk-now', now() - interval '15 minutes', now() + interval '30 minutes', 'Mathematik', 'Raum 2.14', false),
+           ('walkthrough', 'walk-next', now() + interval '45 minutes', now() + interval '90 minutes', 'Deutsch', 'Raum 1.03', false),
            -- cancelled, later today (never past 23:00 of the school's day)
-           ('timetable', 'walk-cancelled', least(now() + interval '3 hours', (local_day + interval '23 hours') at time zone 'Europe/Berlin'),
+           ('walkthrough', 'walk-cancelled', least(now() + interval '3 hours', (local_day + interval '23 hours') at time zone 'Europe/Berlin'),
                                            least(now() + interval '3 hours 45 minutes', (local_day + interval '23 hours 45 minutes') at time zone 'Europe/Berlin'), 'Musik', 'Raum 0.07', true),
-           ('timetable', 'walk-test', (local_day + interval '17 days 9 hours') at time zone 'Europe/Berlin', (local_day + interval '17 days 10 hours 30 minutes') at time zone 'Europe/Berlin', 'Klassenarbeit Pädagogik', 'Raum 2.14', false);
+           ('walkthrough', 'walk-test', (local_day + interval '17 days 9 hours') at time zone 'Europe/Berlin', (local_day + interval '17 days 10 hours 30 minutes') at time zone 'Europe/Berlin', 'Klassenarbeit Pädagogik', 'Raum 2.14', false);
 end $$;
