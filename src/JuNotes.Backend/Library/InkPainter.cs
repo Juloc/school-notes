@@ -421,7 +421,7 @@ namespace JuNotes.Backend.Library
                 data.Append(text.StartsWith("0.", StringComparison.Ordinal) ? text[1..] : text.StartsWith("-0.", StringComparison.Ordinal) ? "-" + text[2..] : text);
             }
 
-            private static (long, long) Tenths(V value) => ((long)Math.Round(value.X * 10), (long)Math.Round(value.Y * 10));
+            private static (long X, long Y) Tenths(V value) => ((long)Math.Round(value.X * 10), (long)Math.Round(value.Y * 10));
         }
 
         private static string Num(double value) => Math.Round(value, 2).ToString("0.##", CultureInfo.InvariantCulture);
