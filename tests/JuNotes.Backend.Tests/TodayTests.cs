@@ -3,6 +3,7 @@ using System.Text.Json;
 using JuNotes.Backend.Data.Sync;
 using JuNotes.Backend.Library;
 using JuNotes.Backend.School;
+using JuNotes.Backend.Service;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace JuNotes.Backend.Tests
