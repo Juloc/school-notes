@@ -86,4 +86,6 @@ begin
                     'note', t ->> 8)), false, n, me);
         end;
     end loop;
+    -- the numbers above were given by hand: the sequence goes on after them, else the first change in the app meets one of them
+    perform setval('change_seq', greatest((select coalesce(max(seq), 1) from entities), 1));
 end $$;

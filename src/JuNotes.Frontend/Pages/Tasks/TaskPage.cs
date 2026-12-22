@@ -27,6 +27,7 @@ namespace JuNotes.Frontend.Pages.Tasks
             var (task, words) = (_form!.Task!, _words!);
             var address = "/tasks/" + task.Id.ToString("D");
             page.TitleOf(task.Title).Back("/tasks");
+            page.Add(new TaskDialogScripts());
             page.Add(new ActionBar(null, null, new LinkButton(address + "/edit", "task.change", ButtonKind.Primary) { IconName = Ic.Edit, Dialog = true }) { InHeadWide = true });
 
             // the task and its steps at the left, the note and the subject beside them on a wide screen

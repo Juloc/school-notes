@@ -56,7 +56,8 @@ namespace JuNotes.Frontend.Pages.Library
             var beside = side.Count == 0 ? null : side.Count == 1 ? side[0] : new El(Tag.Div, [.. side]).Class("stack");
             if (lessons is not null && beside is not null)
             {
-                page.Add(new PanelRow((3, lessons), (2, beside)));
+                // each in a column of its own, so the card of the lessons is not stretched to the height of the tasks beside it
+                page.Add(new PanelRow((3, new El(Tag.Div, lessons).Class("stack")), (2, beside)));
             }
             else if ((lessons ?? beside) is { } only)
             {

@@ -41,6 +41,7 @@ namespace JuNotes.Frontend.Pages.Tasks
         {
             var words = _words!;
             page.Title("task.title");
+            page.Add(new TaskDialogScripts());
             page.Add(new Capsule("task.views",
                 new NavLink(Address(TaskViews.List), "task.view.list", _data.View == TaskViews.List, "list"),
                 new NavLink(Address(TaskViews.Week), "task.view.week", _data.View == TaskViews.Week, Ic.Calendar),
@@ -166,7 +167,7 @@ namespace JuNotes.Frontend.Pages.Tasks
                     var head = new El(Tag.H3, new Text(words.Day(day) + (day == words.Today ? " · " + words.Words.Get("task.left.today") : ""))).Class("ct");
                     IComponent body = mine.Count == 0
                         ? new El(Tag.P, new T("task.nothing")).Class("muted")
-                        : new RowList([.. mine.Select(task => (IComponent)new TaskRow(task, words, _data.Folders, Here) { Date = false, Tag = false })]);
+                        : new RowList([.. mine.Select(task => (IComponent)new TaskRow(task, words, _data.Folders, Here) { Date = false, Tag = false, Narrow = true })]);
                     days[i] = (1, due.Count > PerDay
                         ? new Card(null, head, body, new QuietLink("/tasks?view=list", "task.more"))
                         : new Card(null, head, body));
@@ -212,7 +213,7 @@ namespace JuNotes.Frontend.Pages.Tasks
                 };
                 if (group.Tasks.Count > 0)
                 {
-                    card.Add(new RowList([.. group.Tasks.Take(5).Select(task => (IComponent)new TaskRow(task, words, _data.Folders, Here) { Subject = false })]));
+                    card.Add(new RowList([.. group.Tasks.Take(5).Select(task => (IComponent)new TaskRow(task, words, _data.Folders, Here) { Subject = false, Narrow = true })]));
                 }
 
                 if (group.Tasks.Count > 5)

@@ -45,6 +45,9 @@ namespace JuNotes.Frontend
         public bool Subject { get; init; } = true;
         public bool Tag { get; init; } = true;
 
+        /// <summary>For a narrow column (a day of the week, a subject's card): no row padding, and the tag stands under the task instead of beside it.</summary>
+        public bool Narrow { get; init; }
+
         public void Write(ref Html h)
         {
             var late = !task.Done && task.Due < words.Today;
@@ -71,8 +74,12 @@ namespace JuNotes.Frontend
             }
 
             h.Open(Base.Ui.Tag.Li);
-            h.Open(Base.Ui.Tag.Div); h.Class("row"u8); h.Class("wrap"u8);
-            h.Open(Base.Ui.Tag.Div); h.Class("g"u8);
+            if (!Narrow)
+            {
+                h.Open(Base.Ui.Tag.Div); h.Class("row"u8); h.Class("wrap"u8);
+                h.Open(Base.Ui.Tag.Div); h.Class("g"u8);
+            }
+
             var address = "/tasks/" + task.Id.ToString("D");
             new TickCell(task.Title, address, address + "/tick", "task.tick_label")
             {
@@ -87,16 +94,31 @@ namespace JuNotes.Frontend
                 new Meter(task.StepsDone, task.Steps.Count) { Bare = true }.Write(ref h);
             }
 
-            h.Close(Base.Ui.Tag.Div);
+            if (!Narrow)
+            {
+                h.Close(Base.Ui.Tag.Div);
+            }
+
             if (Tag)
             {
                 var days = task.Due.DayNumber - words.Today.DayNumber;
                 var badge = task.Done ? Badge.OfText(words.Words.Get("task.left.done"), BadgeKind.Ok)
                     : Badge.OfText(words.Left(task.Due), days <= 0 ? BadgeKind.Danger : days <= 2 ? BadgeKind.Gone : days <= 7 ? BadgeKind.Info : BadgeKind.Neutral);
-                badge.Write(ref h);
+                if (Narrow)
+                {
+                    h.Open(Base.Ui.Tag.Div); badge.Write(ref h); h.Close(Base.Ui.Tag.Div);
+                }
+                else
+                {
+                    badge.Write(ref h);
+                }
             }
 
-            h.Close(Base.Ui.Tag.Div);
+            if (!Narrow)
+            {
+                h.Close(Base.Ui.Tag.Div);
+            }
+
             h.Close(Base.Ui.Tag.Li);
         }
     }
@@ -106,15 +128,28 @@ namespace JuNotes.Frontend
     {
         public void Write(ref Html h)
         {
-            h.Open(Tag.Li);
-            h.Open(Tag.Div); h.Class("row"u8); if (step.Done) h.Class("done"u8);
+            // the row is the list item itself: the base hides every div.done (a rule of its approval sheet)
+            h.Open(Tag.Li); h.Class("row"u8); if (step.Done) h.Class("done"u8);
             TickButton.Write(ref h, "/tasks/" + task.ToString("D") + "/step", step.Done, step.Done ? "task.untick_label" : "task.tick_label",
                 labelValues: [("title", step.Text)], fields: [("step", step.Id.ToString("D"))]);
             h.Open(Tag.Div); h.Class("g"u8);
             h.Open(Tag.Span); h.Class("rn"u8); h.Text(step.Text); h.Close(Tag.Span);
             h.Close(Tag.Div);
-            h.Close(Tag.Div);
             h.Close(Tag.Li);
+        }
+    }
+
+    /// <summary>
+    /// The base's scripts of the task dialog, asked for by the pages that open it over themselves: the base's dialog host takes the card out of the fetched page but loads none of the scripts that card needs, so without this the date field,
+    /// the lists and the step lines of an opened dialog stay plain. Writes nothing.
+    /// </summary>
+    internal sealed class TaskDialogScripts : IComponent
+    {
+        public void Write(ref Html h)
+        {
+            h.Use("c/DatePicker.js");
+            h.Use("c/Dropdown.js");
+            h.Use("c/LineEditor.js");
         }
     }
 }

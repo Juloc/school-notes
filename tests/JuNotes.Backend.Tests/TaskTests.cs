@@ -152,6 +152,7 @@ namespace JuNotes.Backend.Tests
         private static async Task<Guid> NewAsync(Scene scene, string title, params (string Name, string Value)[] more)
         {
             var fields = new List<(string, string)> { ("title", title), ("kind", "homework"), ("subject", Deutsch.ToString()) };
+            fields.RemoveAll(field => more.Any(given => given.Name == field.Item1));
             fields.AddRange(more);
             var saved = await PostAsync(scene.AClient, "/tasks/new", [.. fields]);
             Assert.Equal(HttpStatusCode.SeeOther, saved.StatusCode);
@@ -205,6 +206,10 @@ namespace JuNotes.Backend.Tests
             var step = (await TaskAsync(scene, scene.A, id))!.Steps[1].Id;
             Assert.Equal(HttpStatusCode.SeeOther, (await PostAsync(scene.AClient, $"/tasks/{id}/step", ("step", step.ToString()), ("done", "true"))).StatusCode);
             Assert.Equal(1, (await TaskAsync(scene, scene.A, id))!.StepsDone);
+
+            var detail = await BodyAsync(scene.AClient, $"/tasks/{id}");
+            Assert.Contains("class=\"row done\"", detail, StringComparison.Ordinal);
+            Assert.DoesNotContain("<div class=\"row done\"", detail, StringComparison.Ordinal);
 
             // editing keeps the tick of a step that stays
             Assert.Equal(HttpStatusCode.SeeOther, (await PostAsync(scene.AClient, $"/tasks/{id}/edit", ("title", "Aufgabe-Haken"), ("kind", "paper"), ("subject", Deutsch.ToString()), ("due", Iso(Today)),
