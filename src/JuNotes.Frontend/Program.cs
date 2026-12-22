@@ -62,6 +62,7 @@ builder.AddBase(new BaseAppOptions("notes", "School Notes", typeof(Program).Asse
     Places =
     [
         new("/", "nav.start", "home", Perm.Read),
+        new("/tasks", "nav.tasks", "check-circle", Perm.Read),
         new("/search", "nav.search", "search", Perm.Read),
         new("/loose", "nav.loose", "file", Perm.Read),
         new("/devices", "nav.devices", "phone", Perm.Read),
@@ -94,6 +95,7 @@ builder.Services.AddSingleton<ISecurityLog, SecurityLog>();
 builder.Services.AddSingleton<PersonNotes>();
 builder.Services.AddSingleton<JuNotes.Frontend.Service.Library.LibraryAccess>();
 builder.Services.AddSingleton<AiSwitch>();
+builder.Services.AddSingleton<JuNotes.Frontend.Service.Tasks.TaskPlans>();
 builder.Services.AddSingleton<AiHubSettings>();
 builder.Services.AddSingleton<JuNotes.Backend.Ai.IHubSettings>(provider => provider.GetRequiredService<AiHubSettings>());
 builder.Services.AddSingleton<BackupSettings>();

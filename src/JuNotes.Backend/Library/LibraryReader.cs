@@ -1,3 +1,4 @@
+using JuNotes.Backend.Tasks;
 using System.Globalization;
 using System.Text.Json;
 using Npgsql;
@@ -168,6 +169,10 @@ namespace JuNotes.Backend.Library
 
             return result.OrderBy(card => card.Front, StringComparer.CurrentCultureIgnoreCase).ThenBy(card => card.Id).ToList();
         }
+
+        /// <summary>The person's tasks, not the deleted ones.</summary>
+        public async Task<IReadOnlyList<TaskItem>> TasksAsync(CancellationToken ct) =>
+            [.. (await ReadAsync("task", null, ct)).Select(row => TaskItem.Read(row.Item1, row.Item3)).OfType<TaskItem>()];
 
         public async Task<IReadOnlyList<ObjectInfo>> ObjectsAsync(Guid pageId, CancellationToken ct)
         {

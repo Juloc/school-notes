@@ -12,6 +12,8 @@ namespace JuNotes.Backend.Data.Sync
         public const string Card = "card";
         // A picture, text box, sticker or recording on a page.
         public const string PageObject = "object";
+        // A task of school. Not in All: the iPad app does not know the kind yet, so /api/v1 refuses a push of it, and the pull leaves it out (the services write it themselves).
+        public const string Task = "task";
 
         public static readonly IReadOnlySet<string> All = new HashSet<string> { Subject, Notebook, Page, Stroke, Grade, Card, PageObject };
     }

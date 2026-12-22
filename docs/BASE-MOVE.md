@@ -119,6 +119,8 @@ with them now; anything else is `not_found`. Rules for all of them:
   (before the limit); a tag or favourite filter never matches them. A notebook locked on the iPad is treated the same way (`locked: true`).
 - Read services with their own connection underneath, declared `Op.Read` (an `Execute` tool would be refused as a write by the door).
 
+**Tasks (build/school-tasks):** `list_tasks`, `read_task` (reads); `create_task`, `update_task`, `tick_task`, `tick_step` (routine, each with an undo tool: `undo_create_task`, `undo_update_task`, `undo_tick_task`, `undo_tick_step`); `delete_task` (dangerous, kept in the base's archive, restorable by the person). All answer `ai_off`; a task under a folder of children's data gives id, title and `childrenData` only and matches no filter by its content.
+
 Still `[NoTool]` with its reason: grades, devices, shares, reset, delete, backups, AI settings, the AI switch itself, school import, AI learning tasks. Not built yet: `list_cards`,
 the other read tools of the plan, and every write tool. Each tool has a two-person test (`McpReadToolsTests`: own, shared, a third person's is `not_found`, `ai_off`, children's data, cursor, export cap).
 

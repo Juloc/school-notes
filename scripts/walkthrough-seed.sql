@@ -61,4 +61,29 @@ begin
            ('walkthrough', 'walk-day-1', (local_day + interval '1 day 7 hours 50 minutes') at time zone 'Europe/Berlin', (local_day + interval '1 day 9 hours 20 minutes') at time zone 'Europe/Berlin', 'BHF', 'Raum 2.14', false),
            ('walkthrough', 'walk-day-2', (local_day + interval '1 day 9 hours 40 minutes') at time zone 'Europe/Berlin', (local_day + interval '1 day 11 hours 10 minutes') at time zone 'Europe/Berlin', 'D', 'Raum 1.03', false),
            ('walkthrough', 'walk-test', (local_day + interval '17 days 9 hours') at time zone 'Europe/Berlin', (local_day + interval '17 days 10 hours 30 minutes') at time zone 'Europe/Berlin', 'Klassenarbeit Pädagogik', 'Raum 2.14', false);
+    -- tasks, all made up: title, kind, subject (-1: none), due in days from today, time, number of steps, steps done, done days ago (empty: open), note
+    for i in 1..9 loop
+        declare
+            t jsonb := '[
+                ["Text „Bindung“ lesen, 3 Fragen","homework",4,0,"13:50",0,0,null,null],
+                ["Beobachtungsbogen ausdrucken","homework",0,-1,null,0,0,null,null],
+                ["Lied mit Bewegung aussuchen","homework",3,2,null,0,0,null,null],
+                ["Klassenarbeit Deutsch vorbereiten","test",1,4,"09:40",5,2,null,null],
+                ["Angebot mit Klanggeschichte","paper",3,12,null,6,1,null,"Ablauf mit Material und Ziel, höchstens drei Seiten."],
+                ["Arbeitsblatt „Vorurteile“","homework",2,6,null,0,0,null,null],
+                ["Praxisbericht, Teil 2","paper",-1,30,null,4,0,null,null],
+                ["Vokabeln wiederholen","learn",1,9,null,0,0,null,null],
+                ["Elternbrief entwerfen","homework",0,-3,null,0,0,2,null]]'::jsonb -> (i - 1);
+        begin
+            n := n + 1;
+            insert into entities (kind, id, parent_id, payload, deleted, seq, owner_id)
+            values ('task', gen_random_uuid(), null, jsonb_strip_nulls(jsonb_build_object('title', t ->> 0, 'kind', t ->> 1,
+                    'subject', case when (t ->> 2)::int >= 0 then sub_ids[(t ->> 2)::int + 1]::text end,
+                    'due', to_char(local_day + ((t ->> 3)::int || ' days')::interval, 'YYYY-MM-DD'), 'time', t ->> 4,
+                    'steps', (select coalesce(jsonb_agg(jsonb_build_object('id', gen_random_uuid()::text, 'text', (array['Thema festlegen','Material sammeln','Ablauf schreiben','Proben','Reflexion planen','Abgeben'])[k], 'done', k <= (t ->> 6)::int) order by k), '[]'::jsonb)
+                              from generate_series(1, (t ->> 5)::int) k),
+                    'doneAt', case when t ->> 7 is not null then to_char((now() - ((t ->> 7) || ' days')::interval) at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') end,
+                    'note', t ->> 8)), false, n, me);
+        end;
+    end loop;
 end $$;

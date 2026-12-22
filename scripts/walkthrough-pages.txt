@@ -3,3 +3,10 @@
 /subjects/{{select id from entities where kind = 'subject' and payload->>'name' = 'Mathe' limit 1}}
 /notebooks/{{select id from entities where kind = 'notebook' and payload->>'title' = 'Mathe – Bruchrechnung' limit 1}}
 /pages/{{select p.id from entities p join entities n on n.id = p.parent_id where p.kind = 'page' and n.payload->>'title' = 'Mathe – Bruchrechnung' order by p.payload->>'sort' offset 1 limit 1}}
+/tasks?view=list
+/tasks?view=list&by=subject&done=1
+/tasks?view=week
+/tasks?view=subjects
+/tasks/new
+/tasks/{{select id from entities where kind = 'task' and payload->>'title' = 'Angebot mit Klanggeschichte' limit 1}}
+/tasks/{{select id from entities where kind = 'task' and payload->>'title' = 'Angebot mit Klanggeschichte' limit 1}}/edit
