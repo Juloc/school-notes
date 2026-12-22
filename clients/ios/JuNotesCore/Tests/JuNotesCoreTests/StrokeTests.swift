@@ -112,8 +112,8 @@ struct StrokeTests {
 
     @Test func anOldPenStrokeGetsGentleSizesFromPressureAndAMarkerStaysEven() {
         let points = [StrokePoint(x: 0, y: 0, pressure: 0.2), StrokePoint(x: 1, y: 0, pressure: 1.8)]
-        let pen = Stroke(tool: .pen, width: 2, points: points).nibs.map(\.width)
-        #expect(pen[0] < 2 && pen[0] >= 1.3 && pen[1] > 2 && pen[1] <= 2.7)
+        let pen = Stroke(tool: .pen, width: 4, points: points).nibs.map(\.width)
+        #expect(pen[0] < 4 && pen[0] > 3 && pen[1] > 4 && pen[1] < 5)
         #expect(Stroke(tool: .marker, width: 14, points: points).nibs.map(\.width) == [14, 14])
     }
 

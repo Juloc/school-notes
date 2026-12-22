@@ -58,7 +58,8 @@ namespace JuNotes.Backend.Library
             }
 
             svg.Append("</g><g class=\"ink\" fill=\"none\" stroke-linecap=\"round\" stroke-linejoin=\"round\">");
-            foreach (var stroke in strokes)
+            // highlighter strokes lie behind the writing, as on the iPad
+            foreach (var stroke in strokes.OrderBy(stroke => (stroke.Ink ?? stroke.Tool) == "marker" ? 0 : 1))
             {
                 InkPainter.Draw(svg, stroke);
             }

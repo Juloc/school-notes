@@ -132,7 +132,9 @@ public struct Stroke: Sendable, Codable, Equatable, Identifiable {
         return points.map { point in
             if let own = point.width { return (own, point.height ?? own) }
             guard pressed else { return (width, width) }
-            let size = width * min(max(1 + 0.35 * (point.pressure / mean - 1), 0.65), 1.35)
+            let factor = min(max(1 + 0.35 * (point.pressure / mean - 1), 0.65), 1.35)
+            // PencilKit's pen shows 2 x size - 4, so the change is made on what is seen
+            let size = tool == .pencil ? width * factor : width > 2 ? (width * 2 - 4) * factor / 2 + 2 : width
             return (size, size)
         }
     }

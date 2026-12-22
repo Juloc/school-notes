@@ -3,70 +3,120 @@ using System.Text;
 
 namespace JuNotes.Backend.Library
 {
-    // One stroke as SVG. The stored points are the control points of PencilKit's path, a uniform cubic B-spline, and each carries the width of the nib there.
-    // A stroke of one width is that curve with a line width (exact, as Bezier pieces). A stroke whose width changes is the outline around the curve, filled:
-    // samples along the curve are moved half their width to each side and closed with round ends; where the turn is too sharp for that the outline is cut into
-    // several, overlapping at round ends. All go the same way round in one path, so a see-through colour does not get darker where they overlap.
+    // One stroke as SVG, as PencilKit draws it. The stored points are the control points of its path, a uniform cubic B-spline that starts at the first and ends
+    // at the last point, and each carries the size of the nib there. What PencilKit makes of a size differs by ink and was measured (DECISIONS 49):
+    // the pen and monoline draw a round nib of 2 x size - 4, the fountain pen an ellipse that long at the azimuth and a quarter as broad, the marker an ellipse
+    // too. A round nib of one width is the curve with a line width. Every other stroke is the filled outline: the curve moved to both sides by the nib, closed
+    // with its ends; where the turn is too sharp for that, small convex pieces overlap. All pieces go the same way round in one path, so a see-through colour
+    // does not get darker where they overlap.
     internal static class InkPainter
     {
         private const double MaxCoordinate = 20_000;
-        private const double MinWidth = 0.3;
-        private const double MaxWidth = 60;
-        // a stroke thinner or thicker than this somewhere is drawn as an outline
-        private const double EvenWidth = 0.25;
-        // the distance of the samples along the curve, and how many of them one stroke may have (very long strokes are sampled coarser)
-        private const double SampleSpacing = 1.0;
-        private const int MaxSamples = 30_000;
-        // how far a simplified outline may be from the sampled one
-        private const double Tolerance = 0.08;
+        private const double MaxSize = 60;
+        private const double MinRadius = 0.2;
+        // a round nib that changes less than this is drawn as a line of one width
+        private const double EvenWidth = 0.3;
+        // how many small pieces all sharp turns of one stroke may take, and when a piece is small enough to be one
+        private const int MaxSplits = 4000;
+        private const double SmallPiece = 1.2;
+        // a quarter circle as one Bezier curve
         private const double Kappa = 0.5523;
 
-        private readonly record struct Sample(double X, double Y, double Radius);
+        private readonly record struct V(double X, double Y)
+        {
+            public static V operator +(V a, V b) => new(a.X + b.X, a.Y + b.Y);
+            public static V operator -(V a, V b) => new(a.X - b.X, a.Y - b.Y);
+            public static V operator -(V a) => new(-a.X, -a.Y);
+            public static V operator *(V a, double f) => new(a.X * f, a.Y * f);
+            public double Length => Math.Sqrt((X * X) + (Y * Y));
+        }
+
+        // The nib: half its length along the axis, half its breadth across, and the direction of the axis (kept as a vector, so it can be averaged).
+        private readonly record struct Pen(double Along, double Across, V Axis)
+        {
+            public static Pen Mix(Pen a, Pen b, Pen c, Pen d, double wa, double wb, double wc, double wd) => new(
+                Math.Max(MinRadius, (wa * a.Along) + (wb * b.Along) + (wc * c.Along) + (wd * d.Along)),
+                Math.Max(MinRadius, (wa * a.Across) + (wb * b.Across) + (wc * c.Across) + (wd * d.Across)),
+                (a.Axis * wa) + (b.Axis * wb) + (c.Axis * wc) + (d.Axis * wd));
+
+            private V Unit => Axis.Length > 1e-9 ? Axis * (1 / Axis.Length) : new V(1, 0);
+
+            // a point of the unit circle as a point of the nib (around 0)
+            public V Of(V circle)
+            {
+                var u = Unit;
+                return new V((u.X * Along * circle.X) - (u.Y * Across * circle.Y), (u.Y * Along * circle.X) + (u.X * Across * circle.Y));
+            }
+
+            // the point of the unit circle whose nib point lies farthest in this direction
+            public V Toward(V direction)
+            {
+                var u = Unit;
+                var circle = new V(Along * ((direction.X * u.X) + (direction.Y * u.Y)), Across * ((direction.Y * u.X) - (direction.X * u.Y)));
+                return circle.Length > 1e-12 ? circle * (1 / circle.Length) : new V(1, 0);
+            }
+        }
+
+        private readonly record struct Control(V At, Pen Pen);
+
+        // one Bezier piece of the curve with the nib at both ends
+        private readonly record struct Piece(V P0, V C1, V C2, V P3, Pen Start, Pen End);
 
         public static void Draw(StringBuilder svg, StrokeInfo stroke)
         {
-            var controls = Controls(stroke);
+            var ink = stroke.Ink ?? stroke.Tool;
+            var controls = Controls(stroke, ink);
             if (controls.Count == 0)
             {
                 return;
             }
 
-            var ink = stroke.Ink ?? stroke.Tool;
             var opacity = Opacity(ink, stroke);
             var color = PageRenderer.SafeColor(stroke.Color);
-            var see = opacity < 0.995 ? Invariant($" stroke-opacity=\"{Num(opacity)}\"") : string.Empty;
-
-            var thinnest = controls.Min(point => point.Radius) * 2;
-            var thickest = controls.Max(point => point.Radius) * 2;
-            if (thickest - thinnest <= EvenWidth || controls.Count == 1)
+            var pieces = Pieces(controls);
+            var round = ink is not ("fountainPen" or "marker");
+            var thinnest = controls.Min(point => point.Pen.Along) * 2;
+            var thickest = controls.Max(point => point.Pen.Along) * 2;
+            if (pieces.Count == 0 ? round : round && thickest - thinnest <= EvenWidth)
             {
-                var width = controls.Sum(point => point.Radius) * 2 / controls.Count;
-                svg.Append(CultureInfo.InvariantCulture, $"<path d=\"{Centre(controls)}\" stroke=\"{color}\" stroke-width=\"{Num(width)}\"{see}/>");
+                var width = controls.Average(point => point.Pen.Along) * 2;
+                var see = opacity < 0.995 ? Invariant($" stroke-opacity=\"{Num(opacity)}\"") : string.Empty;
+                svg.Append(CultureInfo.InvariantCulture, $"<path d=\"{Centre(controls[0].At, pieces)}\" stroke=\"{color}\" stroke-width=\"{Num(width)}\"{see}/>");
                 return;
             }
 
             var fill = opacity < 0.995 ? Invariant($" fill-opacity=\"{Num(opacity)}\"") : string.Empty;
-            svg.Append(CultureInfo.InvariantCulture, $"<path d=\"{Outline(Samples(controls))}\" fill=\"{color}\"{fill} stroke=\"none\"/>");
+            svg.Append(CultureInfo.InvariantCulture, $"<path d=\"{Outline(controls[0], pieces)}\" fill=\"{color}\"{fill} stroke=\"none\"/>");
         }
 
-        // How solid an ink is: PencilKit's marker and watercolour let the paper through; the other inks show the opacity of their points.
+        // How solid an ink looks. PencilKit's marker lets the paper through, the grain of pencil and crayon too; watercolour and crayon follow the opacity of the
+        // points, the pens do not.
         private static double Opacity(string ink, StrokeInfo stroke)
         {
-            var points = stroke.Points.Count == 0 ? 1 : stroke.Points.Average(point => double.IsFinite(point.Opacity) ? Math.Clamp(point.Opacity, 0, 1) : 1);
-            var own = double.IsFinite(stroke.Alpha) ? Math.Clamp(stroke.Alpha, 0, 1) : 1;
-            var kind = ink switch { "marker" => 0.45, "watercolor" => 0.5, _ => 1.0 };
-            return Math.Round(Math.Max(0.05, points * own * kind), 2);
+            var points = stroke.Points.Count == 0 ? 1 : stroke.Points.Average(point => Finite(point.Opacity, 0, 1, 1));
+            var own = Finite(stroke.Alpha, 0, 1, 1);
+            var kind = ink switch
+            {
+                "marker" => 0.8,
+                "pencil" => 0.85,
+                "watercolor" => Math.Min(1, 0.5 + (0.9 * points)),
+                "crayon" => 0.85 * Math.Min(1, 0.4 + (0.6 * points)),
+                _ => 1.0,
+            };
+            return Math.Round(Math.Max(0.05, own * kind), 2);
         }
 
-        // The points with half their width, hostile numbers taken out. A stroke without sizes gets them as the app does (Stroke.nibs in JuNotesCore).
-        private static List<Sample> Controls(StrokeInfo stroke)
+        private static double Finite(double value, double low, double high, double fallback) => double.IsFinite(value) ? Math.Clamp(value, low, high) : fallback;
+
+        // The points with their nibs, hostile numbers taken out. A stroke without sizes gets them as the app does (Stroke.nibs in JuNotesCore).
+        private static List<Control> Controls(StrokeInfo stroke, string ink)
         {
-            var width = double.IsFinite(stroke.Width) ? Math.Clamp(stroke.Width, 0.5, MaxWidth) : 2;
+            var width = Finite(stroke.Width, 0.5, MaxSize, 2);
             var pressures = stroke.Points.Where(point => double.IsFinite(point.Pressure)).Select(point => Math.Clamp(point.Pressure, 0, 100)).ToList();
             var mean = pressures.Count == 0 ? 0 : pressures.Average();
             var pressed = stroke.Ink is null && stroke.Tool is "pen" or "pencil" && mean > 0;
 
-            var controls = new List<Sample>(stroke.Points.Count);
+            var controls = new List<Control>(stroke.Points.Count);
             foreach (var point in stroke.Points)
             {
                 if (!double.IsFinite(point.X) || !double.IsFinite(point.Y))
@@ -75,282 +125,273 @@ namespace JuNotes.Backend.Library
                 }
 
                 var size = width;
+                var height = width;
                 if (point.Width is { } own && double.IsFinite(own))
                 {
-                    size = Math.Clamp(own, MinWidth, MaxWidth);
+                    size = Math.Clamp(own, 0, MaxSize);
+                    height = Finite(point.Height ?? own, 0, MaxSize, size);
                 }
                 else if (pressed && double.IsFinite(point.Pressure))
                 {
-                    size = width * Math.Clamp(1 + (0.35 * ((Math.Clamp(point.Pressure, 0, 100) / mean) - 1)), 0.65, 1.35);
+                    var factor = Math.Clamp(1 + (0.35 * ((Math.Clamp(point.Pressure, 0, 100) / mean) - 1)), 0.65, 1.35);
+                    // the pen shows 2 x size - 4, so the change is made on what is seen
+                    size = stroke.Tool == "pencil" ? width * factor : width > 2 ? (((width * 2) - 4) * factor / 2) + 2 : width;
+                    height = size;
                 }
 
-                controls.Add(new Sample(Math.Clamp(point.X, -MaxCoordinate, MaxCoordinate), Math.Clamp(point.Y, -MaxCoordinate, MaxCoordinate), size / 2));
+                var azimuth = Finite(point.Azimuth, -100, 100, 0);
+                var (along, across) = ink switch
+                {
+                    "fountainPen" => (Math.Min(size, height) - 2, (Math.Min(size, height) - 2) / 4),
+                    "marker" => (height * 0.64, size * 0.24),
+                    "pencil" => ((size * 0.9) - 0.25, (size * 0.9) - 0.25),
+                    "watercolor" => Both(size * 0.8 * Finite(point.Secondary, 0, 1, 1)),
+                    "crayon" => Both(size * 0.68),
+                    _ => Both(size - 2),
+                };
+                var pen = new Pen(Math.Max(MinRadius, along), Math.Max(MinRadius, across), new V(Math.Cos(azimuth), Math.Sin(azimuth)));
+                controls.Add(new Control(new V(Math.Clamp(point.X, -MaxCoordinate, MaxCoordinate), Math.Clamp(point.Y, -MaxCoordinate, MaxCoordinate)), pen));
             }
 
             return controls;
+
+            static (double, double) Both(double radius) => (radius, radius);
         }
 
-        // The control points of one segment of the curve: at the ends the last point is repeated, so the curve starts and ends exactly there.
-        private static (Sample A, Sample B, Sample C, Sample D) Segment(List<Sample> points, int index)
-            => (points[Math.Max(index - 1, 0)], points[index], points[index + 1], points[Math.Min(index + 2, points.Count - 1)]);
-
-        private static string Centre(List<Sample> points)
+        // The Bezier pieces of the B-spline. Before the first and after the last point stands its mirror image, so the curve starts and ends exactly there.
+        private static List<Piece> Pieces(List<Control> points)
         {
-            var path = new PathWriter();
-            path.Move(points[0].X, points[0].Y);
-            if (points.Count == 1)
-            {
-                // A tap leaves a dot: a zero-length line with round caps.
-                path.Line(points[0].X, points[0].Y);
-            }
-
+            var pieces = new List<Piece>(points.Count);
             for (var index = 0; index < points.Count - 1; index++)
             {
-                var (a, b, c, d) = Segment(points, index);
-                if (index == 0)
+                var b = points[index];
+                var c = points[index + 1];
+                var a = index > 0 ? points[index - 1] : new Control((b.At * 2) - c.At, b.Pen);
+                var d = index + 2 < points.Count ? points[index + 2] : new Control((c.At * 2) - b.At, c.Pen);
+                var start = (a.At + (b.At * 4) + c.At) * (1.0 / 6);
+                var end = (b.At + (c.At * 4) + d.At) * (1.0 / 6);
+                var piece = new Piece(start, ((b.At * 2) + c.At) * (1.0 / 3), (b.At + (c.At * 2)) * (1.0 / 3), end,
+                    Pen.Mix(a.Pen, b.Pen, c.Pen, d.Pen, 1.0 / 6, 4.0 / 6, 1.0 / 6, 0), Pen.Mix(a.Pen, b.Pen, c.Pen, d.Pen, 0, 1.0 / 6, 4.0 / 6, 1.0 / 6));
+                // a point said again and again (a corner) gives pieces without length
+                if ((piece.C1 - start).Length + (piece.C2 - start).Length + (end - start).Length > 0.05)
                 {
-                    // from the first point to where the B-spline of the doubled start begins
-                    path.Line((a.X + (4 * b.X) + c.X) / 6, (a.Y + (4 * b.Y) + c.Y) / 6);
+                    pieces.Add(piece);
                 }
+            }
 
-                path.Curve((2 * b.X + c.X) / 3, (2 * b.Y + c.Y) / 3, (b.X + 2 * c.X) / 3, (b.Y + 2 * c.Y) / 3, (b.X + (4 * c.X) + d.X) / 6, (b.Y + (4 * c.Y) + d.Y) / 6);
-                if (index == points.Count - 2)
-                {
-                    path.Line(c.X, c.Y);
-                }
+            return pieces;
+        }
+
+        private static string Centre(V first, List<Piece> pieces)
+        {
+            var path = new PathWriter();
+            if (pieces.Count == 0)
+            {
+                // A tap leaves a dot: a zero-length line with round caps.
+                path.Move(first);
+                path.Line(first);
+                return path.ToString();
+            }
+
+            path.Move(pieces[0].P0);
+            foreach (var piece in pieces)
+            {
+                path.Curve(piece.C1, piece.C2, piece.P3);
             }
 
             return path.ToString();
         }
 
-        private static List<Sample> Samples(List<Sample> points)
-        {
-            var length = 0.0;
-            for (var index = 1; index < points.Count; index++)
-            {
-                length += Distance(points[index - 1], points[index]);
-            }
-
-            var spacing = Math.Max(SampleSpacing, length / MaxSamples);
-            var samples = new List<Sample> { points[0] };
-            for (var index = 0; index < points.Count - 1; index++)
-            {
-                var (a, b, c, d) = Segment(points, index);
-                var steps = (int)Math.Clamp(Math.Ceiling(Distance(b, c) / spacing), 1, 48);
-                if (index == 0)
-                {
-                    Add(samples, At(a, b, c, d, 0));
-                }
-
-                for (var step = 1; step <= steps; step++)
-                {
-                    Add(samples, At(a, b, c, d, (double)step / steps));
-                }
-            }
-
-            Add(samples, points[^1]);
-            return samples;
-        }
-
-        private static void Add(List<Sample> samples, Sample next)
-        {
-            if (Distance(samples[^1], next) > 0.05)
-            {
-                samples.Add(next);
-            }
-        }
-
-        private static Sample At(Sample a, Sample b, Sample c, Sample d, double t)
-        {
-            var u = 1 - t;
-            var wa = u * u * u / 6;
-            var wb = ((3 * t * t * t) - (6 * t * t) + 4) / 6;
-            var wc = ((-3 * t * t * t) + (3 * t * t) + (3 * t) + 1) / 6;
-            var wd = t * t * t / 6;
-            return new Sample(
-                (wa * a.X) + (wb * b.X) + (wc * c.X) + (wd * d.X),
-                (wa * a.Y) + (wb * b.Y) + (wc * c.Y) + (wd * d.Y),
-                (wa * a.Radius) + (wb * b.Radius) + (wc * c.Radius) + (wd * d.Radius));
-        }
-
-        private static double Distance(Sample from, Sample to) => Math.Sqrt(((to.X - from.X) * (to.X - from.X)) + ((to.Y - from.Y) * (to.Y - from.Y)));
-
-        // The filled outline, cut into runs where the inner side would fold back over itself.
-        private static string Outline(List<Sample> samples)
+        // The filled outline: stretches the nib can be moved along as they are, and convex pieces where it turns too sharply.
+        private static string Outline(Control first, List<Piece> pieces)
         {
             var path = new PathWriter();
-            if (samples.Count == 1)
+            if (pieces.Count == 0)
             {
-                var dot = samples[0];
-                path.Move(dot.X, dot.Y + dot.Radius);
-                Cap(path, dot, -1, 0);
-                Cap(path, dot, 1, 0);
+                path.Move(first.At + first.Pen.Of(first.Pen.Toward(new V(0, 1))));
+                Cap(path, first.At, first.Pen, new V(0, 1));
+                Cap(path, first.At, first.Pen, new V(0, -1));
                 path.Close();
                 return path.ToString();
             }
 
-            var start = 0;
-            for (var index = 1; index < samples.Count; index++)
+            var run = new List<Piece>();
+            var splits = MaxSplits;
+            var open = new Stack<Piece>();
+            foreach (var whole in pieces)
             {
-                if (index == samples.Count - 1 || Folds(samples[index - 1], samples[index], samples[index + 1]))
+                open.Push(whole);
+                while (open.Count > 0)
                 {
-                    Run(path, samples, start, index);
-                    start = index;
+                    var piece = open.Pop();
+                    var (from, to) = (Tangent(piece, start: true), Tangent(piece, start: false));
+                    var turn = Math.Abs(Math.Atan2((from.X * to.Y) - (from.Y * to.X), (from.X * to.X) + (from.Y * to.Y)));
+                    var chord = (piece.P3 - piece.P0).Length;
+                    var radius = Math.Max(piece.Start.Along, piece.End.Along);
+                    // the inner side would fold back over itself when the curve turns tighter than the nib is wide
+                    var bend = turn * radius > 0.9 * chord || turn > 1.2 || Dot(piece.C1 - piece.P0, piece.P3 - piece.P0) < 0 || Dot(piece.P3 - piece.C2, piece.P3 - piece.P0) < 0;
+                    if (!bend)
+                    {
+                        run.Add(piece);
+                        continue;
+                    }
+
+                    if (splits > 0 && (chord > SmallPiece || (piece.C1 - piece.P0).Length > SmallPiece))
+                    {
+                        splits--;
+                        var (left, right) = Halves(piece);
+                        open.Push(right);
+                        open.Push(left);
+                        continue;
+                    }
+
+                    // small and sharp: the nib drawn straight from one end to the other, which cannot fold
+                    Flush(path, run);
+                    var line = piece.P3 - piece.P0;
+                    Flush(path, [new Piece(piece.P0, piece.P0 + (line * (1.0 / 3)), piece.P0 + (line * (2.0 / 3)), piece.P3, piece.Start, piece.End)]);
                 }
             }
 
+            Flush(path, run);
             return path.ToString();
         }
 
-        private static bool Folds(Sample before, Sample here, Sample after)
+        private static double Dot(V a, V b) => (a.X * b.X) + (a.Y * b.Y);
+
+        private static V Tangent(Piece piece, bool start)
         {
-            var into = Math.Atan2(here.Y - before.Y, here.X - before.X);
-            var away = Math.Atan2(after.Y - here.Y, after.X - here.X);
-            var turn = Math.Abs(Math.IEEERemainder(away - into, 2 * Math.PI));
-            return turn > 1.0 || turn * here.Radius > 0.9 * Math.Min(Distance(before, here), Distance(here, after));
+            var (near, far) = start ? (piece.C1 - piece.P0, piece.C2 - piece.P0) : (piece.P3 - piece.C2, piece.P3 - piece.C1);
+            var tangent = near.Length > 0.01 ? near : far.Length > 0.01 ? far : piece.P3 - piece.P0;
+            return tangent.Length > 1e-9 ? tangent * (1 / tangent.Length) : new V(1, 0);
         }
 
-        private static void Run(PathWriter path, List<Sample> samples, int first, int last)
+        private static (Piece, Piece) Halves(Piece piece)
         {
-            var count = last - first + 1;
-            var left = new (double X, double Y)[count];
-            var right = new (double X, double Y)[count];
-            (double X, double Y) begin = default, end = default;
-            for (var i = 0; i < count; i++)
-            {
-                var here = samples[first + i];
-                var from = samples[first + Math.Max(i - 1, 0)];
-                var to = samples[first + Math.Min(i + 1, count - 1)];
-                var (dx, dy) = (to.X - from.X, to.Y - from.Y);
-                var norm = Math.Sqrt((dx * dx) + (dy * dy));
-                var (tx, ty) = norm > 0 ? (dx / norm, dy / norm) : (1.0, 0.0);
-                left[i] = (here.X - (ty * here.Radius), here.Y + (tx * here.Radius));
-                right[i] = (here.X + (ty * here.Radius), here.Y - (tx * here.Radius));
-                if (i == 0)
-                {
-                    begin = (tx, ty);
-                }
+            var a = (piece.P0 + piece.C1) * 0.5;
+            var b = (piece.C1 + piece.C2) * 0.5;
+            var c = (piece.C2 + piece.P3) * 0.5;
+            var d = (a + b) * 0.5;
+            var e = (b + c) * 0.5;
+            var middle = (d + e) * 0.5;
+            var pen = Pen.Mix(piece.Start, piece.End, piece.Start, piece.End, 0.5, 0.5, 0, 0);
+            return (new Piece(piece.P0, a, d, middle, piece.Start, pen), new Piece(middle, e, c, piece.P3, pen, piece.End));
+        }
 
-                if (i == count - 1)
-                {
-                    end = (tx, ty);
-                }
+        // One stretch, closed: along its left side, round the end, back along the right side, round the start.
+        private static void Flush(PathWriter path, List<Piece> run)
+        {
+            if (run.Count == 0)
+            {
+                return;
             }
 
-            // along the left side, round the end, back along the right side, round the start: every run turns the same way, so overlaps stay filled
-            path.Move(left[0].X, left[0].Y);
-            foreach (var (x, y) in Simplified(left))
+            var sides = run.Select(piece =>
             {
-                path.Line(x, y);
+                var from = Tangent(piece, start: true);
+                var to = Tangent(piece, start: false);
+                var start = piece.Start.Of(piece.Start.Toward(new V(-from.Y, from.X)));
+                var end = piece.End.Of(piece.End.Toward(new V(-to.Y, to.X)));
+                return (Piece: piece, Start: start, End: end, From: from, To: to);
+            }).ToList();
+
+            var head = sides[0];
+            path.Move(head.Piece.P0 + head.Start);
+            foreach (var side in sides)
+            {
+                var piece = side.Piece;
+                path.Join(piece.P0 + side.Start);
+                path.Curve(piece.C1 + side.Start, piece.C2 + side.End, piece.P3 + side.End);
             }
 
-            Cap(path, samples[last], end.X, end.Y);
-            Array.Reverse(right);
-            foreach (var (x, y) in Simplified(right))
+            var tail = sides[^1];
+            Cap(path, tail.Piece.P3, tail.Piece.End, new V(-tail.To.Y, tail.To.X));
+            for (var index = sides.Count - 1; index >= 0; index--)
             {
-                path.Line(x, y);
+                var side = sides[index];
+                var piece = side.Piece;
+                path.Join(piece.P3 - side.End);
+                path.Curve(piece.C2 - side.End, piece.C1 - side.Start, piece.P0 - side.Start);
             }
 
-            Cap(path, samples[first], -begin.X, -begin.Y);
+            Cap(path, head.Piece.P0, head.Piece.Start, new V(head.From.Y, -head.From.X));
             path.Close();
+            run.Clear();
         }
 
-        // Half a circle as two Bezier quarters, from the side (-ty, tx) over the direction (tx, ty) to the side (ty, -tx).
-        private static void Cap(PathWriter path, Sample at, double tx, double ty)
+        // Half the nib as two Bezier curves, from the side that lies in the direction `side` forward to the opposite one.
+        private static void Cap(PathWriter path, V at, Pen pen, V side)
         {
-            var (ax, ay) = (tx * at.Radius, ty * at.Radius);
-            var (nx, ny) = (-ay, ax);
-            path.Curve(at.X + nx + (Kappa * ax), at.Y + ny + (Kappa * ay), at.X + ax + (Kappa * nx), at.Y + ay + (Kappa * ny), at.X + ax, at.Y + ay);
-            path.Curve(at.X + ax - (Kappa * nx), at.Y + ay - (Kappa * ny), at.X - nx + (Kappa * ax), at.Y - ny + (Kappa * ay), at.X - nx, at.Y - ny);
-        }
-
-        // The points after the first that are needed to stay within the tolerance (Ramer, Douglas, Peucker), without recursion.
-        private static IEnumerable<(double X, double Y)> Simplified((double X, double Y)[] line)
-        {
-            var keep = new bool[line.Length];
-            keep[0] = keep[^1] = true;
-            var spans = new Stack<(int From, int To)>();
-            spans.Push((0, line.Length - 1));
-            while (spans.Count > 0)
+            var from = pen.Toward(side);
+            for (var quarter = 0; quarter < 2; quarter++)
             {
-                var (from, to) = spans.Pop();
-                var (dx, dy) = (line[to].X - line[from].X, line[to].Y - line[from].Y);
-                var squared = (dx * dx) + (dy * dy);
-                var far = 0.0;
-                var at = -1;
-                for (var i = from + 1; i < to; i++)
-                {
-                    var t = squared > 0 ? Math.Clamp((((line[i].X - line[from].X) * dx) + ((line[i].Y - line[from].Y) * dy)) / squared, 0, 1) : 0;
-                    var (ox, oy) = (line[i].X - line[from].X - (t * dx), line[i].Y - line[from].Y - (t * dy));
-                    var away = (ox * ox) + (oy * oy);
-                    if (away > far)
-                    {
-                        (far, at) = (away, i);
-                    }
-                }
-
-                if (far > Tolerance * Tolerance)
-                {
-                    keep[at] = true;
-                    spans.Push((from, at));
-                    spans.Push((at, to));
-                }
+                var to = new V(from.Y, -from.X);
+                path.Curve(at + pen.Of(from + (to * Kappa)), at + pen.Of(to + (from * Kappa)), at + pen.Of(to));
+                from = to;
             }
-
-            return line.Where((_, index) => keep[index]).Skip(1);
         }
 
-        // Path data kept short: relative commands with one decimal, no needless spaces or zeros. Every step is taken from the rounded place before it, so nothing drifts.
+        // Path data kept short: relative commands with one decimal, no needless spaces or zeros, "s" where the first handle mirrors the last. Every step is taken
+        // from the rounded place before it, so nothing drifts.
         private sealed class PathWriter
         {
             private readonly StringBuilder data = new();
-            private long x;
-            private long y;
-            private long startX;
-            private long startY;
+            private (long X, long Y) at;
+            private (long X, long Y) start;
+            private (long X, long Y) handle;
             private char command;
 
-            public void Move(double toX, double toY)
+            public void Move(V to)
             {
-                (x, y) = (Tenths(toX), Tenths(toY));
-                (startX, startY) = (x, y);
+                at = Tenths(to);
+                start = at;
                 data.Append('M');
-                Value(x, first: true);
-                Value(y, first: false);
+                Value(at.X, first: true);
+                Value(at.Y, first: false);
                 command = 'M';
             }
 
-            public void Line(double toX, double toY)
+            public void Line(V to)
             {
-                var (nx, ny) = (Tenths(toX), Tenths(toY));
-                if (nx == x && ny == y && command != 'M')
-                {
-                    return;
-                }
-
+                var next = Tenths(to);
                 var first = Command('l');
-                Value(nx - x, first);
-                Value(ny - y, first: false);
-                (x, y) = (nx, ny);
+                Value(next.X - at.X, first);
+                Value(next.Y - at.Y, first: false);
+                at = next;
             }
 
-            public void Curve(double ax, double ay, double bx, double by, double toX, double toY)
+            // a line only when the next curve does not start where the path stands
+            public void Join(V to)
             {
-                var (nx, ny) = (Tenths(toX), Tenths(toY));
-                var first = Command('c');
-                Value(Tenths(ax) - x, first);
-                Value(Tenths(ay) - y, first: false);
-                Value(Tenths(bx) - x, first: false);
-                Value(Tenths(by) - y, first: false);
-                Value(nx - x, first: false);
-                Value(ny - y, first: false);
-                (x, y) = (nx, ny);
+                var next = Tenths(to);
+                if (Math.Abs(next.X - at.X) > 1 || Math.Abs(next.Y - at.Y) > 1)
+                {
+                    Line(to);
+                }
+            }
+
+            public void Curve(V a, V b, V to)
+            {
+                var (one, two, next) = (Tenths(a), Tenths(b), Tenths(to));
+                var mirrored = command is 'c' or 's' && Math.Abs((2 * at.X) - handle.X - one.X) <= 1 && Math.Abs((2 * at.Y) - handle.Y - one.Y) <= 1;
+                var first = Command(mirrored ? 's' : 'c');
+                if (!mirrored)
+                {
+                    Value(one.X - at.X, first);
+                    Value(one.Y - at.Y, first: false);
+                    first = false;
+                }
+
+                Value(two.X - at.X, first);
+                Value(two.Y - at.Y, first: false);
+                Value(next.X - at.X, first: false);
+                Value(next.Y - at.Y, first: false);
+                (at, handle) = (next, two);
             }
 
             public void Close()
             {
                 data.Append('z');
-                (x, y) = (startX, startY);
+                at = start;
                 command = 'z';
             }
 
@@ -380,7 +421,7 @@ namespace JuNotes.Backend.Library
                 data.Append(text.StartsWith("0.", StringComparison.Ordinal) ? text[1..] : text.StartsWith("-0.", StringComparison.Ordinal) ? "-" + text[2..] : text);
             }
 
-            private static long Tenths(double value) => (long)Math.Round(value * 10);
+            private static (long, long) Tenths(V value) => ((long)Math.Round(value.X * 10), (long)Math.Round(value.Y * 10));
         }
 
         private static string Num(double value) => Math.Round(value, 2).ToString("0.##", CultureInfo.InvariantCulture);

@@ -173,7 +173,7 @@ namespace JuNotes.Backend.Library
         [GeneratedRegex(@"^rotate\(-?[0-9.]+ -?[0-9.]+ -?[0-9.]+\)$", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
         private static partial Regex Rotation();
 
-        [GeneratedRegex(@"^[MLCmlcZz0-9 .\-e]+$", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
+        [GeneratedRegex(@"^[MLCSmlcsZz0-9 .\-e]+$", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
         private static partial Regex PathData();
 
         [GeneratedRegex(@"^[0-9.]+px sans-serif$", RegexOptions.None, matchTimeoutMilliseconds: 1000)]

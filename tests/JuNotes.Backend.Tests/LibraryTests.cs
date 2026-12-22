@@ -161,7 +161,8 @@ namespace JuNotes.Backend.Tests
             Assert.Contains("c", d, StringComparison.Ordinal);
             Assert.Equal((20.0, 0.0), InkPainterTests.End(d));
             Assert.Equal("#112233", path.Attribute("stroke")!.Value);
-            Assert.Equal("2.5", path.Attribute("stroke-width")!.Value);
+            // PencilKit's pen shows 2 x size - 4
+            Assert.Equal("1", path.Attribute("stroke-width")!.Value);
             Assert.Null(path.Attribute("stroke-opacity"));
         }
 
@@ -172,7 +173,7 @@ namespace JuNotes.Backend.Tests
 
             var paths = svg.Descendants().Where(node => node.Name.LocalName == "path").ToList();
             Assert.Equal(2, paths.Count);
-            Assert.Equal("0.45", paths[0].Attribute("stroke-opacity")!.Value);
+            Assert.Equal("0.8", paths[0].Attribute("fill-opacity")!.Value);
             Assert.Equal("M7 8l0 0", paths[1].Attribute("d")!.Value);
         }
 
@@ -192,7 +193,7 @@ namespace JuNotes.Backend.Tests
             var document = Parse(svg);
 
             Assert.DoesNotContain("<script", svg, StringComparison.Ordinal);
-            Assert.Equal("60", Assert.Single(document.Descendants(), node => node.Name.LocalName == "path").Attribute("stroke-width")!.Value);
+            Assert.Equal("116", Assert.Single(document.Descendants(), node => node.Name.LocalName == "path").Attribute("stroke-width")!.Value);
         }
     }
 

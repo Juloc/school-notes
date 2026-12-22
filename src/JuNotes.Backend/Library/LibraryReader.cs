@@ -43,8 +43,8 @@ namespace JuNotes.Backend.Library
 
     public sealed record CardInfo(Guid Id, Guid SubjectId, string Front, string Back, Guid? FrontAssetId = null, Guid? BackAssetId = null, DateTimeOffset? Due = null);
 
-    // One point of a stroke: its place (a control point of the curve), the width of the nib there (none in a stroke saved without sizes), the pressure and how solid it is.
-    public readonly record struct Nib(double X, double Y, double? Width = null, double Pressure = 1, double Opacity = 1)
+    // One point of a stroke: its place (a control point of the curve), the size of the nib there (none in a stroke saved without sizes) and what else decides how it looks.
+    public readonly record struct Nib(double X, double Y, double? Width = null, double Pressure = 1, double Opacity = 1, double? Height = null, double Azimuth = 0, double Secondary = 1)
     {
         public static implicit operator Nib((double X, double Y) place) => new(place.X, place.Y);
     }
@@ -214,7 +214,8 @@ namespace JuNotes.Backend.Library
                             && x.ValueKind == JsonValueKind.Number && y.ValueKind == JsonValueKind.Number && x.TryGetDouble(out var px) && y.TryGetDouble(out var py))
                         {
                             var size = Real(point, "width", -1);
-                            points.Add(new Nib(px, py, size >= 0 ? size : null, Real(point, "pressure", 1), Real(point, "opacity", 1)));
+                            var height = Real(point, "height", -1);
+                            points.Add(new Nib(px, py, size >= 0 ? size : null, Real(point, "pressure", 1), Real(point, "opacity", 1), height >= 0 ? height : null, Real(point, "azimuth", 0), Real(point, "secondaryScale", 1)));
                         }
                     }
                 }
