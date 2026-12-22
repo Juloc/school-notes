@@ -110,9 +110,9 @@ namespace JuNotes.Backend.Tests
         {
             var paths = Paths(Ink("pen", Line(3, _ => 3), alpha: 0.5), Ink("marker", Line(3, _ => 14), "marker"), Ink("pencil", Line(5, _ => 4)));
 
-            Assert.Equal("0.8", paths[0].Attribute("fill-opacity")!.Value);
+            Assert.Equal("0.75", paths[0].Attribute("fill-opacity")!.Value);
             Assert.Equal("0.5", paths[1].Attribute("stroke-opacity")!.Value);
-            Assert.Equal("0.85", paths[2].Attribute("stroke-opacity")!.Value);
+            Assert.Equal("0.95", paths[2].Attribute("stroke-opacity")!.Value);
         }
 
         [Fact]

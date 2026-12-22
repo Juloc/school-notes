@@ -97,8 +97,8 @@ namespace JuNotes.Backend.Library
             var own = Finite(stroke.Alpha, 0, 1, 1);
             var kind = ink switch
             {
-                "marker" => 0.8,
-                "pencil" => 0.85,
+                "marker" => 0.75,
+                "pencil" => 0.95,
                 "watercolor" => Math.Min(1, 0.5 + (0.9 * points)),
                 "crayon" => 0.85 * Math.Min(1, 0.4 + (0.6 * points)),
                 _ => 1.0,
@@ -229,7 +229,7 @@ namespace JuNotes.Backend.Library
                     var chord = (piece.P3 - piece.P0).Length;
                     var radius = Math.Max(piece.Start.Along, piece.End.Along);
                     // the inner side would fold back over itself when the curve turns tighter than the nib is wide
-                    var bend = turn * radius > 0.9 * chord || turn > 1.2 || Dot(piece.C1 - piece.P0, piece.P3 - piece.P0) < 0 || Dot(piece.P3 - piece.C2, piece.P3 - piece.P0) < 0;
+                    var bend = turn * radius > 0.9 * chord || turn > 0.7 || Dot(piece.C1 - piece.P0, piece.P3 - piece.P0) < 0 || Dot(piece.P3 - piece.C2, piece.P3 - piece.P0) < 0;
                     if (!bend)
                     {
                         run.Add(piece);
@@ -300,7 +300,9 @@ namespace JuNotes.Backend.Library
             {
                 var piece = side.Piece;
                 path.Join(piece.P0 + side.Start);
-                path.Curve(piece.C1 + side.Start, piece.C2 + side.End, piece.P3 + side.End);
+                // the handles take a third and two thirds of the change, so a nib that grows evenly gives a straight edge
+                var (one, two) = Thirds(side.Start, side.End);
+                path.Curve(piece.C1 + one, piece.C2 + two, piece.P3 + side.End);
             }
 
             var tail = sides[^1];
@@ -310,13 +312,16 @@ namespace JuNotes.Backend.Library
                 var side = sides[index];
                 var piece = side.Piece;
                 path.Join(piece.P3 - side.End);
-                path.Curve(piece.C2 - side.End, piece.C1 - side.Start, piece.P0 - side.Start);
+                var (one, two) = Thirds(side.Start, side.End);
+                path.Curve(piece.C2 - two, piece.C1 - one, piece.P0 - side.Start);
             }
 
             Cap(path, head.Piece.P0, head.Piece.Start, new V(head.From.Y, -head.From.X));
             path.Close();
             run.Clear();
         }
+
+        private static (V, V) Thirds(V from, V to) => (from + ((to - from) * (1.0 / 3)), from + ((to - from) * (2.0 / 3)));
 
         // Half the nib as two Bezier curves, from the side that lies in the direction `side` forward to the opposite one.
         private static void Cap(PathWriter path, V at, Pen pen, V side)
@@ -372,7 +377,7 @@ namespace JuNotes.Backend.Library
             public void Curve(V a, V b, V to)
             {
                 var (one, two, next) = (Tenths(a), Tenths(b), Tenths(to));
-                var mirrored = command is 'c' or 's' && Math.Abs((2 * at.X) - handle.X - one.X) <= 1 && Math.Abs((2 * at.Y) - handle.Y - one.Y) <= 1;
+                var mirrored = command is 'c' or 's' && Math.Abs((2 * at.X) - handle.X - one.X) <= 2 && Math.Abs((2 * at.Y) - handle.Y - one.Y) <= 2;
                 var first = Command(mirrored ? 's' : 'c');
                 if (!mirrored)
                 {

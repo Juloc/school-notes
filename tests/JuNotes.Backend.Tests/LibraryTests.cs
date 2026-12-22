@@ -173,7 +173,7 @@ namespace JuNotes.Backend.Tests
 
             var paths = svg.Descendants().Where(node => node.Name.LocalName == "path").ToList();
             Assert.Equal(2, paths.Count);
-            Assert.Equal("0.8", paths[0].Attribute("fill-opacity")!.Value);
+            Assert.Equal("0.75", paths[0].Attribute("fill-opacity")!.Value);
             Assert.Equal("M7 8l0 0", paths[1].Attribute("d")!.Value);
         }
 
