@@ -97,20 +97,12 @@ namespace JuNotes.Backend.Tests
                 return (await store.RedeemAsync(code, "iPad", "198.51.100.1", default))!.Token;
             }
 
-            // The session of a person as the page's own form needs it: the form token, and (when asked) a proof of the last minutes, which the delete of a person asks for (AUTH-15).
+            // The session of a person as the page's own form needs it: the form token.
             public async Task<string> FormTokenAsync(Guid person)
             {
                 await using var command = Database.Data.CreateCommand("select form_token from sessions where user_id = $1");
                 command.Parameters.AddWithValue(person);
                 return (string)(await command.ExecuteScalarAsync())!;
-            }
-
-            public async Task ConfirmedAsync(Guid person, TimeSpan ago)
-            {
-                await using var command = Database.Data.CreateCommand("update sessions set confirmed_at = $2 where user_id = $1");
-                command.Parameters.AddWithValue(person);
-                command.Parameters.AddWithValue(DateTimeOffset.UtcNow - ago);
-                await command.ExecuteNonQueryAsync();
             }
 
             // A form as the page's own form sends it: this origin and the token of the session of the person who signed in.
@@ -122,12 +114,9 @@ namespace JuNotes.Backend.Tests
                 return await client.SendAsync(request);
             }
 
-            // The question "Delete anna?" answered yes, with a fresh proof: the base's own page, as the administrator presses the button.
+            // The question "Delete anna?" answered yes: the base's own page, as the administrator presses its button (the form names the purpose, base decisions 465/762: no sign-in again, no fresh proof).
             public async Task<HttpResponseMessage> DeleteAsync(HttpClient admin, Guid administrator, Guid person)
-            {
-                await ConfirmedAsync(administrator, TimeSpan.Zero);
-                return await FormAsync(admin, administrator, $"/people/{person}/delete");
-            }
+                => await FormAsync(admin, administrator, $"/people/{person}/delete", ("_confirms", "people.delete"));
 
             public async Task<bool> DeviceRevokedAsync(Guid person)
             {
@@ -188,34 +177,33 @@ namespace JuNotes.Backend.Tests
             Assert.Equal(2, await scene.CountAsync($"select count(*) from users where id in ('{dana}', '{emil}')"));
         }
 
-        // The post that meets a missing step-up is kept and run again inside /confirm (AUTH-15): a check of the path of the first post never sees that run.
+        // A post that no press confirmed is answered with "Really?" on the same page (base decision 762; there is no /confirm and no kept post any more): it deletes nobody, and the press (the purpose in the form) meets the same refusal.
         [RequiresDatabaseFact]
-        public async Task The_delete_that_runs_again_under_confirm_meets_the_same_refusal_and_a_person_without_notes_is_deleted_by_it()
+        public async Task A_delete_without_the_press_deletes_nobody_and_the_press_meets_the_same_refusal_and_a_person_without_notes_is_deleted_by_it()
         {
             await using var scene = await StartAsync();
             await scene.NotebookAsync(scene.Bea);
             var cleo = (await scene.Host.SignedInPersonAsync("member")).UserId;
 
-            // Without a fresh proof the base keeps the post and leads to the confirm page.
-            await scene.ConfirmedAsync(scene.Ada, TimeSpan.FromMinutes(30));
-            var kept = await scene.FormAsync(scene.AdaClient, scene.Ada, $"/people/{scene.Bea}/delete");
-            Assert.Equal(HttpStatusCode.SeeOther, kept.StatusCode);
-            var resume = ResumeOf(kept);
-            Assert.Equal(1, await scene.CountAsync($"select count(*) from users where id = '{scene.Bea}'"));
+            // Without the purpose of the button the base asks "Really?" (200) and nothing is deleted, with notes or without.
+            var asked = await scene.FormAsync(scene.AdaClient, scene.Ada, $"/people/{scene.Bea}/delete");
+            Assert.Equal(HttpStatusCode.OK, asked.StatusCode);
+            var askedCleo = await scene.FormAsync(scene.AdaClient, scene.Ada, $"/people/{cleo}/delete");
+            Assert.Equal(HttpStatusCode.OK, askedCleo.StatusCode);
+            // The press of another step does not confirm this one.
+            var other = await scene.FormAsync(scene.AdaClient, scene.Ada, $"/people/{cleo}/delete", ("_confirms", "pairing.code"));
+            Assert.Equal(HttpStatusCode.OK, other.StatusCode);
+            Assert.Equal(2, await scene.CountAsync($"select count(*) from users where id in ('{scene.Bea}', '{cleo}')"));
 
-            // The proof is given (here: it stands in the session), and the kept delete runs again.
-            await scene.ConfirmedAsync(scene.Ada, TimeSpan.Zero);
-            var replay = await scene.FormAsync(scene.AdaClient, scene.Ada, "/confirm", ("purpose", "people.delete"), ("next", $"/people/{scene.Bea}/delete"), ("resume", resume));
+            // The press for a person with notes meets the veto.
+            var replay = await scene.FormAsync(scene.AdaClient, scene.Ada, $"/people/{scene.Bea}/delete", ("_confirms", "people.delete"));
             Assert.Equal(HttpStatusCode.Conflict, replay.StatusCode);
             Assert.Equal("person.has_notes", (await ReadAsync(replay)).GetProperty("error").GetString());
             Assert.Equal(1, await scene.CountAsync($"select count(*) from users where id = '{scene.Bea}'"));
             Assert.Equal(3, await scene.CountAsync($"select count(*) from entities where owner_id = '{scene.Bea}'"));
 
-            // The same way for a person without notes: the run again deletes her.
-            await scene.ConfirmedAsync(scene.Ada, TimeSpan.FromMinutes(30));
-            var keptCleo = await scene.FormAsync(scene.AdaClient, scene.Ada, $"/people/{cleo}/delete");
-            await scene.ConfirmedAsync(scene.Ada, TimeSpan.Zero);
-            var done = await scene.FormAsync(scene.AdaClient, scene.Ada, "/confirm", ("purpose", "people.delete"), ("next", $"/people/{cleo}/delete"), ("resume", ResumeOf(keptCleo)));
+            // A person without notes is deleted by the press.
+            var done = await scene.FormAsync(scene.AdaClient, scene.Ada, $"/people/{cleo}/delete", ("_confirms", "people.delete"));
             Assert.Equal(HttpStatusCode.SeeOther, done.StatusCode);
             Assert.Equal(0, await scene.CountAsync($"select count(*) from users where id = '{cleo}'"));
         }
@@ -353,14 +341,6 @@ namespace JuNotes.Backend.Tests
             Assert.Equal(3, await scene.CountAsync($"select count(*) from entities where owner_id = '{scene.Ada}'"));
 
             Assert.Equal(HttpStatusCode.NotFound, (await scene.AdaClient.SendAsync(Change(HttpMethod.Get, $"/api/web/v1/admin/people/{Guid.NewGuid()}/notes"))).StatusCode);
-        }
-
-        // The id of the kept post, in the address of the confirm page the base leads to (&resume=<22 characters>).
-        private static string ResumeOf(HttpResponseMessage response)
-        {
-            var match = System.Text.RegularExpressions.Regex.Match(response.Headers.Location!.OriginalString, "&resume=([A-Za-z0-9_-]{22})$");
-            Assert.True(match.Success, "the base did not keep the post");
-            return match.Groups[1].Value;
         }
 
         private static async Task<HttpStatusCode> PullAsync(Scene scene, string token)

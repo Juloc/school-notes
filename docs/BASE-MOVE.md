@@ -45,7 +45,7 @@ person-delete veto, `HubAi` with model, effort and timeout.
 
 The base chief's answer (4 Dec): all four come into base `dev` later; build them now as marked stopgaps and send each one when it works (its shape is
 the base's starting point). Their shape: the file answer checks the owner, sends `nosniff`, a strict CSP and a download name; the delete veto is an app
-service that may refuse with an error and runs inside the delete's transaction (so a replay under `/confirm` runs it too), and device tokens are revoked in
+service that may refuse with an error and runs inside the delete's transaction (so a replay under `/confirm` runs it too; since base 2.0.1-dev.67 there is no `/confirm` replay, the trigger still covers every path), and device tokens are revoked in
 that same transaction; the app-scheme hand-back goes only to schemes and hosts the app declares (`junotes`), matched exactly, never an open redirect;
 `HubAi` takes model, effort and timeout as optional arguments, the timeout capped by a base maximum. The base stays on .NET 10, also for 2.0.0.
 
@@ -69,7 +69,8 @@ no middleware that looks at the path of the first post sees it. So the check sit
   error boundary) turns it into `409` with `{"error":"person.has_notes"}`, not the base's 500 page. No page text yet (no UI in slice 2).
 - **What the base should offer instead:** `BeforeDeletePerson(Guid person, SqlTx tx, ...) -> Error?` run inside the delete's transaction, which also covers the
   replay. Then this trigger, its function, `PersonDeleteVeto` and the middleware go (a new migration drops the trigger).
-- **Tests:** `PersonDeleteTests` (database): refused with notes or files, also deleted rows only; refused under the `/confirm` replay; a person without notes is deleted
+- **Since base 2.0.1-dev.67:** the base no longer keeps a post and leads to `/confirm` (decision 762): a post without the purpose of the button (`_confirms=people.delete`) is answered with "Really?" on the same page (200) and deletes nobody; the form of the page carries the purpose. The trigger is unchanged and still the veto on every path. The base now has `IPersonDeleting` hooks (decision 588) that may veto; moving the veto there is a later step (not done: the trigger also covers a delete from outside the page).
+- **Tests:** `PersonDeleteTests` (database): refused with notes or files, also deleted rows only; a post without the press deletes nobody and the press meets the same refusal; a person without notes is deleted
   and the device is revoked and refused at `/api/v1`; another person's device keeps working; the start check.
 
 ### The file answer as built (slice 4), for the base chief

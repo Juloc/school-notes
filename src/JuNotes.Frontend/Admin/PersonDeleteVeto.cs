@@ -5,7 +5,7 @@ using Npgsql;
 namespace JuNotes.Frontend.Admin
 {
     // STOPGAP for base BeforeDeletePerson (C-14, docs/BASE-MOVE.md): the base (1.x) has no hook before it deletes a person, and its delete service cannot be wrapped
-    // (DeletePerson and PeopleService are sealed; the post that meets a missing step-up is run again inside /confirm, where no path check sees it). So the veto is a trigger on
+    // (DeletePerson and PeopleService are sealed). So the veto is a trigger on
     // the delete of a row of users (database/migrations/0017_person_delete_veto.sql), which every path passes, in the very transaction of the delete:
     //  - a person who owns notebooks or files is refused (SQLSTATE JN001, nothing changes);
     //  - any other person is deleted and, in the same statement, their device tokens are revoked and their pairing codes dropped.
