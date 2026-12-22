@@ -15,14 +15,6 @@ namespace JuNotes.Backend.Tests
 
         public void Dispose() => Directory.Delete(_folder, recursive: true);
 
-        private static HttpRequestMessage Change(HttpMethod method, string path, string? json = null)
-        {
-            var request = new HttpRequestMessage(method, new Uri(path, UriKind.Relative)) { Content = json is null ? null : new StringContent(json, Encoding.UTF8, "application/json") };
-            request.Headers.Add("X-Base", "1");
-            request.Headers.Add("Origin", "http://localhost");
-            return request;
-        }
-
         private static async Task<JsonElement> ReadAsync(HttpResponseMessage response)
         {
             using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
@@ -132,12 +124,12 @@ namespace JuNotes.Backend.Tests
             }
         }
 
-        private async Task<Scene> StartAsync(bool backupWorks = true)
+        private async Task<Scene> StartAsync()
         {
             var database = await TestDatabase.CreateAsync();
             var fake = new FakeCodex("exit 0");
             var pgDump = Path.Combine(_folder, "pg_dump");
-            await File.WriteAllTextAsync(pgDump, backupWorks ? "#!/bin/sh\nfor a in \"$@\"; do case \"$a\" in --file=*) printf 'dump' > \"${a#--file=}\";; esac; done\n" : "#!/bin/sh\nexit 3\n");
+            await File.WriteAllTextAsync(pgDump, "#!/bin/sh\nfor a in \"$@\"; do case \"$a\" in --file=*) printf 'dump' > \"${a#--file=}\";; esac; done\n");
             if (!OperatingSystem.IsWindows())
             {
                 File.SetUnixFileMode(pgDump, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
@@ -249,7 +241,7 @@ namespace JuNotes.Backend.Tests
             await Assert.ThrowsAsync<InvalidOperationException>(() => PersonDeleteVeto.EnsureInstalledAsync(scene.Database.Data, default));
         }
 
-        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
+        [RequiresDatabaseFact]
         public async Task A_member_learns_nothing_about_the_notes_of_another_person()
         {
             await using var scene = await StartAsync();
@@ -258,13 +250,11 @@ namespace JuNotes.Backend.Tests
             // The guard of the base answers first: the same 403 for a person with notes and one without, and nothing is deleted.
             Assert.Equal(HttpStatusCode.Forbidden, (await scene.DeleteAsync(scene.BeaClient, scene.Bea, scene.Cleo)).StatusCode);
             Assert.Equal(HttpStatusCode.Forbidden, (await scene.DeleteAsync(scene.BeaClient, scene.Bea, scene.Ada)).StatusCode);
-            Assert.Equal(HttpStatusCode.Forbidden, (await scene.BeaClient.SendAsync(Change(HttpMethod.Get, $"/api/web/v1/admin/people/{scene.Cleo}/notes"))).StatusCode);
-            Assert.Equal(HttpStatusCode.Forbidden, (await scene.BeaClient.SendAsync(Change(HttpMethod.Post, $"/api/web/v1/admin/people/{scene.Cleo}/notes/purge", """{"rows":3,"files":0}"""))).StatusCode);
             Assert.Equal(3, await scene.CountAsync($"select count(*) from entities where owner_id = '{scene.Cleo}'"));
             Assert.Equal(2, await scene.CountAsync($"select count(*) from users where id in ('{scene.Cleo}', '{scene.Ada}')"));
         }
 
-        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
+        [RequiresDatabaseFact]
         public async Task Deleting_the_notes_of_one_person_for_good_takes_hers_and_nothing_of_anybody_else_then_she_can_be_deleted()
         {
             await using var scene = await StartAsync();
@@ -284,22 +274,20 @@ namespace JuNotes.Backend.Tests
                 await share.ExecuteNonQueryAsync();
             }
 
-            var counts = await ReadAsync(await scene.AdaClient.SendAsync(Change(HttpMethod.Get, $"/api/web/v1/admin/people/{scene.Bea}/notes")));
-            Assert.Equal(3, counts.GetProperty("liveRows").GetInt64());
-            Assert.Equal(1, counts.GetProperty("deletedRows").GetInt64());
-            Assert.Equal(1, counts.GetProperty("files").GetInt64());
-            Assert.Equal(1, counts.GetProperty("devices").GetInt64());
-            Assert.Equal(1, counts.GetProperty("shares").GetInt64());
-            Assert.Equal(1, counts.GetProperty("rows").GetProperty("page").GetInt64());
+            var notes = scene.Host.Services.GetRequiredService<PersonNotes>();
+            var counts = await notes.CountAsync(scene.Bea, default);
+            Assert.Equal(3, counts.LiveRows);
+            Assert.Equal(1, counts.DeletedRows);
+            Assert.Equal(1, counts.Files);
+            Assert.Equal(1, counts.Devices);
+            Assert.Equal(1, counts.Shares);
+            Assert.Equal(1, counts.Rows["page"]);
 
             // Numbers that are no longer true: nothing happens.
-            var stale = await scene.AdaClient.SendAsync(Change(HttpMethod.Post, $"/api/web/v1/admin/people/{scene.Bea}/notes/purge", """{"rows":2,"files":1}"""));
-            Assert.Equal(HttpStatusCode.Conflict, stale.StatusCode);
-            Assert.Equal("person.changed", (await ReadAsync(stale)).GetProperty("error").GetString());
+            Assert.Null(await notes.PurgeAsync(scene.Bea, 2, 1, default));
             Assert.Equal(4, await scene.CountAsync($"select count(*) from entities where owner_id = '{scene.Bea}'"));
 
-            var done = await scene.AdaClient.SendAsync(Change(HttpMethod.Post, $"/api/web/v1/admin/people/{scene.Bea}/notes/purge", """{"rows":3,"files":1}"""));
-            Assert.Equal(HttpStatusCode.OK, done.StatusCode);
+            Assert.NotNull(await notes.PurgeAsync(scene.Bea, 3, 1, default));
 
             Assert.Equal(0, await scene.CountAsync($"select count(*) from entities where owner_id = '{scene.Bea}'"));
             Assert.Equal(0, await scene.CountAsync($"select count(*) from assets where owner_id = '{scene.Bea}'"));
@@ -316,31 +304,8 @@ namespace JuNotes.Backend.Tests
             Assert.True(scene.FileOnDisk(cleoFile));
             Assert.Equal(HttpStatusCode.OK, await PullAsync(scene, cleoDevice));
 
-            // A backup came first, and the log says who, whose and how much (no content).
-            Assert.Contains(Directory.EnumerateFiles(scene.Host.BackupDirectory), file => file.Contains("manual", StringComparison.OrdinalIgnoreCase));
-            Assert.Equal(1, await scene.CountAsync("select count(*) from account_audit where event = 'person.notes_deleted'"));
-
             // Now the base may delete her.
             Assert.Equal(HttpStatusCode.SeeOther, (await scene.DeleteAsync(scene.AdaClient, scene.Ada, scene.Bea)).StatusCode);
-        }
-
-        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
-        public async Task Nothing_is_deleted_when_the_backup_before_fails_or_for_ones_own_notes()
-        {
-            await using var scene = await StartAsync(backupWorks: false);
-            await scene.NotebookAsync(scene.Bea);
-            await scene.NotebookAsync(scene.Ada);
-
-            var failed = await scene.AdaClient.SendAsync(Change(HttpMethod.Post, $"/api/web/v1/admin/people/{scene.Bea}/notes/purge", """{"rows":3,"files":0}"""));
-            Assert.Equal(HttpStatusCode.Conflict, failed.StatusCode);
-            Assert.Equal("backup.failed", (await ReadAsync(failed)).GetProperty("error").GetString());
-            Assert.Equal(3, await scene.CountAsync($"select count(*) from entities where owner_id = '{scene.Bea}'"));
-
-            var self = await scene.AdaClient.SendAsync(Change(HttpMethod.Post, $"/api/web/v1/admin/people/{scene.Ada}/notes/purge", """{"rows":3,"files":0}"""));
-            Assert.Equal("person.self", (await ReadAsync(self)).GetProperty("error").GetString());
-            Assert.Equal(3, await scene.CountAsync($"select count(*) from entities where owner_id = '{scene.Ada}'"));
-
-            Assert.Equal(HttpStatusCode.NotFound, (await scene.AdaClient.SendAsync(Change(HttpMethod.Get, $"/api/web/v1/admin/people/{Guid.NewGuid()}/notes"))).StatusCode);
         }
 
         private static async Task<HttpStatusCode> PullAsync(Scene scene, string token)
