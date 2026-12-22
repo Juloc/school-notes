@@ -106,6 +106,8 @@ namespace JuNotes.Backend.Tests
             }
         }
 
+        private static readonly string[] TwoSteps = ["eins", "zwei"];
+
         private static readonly Guid Deutsch = Guid.Parse("80000000-0000-0000-0000-00000000000a");
 
         private static SyncChange Row(string kind, Guid id, string json) => new(kind, id, null, JsonElement.Parse(json), false);
@@ -331,7 +333,7 @@ namespace JuNotes.Backend.Tests
             var a = await AccessTokenAsync(scene, scene.A, "create_task", "update_task", "tick_task", "tick_step");
             var b = await AccessTokenAsync(scene, scene.B, "tick_task", "update_task");
 
-            var created = await CallAsync(scene, a, "create_task", new { title = "Aufgabe-Tool", subject = Deutsch, steps = new[] { "eins", "zwei" } });
+            var created = await CallAsync(scene, a, "create_task", new { title = "Aufgabe-Tool", subject = Deutsch, steps = TwoSteps });
             var id = created.GetProperty("id").GetGuid();
             var read = await CallAsync(scene, a, "read_task", new { id });
             Assert.Equal("Deutsch", read.GetProperty("task").GetProperty("subject").GetString());
