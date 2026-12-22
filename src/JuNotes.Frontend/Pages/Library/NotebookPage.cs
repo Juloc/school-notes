@@ -4,17 +4,18 @@ using JuNotes.Frontend.Service.Library;
 namespace JuNotes.Frontend.Pages.Library
 {
     /// <summary>
-    /// A notebook for reading: its head (cover, subject, title, pages, last change, who shares it), one page large in the base's document view, and beside it the outline and the pages around it. It opens at the page changed last or at
+    /// A notebook for reading: beside the title of the page its cover, subject, number of pages, last change and who shares it, the outline; one page large in the base's document view; and the pictures of the pages around it (three columns on a wide screen). It opens at the page changed last or at
     /// <c>?page=n</c>. A whiteboard keeps its tiles of pages, 24 at a time (<c>?after=</c>); a locked or empty notebook says so. Own or shared now; any other is a 404.
     /// </summary>
     [Page("/notebooks/{id:guid}", Perm.Read)]
     [Budget(Calls = 1, Trips = 3, Kb = 100)]   // an Execute service reaches the database through the app's readers (PERF-02)
     internal sealed class NotebookPage(ReadNotebook read) : Page
     {
-        // the other pages shown beside the document
-        private const int Others = 6;
+        // the page pictures shown beside the document
+        private const int Strip = 6;
 
         private NotebookView? _view;
+        private bool _phone;
         private Guid _id;
 
         public override async ValueTask Load(PageContext c)
@@ -24,6 +25,8 @@ namespace JuNotes.Frontend.Pages.Library
             var result = await c.Run(read, new NotebookQuery(_id, c.QueryGuid("after"), asked));
             if (!result.Ok) { c.Fail(result.Error!); return; }
             _view = result.Value;
+            // the base has no part that folds by the width, so the server asks what the browser calls itself (no more than whether the outline starts open)
+            _phone = c.Request.Headers.UserAgent.ToString().Contains("Mobi", StringComparison.Ordinal);
             // the document view starts at its first page: without an address that names the page, the one with its fragment brings it there
             if (asked is null && _view.Reading is { Current: > 1 } reading)
             {
@@ -65,8 +68,6 @@ namespace JuNotes.Frontend.Pages.Library
 
             actions.Add(new LinkButton("/search", "nav.search", ButtonKind.Quiet) { IconName = Ic.Search });
             page.Add(new ActionBar(null, null, [.. actions]));
-            page.Add(new Card(null, new RowList(new ListRow(new CoverThumb(_id), new Text(view.Card.Title), new NotebookHeadLine(view)))) { Flush = true });
-
             var main = new List<IComponent>();
             var start = reading.Window[0].Number;
             var end = reading.Window[^1].Number;
@@ -94,22 +95,19 @@ namespace JuNotes.Frontend.Pages.Library
                 main.Add(new El(Tag.P, new T("lib.page_pdf")).Class("muted"));
             }
 
-            var side = new List<IComponent>();
+            // the cover and the facts, then the outline; on a phone the outline starts folded so that the page stands near the top
+            var left = new List<IComponent> { new Card(null, new El(Tag.Div, new CoverThumb(_id)), new El(Tag.P, new NotebookHeadLine(view)).Class("muted")) };
             if (reading.Outline.Count > 0)
             {
-                side.Add(new Card("lib.outline", new OutlineRows(view, reading)));
+                left.Add(new FoldCard("lib.outline", new OutlineRows(view, reading)) { Open = !_phone });
             }
 
-            // the pages around the current one, without it
-            var at = reading.Current - start;
-            var from = Math.Clamp(at - (Others / 2), 0, Math.Max(0, reading.Window.Count - Others - 1));
-            var around = reading.Window.Skip(from).Take(Others + 1).Where(item => item.Number != reading.Current).Take(Others).ToList();
-            if (around.Count > 0)
-            {
-                side.Add(new Card("lib.other_pages", new El(Tag.Div, new FileGrid("lib.other_pages", [.. around.Select(item => Tile(item.Id, item.Number, NotebookLinks.Anchor(item.Number, reading.Current, view.Total)))])).Class("pg-grid")));
-            }
+            // the pages around the current one
+            var from = Math.Clamp(reading.Current - start - 2, 0, Math.Max(0, reading.Window.Count - Strip));
+            var strip = new FileGrid("lib.other_pages", [.. reading.Window.Skip(from).Take(Strip).Select(item => Tile(item.Id, item.Number, NotebookLinks.View(_id, item.Number, view.Total), item.Number == reading.Current ? "lib.page_here" : "lib.page_n"))]);
 
-            page.Add(side.Count > 0 ? new MainSide([.. main], [.. side]) : new MainSide([.. main], []));
+            // three columns on a wide screen, one on a phone (MainSide with no side is the base's column with its spaces)
+            page.Add(new PanelRow((2, new MainSide([.. left], [])), (6, new MainSide([.. main], [])), (1, new MainSide([new El(Tag.Div, strip).Class("pg-grid")], []))));
         }
 
         // a whiteboard: its pages as tiles
@@ -131,7 +129,7 @@ namespace JuNotes.Frontend.Pages.Library
             page.Add(new Pager(view.NextAfter is { } after ? "/notebooks/" + _id.ToString("D") + "?after=" + after.ToString("D") : null));
         }
 
-        private static FileTile Tile(Guid id, int number, string href) => new(string.Empty) { Thumb = NotebookLinks.Picture(id), Href = href, MetaPart = new Say("lib.page_n", ("n", Number(number))) };
+        private static FileTile Tile(Guid id, int number, string href, string key = "lib.page_n") => new(string.Empty) { Thumb = NotebookLinks.Picture(id), Href = href, MetaPart = new Say(key, ("n", Number(number))) };
 
         private static string Number(int n) => n.ToString(System.Globalization.CultureInfo.InvariantCulture);
     }

@@ -20,12 +20,12 @@ namespace JuNotes.Frontend
         private static string Number(int n) => n.ToString(System.Globalization.CultureInfo.InvariantCulture);
     }
 
-    /// <summary>The cover of a notebook at 3:4, small, beside its title (the size stands in the element's attributes).</summary>
+    /// <summary>The cover of a notebook at 3:4 (the size stands in the element's attributes).</summary>
     internal sealed class CoverThumb(Guid notebook) : IComponent
     {
         public void Write(ref Html h)
         {
-            h.Open(Tag.Img); h.Set(Attr.Src, CoverTile.Thumb(notebook)); h.Set(Attr.Alt, ""); h.Set(Attr.Width, "60"); h.Set(Attr.Height, "80");
+            h.Open(Tag.Img); h.Set(Attr.Src, CoverTile.Thumb(notebook)); h.Set(Attr.Alt, ""); h.Set(Attr.Width, "120"); h.Set(Attr.Height, "160");
             h.Close(Tag.Img);
         }
     }
@@ -100,27 +100,31 @@ namespace JuNotes.Frontend
         private static string Cut(string text, int max) => text.Length <= max ? text : text[..(char.IsHighSurrogate(text[max - 1]) ? max - 1 : max)];
     }
 
-    /// <summary>The outline beside the document: the bookmarks and headings, each a row that leads to its page (inside the window by the fragment alone, else to the window around it). At most 60 lines, those nearest the current page.</summary>
+    /// <summary>
+    /// The outline beside the document: the bookmarks and headings, each a row that leads to the notebook at its page, the one the current page belongs to marked "here". At most 60 lines, those nearest the current page.
+    /// </summary>
     internal sealed class OutlineRows(NotebookView view, Reading reading) : IComponent
     {
         public const int MaxRows = 60;
 
         public void Write(ref Html h)
         {
-            var first = 0;
-            if (reading.Outline.Count > MaxRows)
+            var here = -1;
+            for (var i = 0; i < reading.Outline.Count && reading.Outline[i].Number <= reading.Current; i++)
             {
-                var near = reading.Outline.Count(line => line.Number <= reading.Current);
-                first = Math.Clamp(near - (MaxRows / 2), 0, reading.Outline.Count - MaxRows);
+                here = i;
             }
 
-            var start = reading.Window[0].Number;
-            var end = reading.Window[^1].Number;
+            var first = reading.Outline.Count > MaxRows ? Math.Clamp(here - (MaxRows / 2), 0, reading.Outline.Count - MaxRows) : 0;
             var rows = new List<IComponent>();
-            foreach (var line in reading.Outline.Skip(first).Take(MaxRows))
+            for (var i = first; i < reading.Outline.Count && i < first + MaxRows; i++)
             {
-                var href = line.Number >= start && line.Number <= end ? NotebookLinks.Anchor(line.Number, reading.Current, view.Total) : NotebookLinks.View(view.Card.Id, line.Number, view.Total);
-                rows.Add(new ListRow(line.Level == 1 ? new Lead(Ic.Bookmark) : null, new Text(NotebookDocument.OutlineTitle(ref h, line, 200)), new Say("lib.page_n", ("n", line.Number.ToString(System.Globalization.CultureInfo.InvariantCulture)))) { Href = href });
+                var line = reading.Outline[i];
+                rows.Add(new ListRow(line.Level == 1 ? new Lead(Ic.Bookmark) : null, new Text(NotebookDocument.OutlineTitle(ref h, line, 200)), new Say("lib.page_n", ("n", line.Number.ToString(System.Globalization.CultureInfo.InvariantCulture))),
+                    i == here ? [Badge.Info("lib.here")] : [])
+                {
+                    Href = NotebookLinks.View(view.Card.Id, line.Number, view.Total),
+                });
             }
 
             new RowList(rows).Write(ref h);
