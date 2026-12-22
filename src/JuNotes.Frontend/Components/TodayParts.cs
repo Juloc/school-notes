@@ -166,7 +166,7 @@ namespace JuNotes.Frontend
                 var days => words.Get("today.in_days", ("n", days.ToString(CultureInfo.InvariantCulture))),
             };
             var href = test.SubjectId is { } subject ? "/subjects/" + subject.ToString("D") : null;
-            return new NumberStrip("today.next_test", new NumberBox(Ic.Calendar, count, "today.next_test", href) { LabelText = test.Title, Sub = words.TestAt(test.Start), ShowIcon = true }) { Many = true };
+            return new NumberStrip("today.next_test", new NumberBox(Ic.Calendar, count, "today.next_test", href) { LabelText = test.Title, Sub = words.TestAt(test.Start), ShowIcon = true }) { Many = true, Raised = true };
         }
     }
 
