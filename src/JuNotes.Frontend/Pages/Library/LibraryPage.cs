@@ -72,7 +72,7 @@ namespace JuNotes.Frontend.Pages.Library
             // only loose sheets: the page would be empty, and they are not among the notebooks to go on with
             if (_start.Subjects.Count == 0 && _start.LooseTotal > 0)
             {
-                more.Add(new ListRow(new Lead(Ic.File), new T("lib.loose"), new Counted("lib.notebooks_n", _start.LooseTotal)) { Href = "/loose" });
+                more.Add(new ListRow(new Lead("file"), new T("lib.loose"), new Counted("lib.notebooks_n", _start.LooseTotal)) { Href = "/loose" });
             }
 
             if (more.Count > 0)

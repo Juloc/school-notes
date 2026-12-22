@@ -93,7 +93,7 @@ namespace JuNotes.Frontend.Service.Library
             NotebookLink? NotebookOf(Guid? subject) => subject is { } id && open.FirstOrDefault(notebook => notebook.SubjectId == id) is { } found ? new NotebookLink(found.Id, found.Title, found.Pages) : null;
 
             TestCard? test = null;
-            if (timetable.UpcomingExams(now, TestDays).FirstOrDefault() is { } exam)
+            if (timetable.UpcomingExams(now, TestDays) is [var exam, ..])
             {
                 var subject = SubjectMatcher.Match(exam.Summary, subjects)?.Id;
                 var due = subject is null ? 0 : (await reader.CardsAsync(ct)).Count(card => card.SubjectId == subject && CardDue.IsDue(card.Due, now, zone));
