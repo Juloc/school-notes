@@ -1,0 +1,23 @@
+# The tools of the notes app for a model (TOOL-01). English only. A tool is the class name in snake case; "tool.argument" says what an argument means.
+# Every tool answers ai_off when the person switched their AI off. A notebook marked as holding data about children (children_data) or locked is shown with its id and title only, never its text.
+list_folders = List the person's folders and subjects as a tree, with the number of notebooks in each.
+list_notebooks = List notebooks, optionally only one folder, subject, tag, favourites or those shared with the person; paged.
+list_notebooks.folder = Id of a folder or subject: only notebooks in it and in the folders below it.
+list_notebooks.subject = Id of a folder or subject: only notebooks directly in it.
+list_notebooks.tag = Only notebooks that carry this tag.
+list_notebooks.favourite = True to list only favourites.
+list_notebooks.shared = True to list only notebooks shared with the person by somebody else.
+list_notebooks.limit = How many notebooks at most, 24 by default, 100 at most.
+list_notebooks.after = The "next" value of the previous page. Leave it out for the first page.
+read_notebook = Read one notebook: title, subject, tags, its outline and the list of its pages with their numbers.
+read_notebook.id = The id of the notebook.
+read_notebook.limit = How many pages of the list at most, 50 by default, 100 at most.
+read_notebook.after = The "next" value of the previous answer. Leave it out for the first pages.
+read_page_text = Read the recognised text of one page: handwriting, text boxes and PDF text, in reading order.
+read_page_text.id = The id of the page.
+search_notes = Search all notebooks the person can read for words in titles, handwriting and text boxes; returns pages with the words around each hit.
+search_notes.term = The words to look for, at most 100 characters.
+export_notebook_text = Return the recognised text of a whole notebook, page by page, so it can be summarised or quizzed.
+export_notebook_text.id = The id of the notebook.
+export_notebook_text.pages = How many pages at most in one answer, 20 by default, 50 at most; an answer is also cut at about 20000 characters.
+export_notebook_text.after = The "next" value of the previous answer; keep asking until it is empty.

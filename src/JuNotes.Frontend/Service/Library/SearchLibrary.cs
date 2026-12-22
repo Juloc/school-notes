@@ -18,15 +18,22 @@ namespace JuNotes.Frontend.Service.Library
 
         public override ServiceInfo Info => new(Op.Execute, Perm.Read);
 
-        protected override async ValueTask<Result<LibraryHits>> Run(Call<string> c)
+        /// <summary>The term as it is searched: trimmed, and a term longer than the limit is cut to it (the page shows the cut term in its box).</summary>
+        public static string Clean(string? text)
         {
-            // a term longer than the limit is cut to it and searched (the page shows the cut term in its box)
-            var term = (c.In ?? string.Empty).Trim();
+            var term = (text ?? string.Empty).Trim();
             if (term.Length > HandwritingSearch.MaxTerm)
             {
                 term = term[..HandwritingSearch.MaxTerm];
                 term = (char.IsHighSurrogate(term[^1]) ? term[..^1] : term).TrimEnd();
             }
+
+            return term;
+        }
+
+        protected override async ValueTask<Result<LibraryHits>> Run(Call<string> c)
+        {
+            var term = Clean(c.In);
 
             if (term.Length == 0)
             {
