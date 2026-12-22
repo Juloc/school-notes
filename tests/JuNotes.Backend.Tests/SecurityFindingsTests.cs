@@ -136,7 +136,7 @@ namespace JuNotes.Backend.Tests
         }
 
         // 5: a failing claim does not turn into 500 for every request, and it is not tried again for every request.
-        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
+        [RequiresDatabaseFact]
         public async Task A_claim_that_fails_is_a_503_with_a_sentence_and_not_a_500_and_nothing_is_written_for_unowned_rows()
         {
             var (host, database, fake) = await StartAsync();
@@ -157,7 +157,7 @@ namespace JuNotes.Backend.Tests
                     await trigger.ExecuteNonQueryAsync();
                 }
 
-                var (_, admin) = await host.SignedInPersonAsync();
+                _ = await host.SignedInPersonAsync();
                 var pull = await app.GetAsync(Url("/api/v1/sync/pull"));
                 var again = await app.PostAsync(Url("/api/v1/sync/push"), Push(Guid.NewGuid(), "neu"));
 
@@ -165,9 +165,8 @@ namespace JuNotes.Backend.Tests
                 Assert.Equal(HttpStatusCode.ServiceUnavailable, again.StatusCode);
                 Assert.Equal("1", await ScalarAsync(database, "select count(*) from entities"));
 
-                // The administration says so, in words that tell what to do.
-                using var overview = System.Text.Json.JsonDocument.Parse(await admin.GetStringAsync(Url("/api/web/v1/admin/overview")));
-                Assert.True(overview.RootElement.GetProperty("claimFailed").GetBoolean());
+                // The server knows it, for the administration to say so.
+                Assert.True(host.Services.GetRequiredService<OwnerDirectory>().ClaimFailed);
             }
         }
 
