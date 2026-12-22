@@ -101,7 +101,7 @@ extension Stroke {
             copy.points = points.map { var point = $0; point.x += dx; point.y += dy; return point }
         case .scale(let factor, let cx, let cy):
             copy.points = points.map { var point = $0; point.x = cx + (point.x - cx) * factor; point.y = cy + (point.y - cy) * factor; return point }
-            copy.width = max(0.5, width * factor)
+            copy = copy.thickened(by: factor, atLeast: 0.5)
         case .recolor(let hex):
             copy.color = hex
         }

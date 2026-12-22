@@ -77,4 +77,53 @@ struct StrokeTests {
         let without = json.replacingOccurrences(of: "\"id\":\"\(id.uuidString)\",", with: "")
         #expect(throws: (any Error).self) { try Stroke.decodePayload(Data(without.utf8), id: id) }
     }
+
+    /// A stroke as versions before sizes and inks wrote it: it reads as before, and nothing is made up.
+    @Test func aStrokeWithoutSizesAndInkReadsAsBefore() throws {
+        let id = UUID()
+        let json = """
+        {"id":"\(id.uuidString)","tool":"pen","color":"#000000","width":2,"points":[{"x":1,"y":2,"pressure":0.5,"altitude":1,"azimuth":0,"roll":0,"time":0}]}
+        """
+        let read = try Stroke.decodePayload(Data(json.utf8), id: id)
+        #expect(read.ink == nil && read.alpha == nil)
+        #expect(read.points[0].width == nil && read.points[0].height == nil && read.points[0].opacity == 1 && read.points[0].secondaryScale == 1)
+    }
+
+    @Test func theNibAndTheInkAreWrittenRoundedAndOnlyWhenTheySaySomething() throws {
+        let stroke = Stroke(color: "#112233", width: 2.123456, points: [
+            StrokePoint(x: 1.23456, y: 2, pressure: 1.0 / 3, width: 3.14159, height: 3.14159, opacity: 1),
+            StrokePoint(x: 2, y: 3, width: 3, height: 1.5, opacity: 0.5, secondaryScale: 0.8),
+        ], ink: "fountainPen")
+        let text = String(decoding: try StrokeDocument(pageID: page, strokes: [stroke]).encoded(), as: UTF8.self)
+        #expect(text.contains("\"ink\":\"fountainPen\""))
+        #expect(text.contains("\"width\":2.123") && text.contains("\"x\":1.23") && text.contains("\"pressure\":0.333") && text.contains("\"width\":3.14"))
+        #expect(text.components(separatedBy: "\"height\"").count == 2)
+        #expect(text.components(separatedBy: "\"opacity\"").count == 2)
+        #expect(!text.contains("alpha"))
+    }
+
+    @Test func sizesSurviveARoundTrip() throws {
+        let original = Stroke(tool: .pen, color: "#1d2a8f", width: 2.5, points: [
+            StrokePoint(x: 1, y: 2, pressure: 0.5, width: 2, height: 2, opacity: 0.75), StrokePoint(x: 3, y: 4, width: 3, height: 1),
+        ], ink: "watercolor", alpha: 0.5)
+        let document = StrokeDocument(pageID: page, strokes: [original])
+        #expect(try StrokeDocument.decode(document.encoded()) == document)
+    }
+
+    @Test func anOldPenStrokeGetsGentleSizesFromPressureAndAMarkerStaysEven() {
+        let points = [StrokePoint(x: 0, y: 0, pressure: 0.2), StrokePoint(x: 1, y: 0, pressure: 1.8)]
+        let pen = Stroke(tool: .pen, width: 2, points: points).nibs.map(\.width)
+        #expect(pen[0] < 2 && pen[0] >= 1.3 && pen[1] > 2 && pen[1] <= 2.7)
+        #expect(Stroke(tool: .marker, width: 14, points: points).nibs.map(\.width) == [14, 14])
+    }
+
+    @Test func scalingAndRedrawingKeepTheNib() {
+        let stroke = Stroke(width: 2, points: [StrokePoint(x: 0, y: 0, width: 1, height: 1), StrokePoint(x: 4, y: 0, width: 3, height: 3)], ink: "monoline")
+        let scaled = stroke.applying(.scale(factor: 2, aroundX: 0, aroundY: 0))
+        #expect(scaled.points.map(\.width) == [2, 6] && scaled.width == 4 && scaled.ink == "monoline")
+        let mapping = ZoomMapping(frame: ZoomWindow(width: 100, height: 50), magnification: 2)
+        #expect(mapping.toPage(mapping.toStrip(stroke)) == stroke)
+        let redrawn = stroke.redrawn([StrokePoint(x: 0, y: 0), StrokePoint(x: 9, y: 9)])
+        #expect(redrawn.ink == "monoline" && redrawn.points.map(\.width) == [2, 2])
+    }
 }

@@ -55,15 +55,13 @@ public struct ZoomMapping: Sendable, Equatable {
     public func toStrip(_ stroke: Stroke) -> Stroke {
         var copy = stroke
         copy.points = stroke.points.map { var p = $0; p.x = (p.x - frame.x) * magnification; p.y = (p.y - frame.y) * magnification; return p }
-        copy.width = stroke.width * magnification
-        return copy
+        return copy.thickened(by: magnification)
     }
 
     public func toPage(_ stroke: Stroke) -> Stroke {
         var copy = stroke
         copy.points = stroke.points.map { var p = $0; p.x = p.x / magnification + frame.x; p.y = p.y / magnification + frame.y; return p }
-        copy.width = max(0.5, stroke.width / magnification)
-        return copy
+        return copy.thickened(by: 1 / magnification, atLeast: 0.5)
     }
 
     /// Whether a stroke touches the frame at all, so the strip only shows what is in it.

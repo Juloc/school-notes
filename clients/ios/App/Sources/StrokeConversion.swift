@@ -13,9 +13,23 @@ enum StrokeConversion {
         return "\(path.creationDate.timeIntervalSince1970)|\(path.count)|\(Int(first.x * 10)),\(Int(first.y * 10))|\(Int(last.x * 10)),\(Int(last.y * 10))"
     }
 
+    private static func inkType(_ ink: StrokeInk) -> PKInk.InkType {
+        switch ink {
+        case .pen: .pen
+        case .monoline: .monoline
+        case .fountainPen: .fountainPen
+        case .marker: .marker
+        case .watercolor: .watercolor
+        case .crayon: .crayon
+        case .pencil: .pencil
+        }
+    }
+
     static func stroke(from pk: PKStroke) -> Stroke {
+        // an ink the app does not offer (a later iPadOS) is kept as a pen
+        let ink = StrokeInk.allCases.first { inkType($0) == pk.ink.inkType } ?? .pen
         let tool: StrokeTool
-        switch pk.ink.inkType {
+        switch ink {
         case .marker: tool = .marker
         case .pencil: tool = .pencil
         default: tool = .pen
@@ -25,31 +39,39 @@ enum StrokeConversion {
         let path = pk.path
         let transform = pk.transform
         let scale = Double(sqrt(abs(transform.a * transform.d - transform.b * transform.c)))
+        let turn = Double(atan2(transform.b, transform.a))
         var points: [StrokePoint] = []
         var totalWidth = 0.0
         for index in 0..<path.count {
             let point = path[index]
             let location = point.location.applying(transform)
-            totalWidth += Double(point.size.width) * scale
-            points.append(StrokePoint(x: Double(location.x), y: Double(location.y), pressure: Double(point.force), altitude: Double(point.altitude), azimuth: Double(point.azimuth), roll: 0, time: point.timeOffset))
+            let width = Double(point.size.width) * scale
+            totalWidth += width
+            points.append(StrokePoint(x: Double(location.x), y: Double(location.y), pressure: Double(point.force), altitude: Double(point.altitude), azimuth: Double(point.azimuth) + turn, roll: 0, time: point.timeOffset,
+                                      width: width, height: Double(point.size.height) * scale, opacity: Double(point.opacity), secondaryScale: Double(point.secondaryScale)))
         }
-        return Stroke(tool: tool, color: hex(pk.ink.color), width: path.count == 0 ? 2 : totalWidth / Double(path.count), points: points)
+        var alpha: CGFloat = 1
+        pk.ink.color.resolvedColor(with: UITraitCollection(userInterfaceStyle: .light)).getRed(nil, green: nil, blue: nil, alpha: &alpha)
+        return Stroke(tool: tool, color: hex(pk.ink.color), width: path.count == 0 ? 2 : totalWidth / Double(path.count), points: points, ink: ink.rawValue, alpha: alpha < 0.999 ? Double(alpha) : nil)
     }
 
     static func pkStroke(from stroke: Stroke, creationDate: Date) -> PKStroke {
-        let inkType: PKInk.InkType
+        let fallback: StrokeInk
         switch stroke.tool {
-        case .marker: inkType = .marker
-        case .pencil: inkType = .pencil
-        default: inkType = .pen
+        case .marker: fallback = .marker
+        case .pencil: fallback = .pencil
+        default: fallback = .pen
         }
+        let ink = stroke.ink.flatMap(StrokeInk.init(rawValue:)) ?? fallback
 
-        let size = CGSize(width: stroke.width, height: stroke.width)
-        let controlPoints = stroke.points.map {
-            PKStrokePoint(location: CGPoint(x: $0.x, y: $0.y), timeOffset: $0.time, size: size, opacity: 1, force: CGFloat($0.pressure), azimuth: CGFloat($0.azimuth), altitude: CGFloat($0.altitude))
+        let controlPoints = zip(stroke.points, stroke.nibs).map { point, nib in
+            PKStrokePoint(location: CGPoint(x: point.x, y: point.y), timeOffset: point.time, size: CGSize(width: nib.width, height: nib.height), opacity: CGFloat(point.opacity),
+                          force: CGFloat(point.pressure), azimuth: CGFloat(point.azimuth), altitude: CGFloat(point.altitude), secondaryScale: CGFloat(point.secondaryScale))
         }
         let path = PKStrokePath(controlPoints: controlPoints, creationDate: creationDate)
-        return PKStroke(ink: PKInk(inkType, color: color(hex: stroke.color)), path: path)
+        var color = color(hex: stroke.color)
+        if let alpha = stroke.alpha { color = color.withAlphaComponent(CGFloat(min(max(alpha, 0), 1))) }
+        return PKStroke(ink: PKInk(inkType(ink), color: color), path: path)
     }
 
     static func hex(_ color: UIColor) -> String {

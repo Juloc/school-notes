@@ -16,7 +16,7 @@ public enum StraightHighlighter {
         var start = first
         start.time = 0
         end.time = max(last.time, 0.001)
-        copy.points = [start, end]
+        copy.points = stroke.evened([start, end])
         return copy
     }
 

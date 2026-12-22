@@ -334,7 +334,7 @@ struct LassoLayer: View {
             return
         }
         let points = shape.densePath().enumerated().map { StrokePoint(x: $1.x, y: $1.y, time: Double($0) * 0.004) }
-        let clean = Stroke(tool: stroke.tool, color: stroke.color, width: stroke.width, points: points)
+        let clean = stroke.redrawn(points)
         let newIDs = handle.finish(removing: [stroke.id], adding: [clean])
         selection = LassoSelection(strokeIDs: newIDs, objectIDs: [], box: SelectionBox.around(strokes: [clean], objects: []) ?? current.box)
     }

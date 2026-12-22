@@ -371,7 +371,7 @@ struct PencilCanvas: UIViewRepresentable {
             }
             guard ToolPicker.shared.snapsShapes, let held = HoldAtEnd.trimmed(model.points), let shape = ShapeRecognizer.recognize(held.map { Vec($0.x, $0.y) }) else { return nil }
             let points = shape.densePath().enumerated().map { StrokePoint(x: $1.x, y: $1.y, time: Double($0) * 0.004) }
-            return StrokeConversion.pkStroke(from: Stroke(tool: model.tool, color: model.color, width: model.width, points: points), creationDate: stroke.path.creationDate)
+            return StrokeConversion.pkStroke(from: model.redrawn(points), creationDate: stroke.path.creationDate)
         }
 
         /// The strokes of the drawing with the new one refined and markers behind the writing; nil when nothing would change.
