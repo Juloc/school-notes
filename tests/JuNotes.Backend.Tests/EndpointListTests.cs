@@ -45,6 +45,14 @@ namespace JuNotes.Backend.Tests
             "GET /icon-maskable-512.png", "GET /apple-touch-icon.png", "GET /sw.js", "GET /offline.html",
         ];
 
+        // The made-up pictures of the base's own catalogue (CatalogueSamplePages, mapped by Pwa.MapPwa): drawn in code, nothing real, no data and no input, anonymous like the icons. A new sample is no news here,
+        // so the shape is accepted instead of the names; it is narrow on purpose: only GET, only this folder, only a fixed .svg name. Anything else under /base/catalog is still found.
+        internal static bool IsCatalogueSample(string key)
+        {
+            const string Folder = "GET /base/catalog/sample/";
+            return key.StartsWith(Folder, StringComparison.Ordinal) && key.EndsWith(".svg", StringComparison.Ordinal) && key.IndexOfAny(['/', '{', '*'], Folder.Length) < 0;
+        }
+
         // The door of the app is its declared prefix, as a whole path segment (so /api/v10 is no part of it); it protects itself (SEC-07) and the contract tests hold it.
         internal static bool InTheDoor(string key)
         {
@@ -56,7 +64,7 @@ namespace JuNotes.Backend.Tests
         internal static IReadOnlyList<string> Unaccounted(IEnumerable<string> mapped, IEnumerable<string> accountedFor, Func<string, bool> isDoorOfTheApp)
         {
             var known = new HashSet<string>(accountedFor, StringComparer.Ordinal);
-            return [.. mapped.Distinct(StringComparer.Ordinal).Where(key => !known.Contains(key) && !isDoorOfTheApp(key)).Order(StringComparer.Ordinal)];
+            return [.. mapped.Distinct(StringComparer.Ordinal).Where(key => !known.Contains(key) && !isDoorOfTheApp(key) && !IsCatalogueSample(key)).Order(StringComparer.Ordinal)];
         }
 
         [Fact]
@@ -67,6 +75,14 @@ namespace JuNotes.Backend.Tests
             Assert.Empty(Unaccounted(["GET /people", "POST /people/{id:guid}/delete", "GET /api/v1/sync/pull", "GET /api/v1/status"], accounted, InTheDoor));
             // A new web endpoint, a verb the list does not know, and a path that only looks like the door: all three are found.
             Assert.Equal(["DELETE /people/{id:guid}/delete", "GET /api/people/{id}", "GET /api/v10/x"], Unaccounted(["GET /people", "DELETE /people/{id:guid}/delete", "GET /api/people/{id}", "GET /api/v10/x"], accounted, InTheDoor));
+        }
+
+        [Fact]
+        public void Only_a_fixed_svg_of_the_catalogues_sample_folder_is_accepted_by_its_shape()
+        {
+            Assert.Empty(Unaccounted(["GET /base/catalog/sample/doc-1.svg", "GET /base/catalog/sample/a-later-one.svg"], [], InTheDoor));
+            string[] found = ["GET /base/catalog/export", "GET /base/catalog/sample/notes.json", "GET /base/catalog/sample/sub/x.svg", "GET /base/catalog/sample/{name}.svg", "POST /base/catalog/sample/doc-1.svg"];
+            Assert.Equal(found, Unaccounted(found, [], InTheDoor));
         }
 
         [Fact]
