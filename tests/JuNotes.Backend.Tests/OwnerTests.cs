@@ -202,7 +202,7 @@ namespace JuNotes.Backend.Tests
             }
         }
 
-        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
+        [RequiresDatabaseFact]
         public async Task Rows_and_files_that_nobody_owned_go_to_the_first_administrator_when_the_first_account_is_there_and_to_nobody_else()
         {
             var database = await TestDatabase.CreateAsync();
@@ -225,7 +225,7 @@ namespace JuNotes.Backend.Tests
                 // The first account: the next thing that touches the server gives everything to it, a second person gets nothing.
                 var (first, firstClient) = await host.SignedInPersonAsync();
                 var (second, secondClient) = await host.SignedInPersonAsync("member");
-                Assert.Equal(HttpStatusCode.OK, (await firstClient.GetAsync(Url("/api/web/v1/folders"))).StatusCode);
+                Assert.Equal(HttpStatusCode.OK, (await firstClient.GetAsync(Url("/"))).StatusCode);
 
                 await using (var owned = database.Data.CreateCommand("select owner_id from entities where id = '20000000-0000-0000-0000-000000000011'"))
                 {
@@ -238,8 +238,8 @@ namespace JuNotes.Backend.Tests
                 }
 
                 Assert.Empty((await host.Services.GetRequiredService<SyncService>().PullAsync(0, 500, second, default)).Changes);
-                Assert.Equal(HttpStatusCode.NotFound, (await secondClient.GetAsync(Url($"/api/web/v1/assets/{Scan}"))).StatusCode);
-                Assert.Equal(HttpStatusCode.OK, (await firstClient.GetAsync(Url($"/api/web/v1/assets/{Scan}"))).StatusCode);
+                Assert.Equal(HttpStatusCode.NotFound, (await secondClient.GetAsync(Url($"/files/assets/{Scan}"))).StatusCode);
+                Assert.Equal(HttpStatusCode.OK, (await firstClient.GetAsync(Url($"/files/assets/{Scan}"))).StatusCode);
 
                 // And from now on the token of the app is the first administrator, also when more administrators come.
                 var (_, _) = await host.SignedInPersonAsync();
@@ -251,14 +251,14 @@ namespace JuNotes.Backend.Tests
             }
         }
 
-        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
+        [RequiresDatabaseFact]
         public async Task A_broken_rule_through_the_door_of_the_app_is_left_out_without_a_word_and_written_down_once_a_minute_without_content()
         {
             var scene = await StartAsync();
             try
             {
                 // Make the first person the one the token stands for, then give the second person a row and let the token try to overwrite it.
-                Assert.Equal(HttpStatusCode.OK, (await scene.AClient.GetAsync(Url("/api/web/v1/folders"))).StatusCode);
+                Assert.Equal(HttpStatusCode.OK, (await scene.AClient.GetAsync(Url("/"))).StatusCode);
                 var foreign = Guid.NewGuid();
                 await scene.Sync.PushAsync(Batch(Row("subject", foreign, null, """{"name":"Geheim"}""")), scene.AsB, null, default);
                 var before = await scene.SnapshotAsync("subject", foreign);
@@ -297,7 +297,7 @@ namespace JuNotes.Backend.Tests
             }
         }
 
-        [RequiresDatabaseFact(Skip = "old web API, waits for its rewrite: docs/TESTS-OLD-WEB.md")]
+        [RequiresDatabaseFact]
         public async Task The_notebooks_of_the_web_are_only_the_persons_own_and_a_foreign_notebook_or_scan_is_a_404()
         {
             var scene = await StartAsync();
@@ -308,14 +308,14 @@ namespace JuNotes.Backend.Tests
                     Row("page", Page, Notebook, """{"sort":"b"}""")), scene.AsA, null, default);
                 await scene.Assets.SaveAsync(Scan, new MemoryStream(Jpeg), scene.A, default);
 
-                var aList = await scene.AClient.GetStringAsync(Url("/api/web/v1/notebooks"));
-                var bList = await scene.BClient.GetStringAsync(Url("/api/web/v1/notebooks"));
+                var aList = await scene.AClient.GetStringAsync(Url("/"));
+                var bList = await scene.BClient.GetStringAsync(Url("/"));
 
                 Assert.Contains("Nur fuer A", aList, StringComparison.Ordinal);
                 Assert.DoesNotContain("Nur fuer A", bList, StringComparison.Ordinal);
-                Assert.Equal(HttpStatusCode.OK, (await scene.AClient.GetAsync(Url($"/api/web/v1/notebooks/{Notebook}"))).StatusCode);
-                Assert.Equal(HttpStatusCode.NotFound, (await scene.BClient.GetAsync(Url($"/api/web/v1/notebooks/{Notebook}"))).StatusCode);
-                Assert.Equal(HttpStatusCode.NotFound, (await scene.BClient.GetAsync(Url($"/api/web/v1/assets/{Scan}"))).StatusCode);
+                Assert.Equal(HttpStatusCode.OK, (await scene.AClient.GetAsync(Url($"/notebooks/{Notebook}"))).StatusCode);
+                Assert.Equal(HttpStatusCode.NotFound, (await scene.BClient.GetAsync(Url($"/notebooks/{Notebook}"))).StatusCode);
+                Assert.Equal(HttpStatusCode.NotFound, (await scene.BClient.GetAsync(Url($"/files/assets/{Scan}"))).StatusCode);
             }
             finally
             {
