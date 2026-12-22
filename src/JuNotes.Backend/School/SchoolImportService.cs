@@ -4,16 +4,13 @@ namespace JuNotes.Backend.School
 {
     public sealed record SchoolImportStatus(bool TimetableConfigured, bool NewsConfigured, DateTimeOffset? LastSuccess, string? LastError, int EventCount, int NewsCount, int SkippedEvents);
 
-    public sealed partial class SchoolImportService(SchoolOptions options, IFeedFetcher fetcher, SchoolStore store, TimeProvider time, ILogger<SchoolImportService> logger, IUntisSource? untis = null)
+    public sealed partial class SchoolImportService(SchoolOptions options, IFeedFetcher fetcher, SchoolStore store, TimeProvider time, ILogger<SchoolImportService> logger)
     {
         private const string TimetableSource = "timetable";
         private const string NewsSource = "news";
-        // CLAUDE.md rule 5, ARCHITECTURE.md (WebUntis), PLAN-1.0.md (school data): the clear-text WebUntis login stays inactive until milestone 4 rebuilds it.
-        // The client stays in the code; nothing reads School:Untis here.
-        private static bool UntisActive => false;
         private SchoolImportStatus _status = new(false, false, null, null, 0, 0, 0);
 
-        public SchoolImportStatus Status => _status with { TimetableConfigured = !string.IsNullOrWhiteSpace(options.TimetableIcsUrl) || (UntisActive && options.Untis.IsConfigured), NewsConfigured = !string.IsNullOrWhiteSpace(options.NewsFeedUrl) };
+        public SchoolImportStatus Status => _status with { TimetableConfigured = !string.IsNullOrWhiteSpace(options.TimetableIcsUrl), NewsConfigured = !string.IsNullOrWhiteSpace(options.NewsFeedUrl) };
 
         public bool IsConfigured => Status is { TimetableConfigured: true } or { NewsConfigured: true };
 
@@ -25,23 +22,7 @@ namespace JuNotes.Backend.School
             var news = _status.NewsCount;
             var skipped = _status.SkippedEvents;
 
-            if (UntisActive && options.Untis.IsConfigured && untis is not null)
-            {
-                try
-                {
-                    var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(time.GetUtcNow(), options.Zone).DateTime);
-                    var fetched = await untis.FetchAsync(today.AddDays(-7), today.AddDays(75), ct);
-                    await store.ReplaceEventsAsync(TimetableSource, fetched, ct);
-                    events = fetched.Count;
-                    skipped = 0;
-                }
-                catch (Exception failure) when (failure is not OperationCanceledException)
-                {
-                    error = "Stundenplan: " + Describe(failure);
-                    LogFailed(logger, TimetableSource, failure);
-                }
-            }
-            else if (!string.IsNullOrWhiteSpace(options.TimetableIcsUrl))
+            if (!string.IsNullOrWhiteSpace(options.TimetableIcsUrl))
             {
                 try
                 {

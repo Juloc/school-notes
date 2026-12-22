@@ -96,6 +96,10 @@ namespace JuNotes.Backend.School
             return null;
         }
 
+        /// <summary>The subject of an event of the timetable: by the lesson's name, else by its short code (an event from Untis has one).</summary>
+        public static SubjectInfo? Match(StoredEvent item, IReadOnlyList<SubjectInfo> subjects) =>
+            Match(item.Summary, subjects) ?? (item.Code is { } code ? Match(code, subjects) : null);
+
         /// <summary>
         /// The best subject for a timetable entry such as "Mathematik", "Mathe Kl.9a" or "Klassenarbeit Mathe", or null when none fits.
         /// Every word is tried in order; one-letter abbreviations only count as the first word, so "Test D" does not mean Deutsch by accident.

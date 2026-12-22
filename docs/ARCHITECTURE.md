@@ -211,20 +211,45 @@ abgelegt; Budgets je App, Tag und Monat; Rate-Limit je Minute; standardmäßig a
 
 ## 8. Schule pro Person
 
-Entscheidung des Eigentümers (24.11.2026): **eigene Anmeldung für den Stundenplan**, je Person, nur für sich. Regeln in PLAN-1.0.md („Regeln für alles Schulische“). Gebaut wird es in Meilenstein 4.
+Entscheidung des Eigentümers (24.11.2026): **eigene Anmeldung für den Stundenplan**, je Person, nur für sich, ohne Passwort. Regeln in PLAN-1.0.md („Regeln für alles Schulische“, 1, 2, 3 und 5).
 
-**Wie das gebaut würde:**
-- Eine Seite in den Einstellungen der Person (Seite der Basis), auf der **die Person selbst** den Zugang zu ihrem Stundenplan einträgt („Verbinden“, „Trennen“); **seit der Entscheidung vom 25.11.2026 (unten) ohne Passwortfeld**: ein Kalender-Link oder der Text des QR-Codes aus ihrem Profil. Nichts Schulisches in der
-  Verwaltung; die Verwaltung zeigt je Person nur „verbunden / nicht verbunden“.
-- Der Server ruft den Dienst **sparsam** ab (feste Abstände, kein Dauerabruf; ein Abruf beim Verbinden, danach höchstens einige Male am Tag) und speichert **nur den Stundenplan der Person** (Zeiten, Fächer, Räume,
-  Klassenbezeichnungen) in einer Tabelle, die ihr gehört. Keine Schülerlisten, keine Noten, keine Nachrichten.
-- Tests laufen gegen eine Attrappe des Dienstes, nie gegen den echten und nie mit echten Zugangsdaten. Niemand außer der Person tippt ihr Passwort.
-- Der heutige `UntisClient` (ein Zugang für alle, Passwort in `School__Untis__*`) bleibt bis Meilenstein 4 **unangetastet und inaktiv**; dort wird er umgebaut und `School__Untis__*` entfällt.
-  `SchoolImportService` liest weiter Feeds ohne Zugangsdaten (Kalender-Abo, Neuigkeiten), solange es sie gibt.
-- **Schul-Intranet:** offener Punkt. Ohne dokumentierte Schnittstelle wäre eine Anmeldung dort das Auslesen von Seiten hinter der Anmeldung und bleibt ausgeschlossen, bis die Schule es erlaubt und der Eigentümer
-  entschieden hat. Kein Entwurf, kein Code.
+### Gebaut (22.12.2026): Weg (b), der Text des QR-Codes
 
-### Entscheidung vom 25.11.2026: zwei Wege, kein Passwort (Entwurf für Meilenstein 4, nichts gebaut)
+**Was die Person tut:** Einstellungen, „Stundenplan“ (`/settings/timetable`): in WebUntis Profil, „Freigaben“, „Zugriff über Untis Mobile“, „Anzeigen“; den Text des QR-Codes einfügen
+(`untis://setschool?url=…&school=…&user=…&key=…`), „Verbinden“. Danach: verbunden seit, zuletzt geholt, nächster Abruf, „Jetzt holen“, „Trennen“ mit kurzer Rückfrage. Die Seite steht in den Einstellungen (`/settings`, die Seite der App mit den Bereichen, die der Basis überlassen ist). Ein Scannen mit der Kamera gibt es
+nicht (die Basis hat keinen QR-Leser). Eine leere Startseite ohne Stundenplan führt dorthin.
+
+**Was der Server tut** (`School/Untis*.cs`):
+- `UntisAccount` liest den Text; nur eine Unteradresse von `webuntis.com` über https, ohne Port und ohne Benutzerteil.
+- `UntisClient` ruft `POST https://<server>/WebUntis/jsonrpc_intern.do?m=<methode>&school=<schule>` auf, je Aufruf mit `auth {user, otp, clientTime}` (TOTP nach RFC 6238 aus dem Schlüssel, `Totp` der Basis); kein Anmelden,
+  keine Sitzung, eine Anfrage zur Zeit je Server, jede über `OutboundGuard`. Methoden: `getUserData2017` (nur beim Verbinden und wenn eine Nummer ohne Namen bleibt), `getTimetable2017` (7 Tage zurück bis 28 voraus),
+  `getExams2017` (90 Tage), `getHomeWork2017`, `getMessagesOfDay2017`. Das Element ist der angemeldete Schüler.
+- Aus den Stunden werden die Termine, die die App hat (`calendar_events` mit `owner_id`): Fach (lang und kurz), Raum (kurz und lang), Ausfall, Raum geändert, Vertretung, zusätzliche Stunde, Text der Vertretung, Klausur als
+  „Klassenarbeit …“. **Namen von Lehrkräften und Schülern werden nicht gelesen, nicht gespeichert und nicht protokolliert** (freier Text der Schule, Vertretungstext und Mitteilungen des Tages, kann selbst Namen enthalten; er wird nicht gefiltert).
+  Hausaufgaben, Klausuren und Mitteilungen liegen in eigenen Tabellen je Person, lesbar über `SchoolStore`, ohne Seite.
+- Fehlt nur eine Zugabe (Klausuren, Hausaufgaben, Mitteilungen), bleibt ihr Stand stehen; ob der Abruf gelang, entscheidet der Stundenplan.
+
+**Kein Dauerfeuer:** Der nächste Versuch (eine Stunde später) steht in der Datenbank, bevor gefragt wird; das Ergebnis ersetzt ihn. Kann es nicht gespeichert werden oder bricht der Server ab, wird deshalb nie jede Minute neu gefragt, und ein Fehler bei einer Person hält die anderen nicht auf.
+
+**Wann geholt wird** (`UntisPlan`, rein, Uhr und Zeitzone der Schule hereingereicht; ersetzt „höchstens ein Abruf am Tag“ durch das Wort des Eigentümers vom 22.12.2026): am Abend vor einem Schultag gegen 19:30 Uhr alle vier;
+am Schultag gegen 6:30 Uhr Stundenplan und Mitteilungen; ohne Schultag in der kommenden Woche einmal in der Woche nur den Stundenplan; je Person bis 10 Minuten verschoben. Schultag ist, was im Stundenplan eine Stunde hat.
+Bei drei Schultagen (Mittwoch bis Freitag) sind das 18 Anfragen in der Woche, beim Verbinden einmal 5. „Jetzt holen“ höchstens alle 5 Minuten. Nach einem Fehler 15, 30, 60 Minuten, dann nur zur nächsten geplanten Zeit; nach
+abgelehntem Schlüssel nie mehr, bis die Person neu verbindet.
+
+**Wo was liegt:** `untis_connections` (Server, Schule, Benutzer, Schlüssel versiegelt mit `RowSecret`/`SecretBox` und an die Zeile gebunden, letzter guter Abruf, letzter Fehler als eigenes Wort, nächster Versuch). „Trennen“
+löscht Schlüssel, Stunden, Hausaufgaben, Klausuren und Mitteilungen sofort; das Löschen der Person auch (Trigger, Migration `untis`). Der Schlüssel steht in keinem Protokoll, keiner Antwort, keinem Export und keiner Fehlermeldung.
+
+**Wer liest:** nur die Person selbst (Startseite, Werkzeuge, `/api/v1/school/calendar` mit ihrem Gerät, auch dem eines Mitglieds), auch kein Administrator. Eine Methode liest die Termine einer Person:
+`SchoolStore.EventsAsync(person, from, to)`. Der iCal-Feed der Installation (`School__TimetableIcsUrl`) bleibt und gehört der Person, für die das gemeinsame Token steht.
+
+**Nur der echte Dienst kann bestätigen** (bisher nur gegen eine Attrappe geprüft, die nachbildet, was öffentliche Bibliotheken lesen; DECISIONS 44): dass der Aufruf mit diesem Einmalpasswort und dieser Zeit angenommen wird;
+welche Fehlernummer ein abgelehnter Schlüssel hat; ob `getTimetable2017` mit `masterDataTimestamp` 0 die Namen mitliefert und 35 Tage am Stück erlaubt; dass Zeiten die Uhr der Schule meinen (trotz „Z“); wie Raumwechsel,
+Vertretung und Zusatzstunde aussehen (`orgId`, `IRREGULAR`); die Form einer Klausur (in den gelesenen Mitschnitten stand keine); ob die Schule dem App-Zugang Klausuren, Hausaufgaben und Mitteilungen gibt; was genau WebUntis
+beim „Anzeigen“ zeigt. Und die Grauzone bleibt: Untis beschreibt diese Schnittstelle nicht, die AGB erlauben den Zugriff nur über bereitgestellte Schnittstellen, Vertragspartner ist die Schule.
+
+Weg (a), der iCal-Link je Person, ist nicht gebaut. **Schul-Intranet:** offener Punkt; kein Entwurf, kein Code.
+
+### Entscheidung vom 25.11.2026: zwei Wege, kein Passwort (der Stand vor dem Bau, zur Begründung)
 
 *Quelle: die Recherche des Orchestrators vom 24./25.11.2026 (Hilfeartikel und Geschäftsbedingungen des Herstellers, Bibliotheken der Gemeinde). **Ich habe diese Seiten nicht selbst gelesen**; was hier als Tatsache steht, ist seine Angabe, und „unbestätigt“ steht dabei, wo er es so nennt. Es geht um das Konto einer **Schülerin oder eines Schülers** (nicht einer Lehrkraft); der Eigentümer klärt selbst, dass die Nutzung erlaubt ist. Nichts davon ist gegen den echten Dienst ausprobiert, und bis zur bestätigten Erlaubnis wird auch nichts ausprobiert.*
 

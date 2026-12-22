@@ -23,7 +23,7 @@ namespace JuNotes.Frontend.Admin
         Pending,
     }
 
-    // Privileged: may use what the server holds only once for everybody (the AI of the installation and its daily limit, the school feed, the archive of Paperless). That is the person
+    // Privileged: may use what the server holds only once for everybody (the AI of the installation and its daily limit, the school news and the state of the school feed, the archive of Paperless). That is the person
     // the shared token was written down for (and the shared token itself), and the administrators; a member's device is not, until those things are per person (milestone 4 to 6).
     public sealed record TokenOwner(TokenState State, SyncOwner? Person = null, bool Privileged = false);
 

@@ -82,11 +82,10 @@ namespace JuNotes.Backend.Service
             services.AddSingleton(school);
             services.AddHttpClient<IFeedFetcher, FeedFetcher>(client => client.DefaultRequestHeaders.UserAgent.ParseAdd("JuNotes"))
                 .ConfigurePrimaryHttpMessageHandler(() => OutboundGuard.CreateHandler(allowInternal: false));
-            services.AddHttpClient<IUntisSource, UntisClient>(client =>
-            {
-                client.DefaultRequestHeaders.UserAgent.ParseAdd("JuNotes");
-                client.Timeout = TimeSpan.FromSeconds(40);
-            }).ConfigurePrimaryHttpMessageHandler(() => OutboundGuard.CreateHandler(allowInternal: false));
+            // A client of its own, not one of the factory: that one logs every address it calls, and the address of Untis names the school.
+            services.AddSingleton(provider => new UntisClient(new HttpClient(UntisClient.CreateHandler()), provider.GetRequiredService<TimeProvider>()));
+            services.AddSingleton<UntisStore>();
+            services.AddSingleton<UntisSync>();
             services.AddSingleton<SchoolStore>();
             services.AddSingleton<SchoolImportService>();
             services.AddSingleton<Libraries>();

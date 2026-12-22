@@ -3,7 +3,15 @@ using System.Text;
 
 namespace JuNotes.Backend.School
 {
-    public sealed record IcsEvent(string Uid, DateTimeOffset Start, DateTimeOffset End, string Summary, string? Location, string? Description, bool Cancelled, bool AllDay);
+    public sealed record IcsEvent(string Uid, DateTimeOffset Start, DateTimeOffset End, string Summary, string? Location, string? Description, bool Cancelled, bool AllDay)
+    {
+        /// <summary>The subject's short code, the room's long name and what changed (<see cref="UntisEvents"/>); a feed has none.</summary>
+        public string? Code { get; init; }
+
+        public string? RoomName { get; init; }
+
+        public string? Change { get; init; }
+    }
 
     // The part of iCalendar (RFC 5545) that school timetables use: single events with a start, an end and some text.
     // Times with a TZID or in UTC are exact; floating times are read in `defaultZone`. Recurrence rules are not expanded; they are counted instead.

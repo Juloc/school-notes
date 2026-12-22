@@ -283,15 +283,17 @@ namespace JuNotes.Frontend.Api
 
             var schoolApi = secured.MapGroup("/school").AddEndpointFilter(OnlyWhatIsHeldForEverybody);
             schoolApi.MapGet("/status", (SchoolImportService import) => Json(import.Status));
-            schoolApi.MapGet("/calendar", async (DateTimeOffset? from, DateTimeOffset? to, SchoolStore store, TimeProvider time, CancellationToken ct) =>
+            schoolApi.MapGet("/news", async (int? limit, SchoolStore store, CancellationToken ct) => Json(await store.NewsAsync(limit ?? 20, ct)));
+
+            // The timetable is each person's own (also a member's device): the events of the token's person only, never another's.
+            secured.MapGroup("/school").MapGet("/calendar", async (DateTimeOffset? from, DateTimeOffset? to, HttpContext context, SchoolStore store, TimeProvider time, CancellationToken ct) =>
             {
                 var start = from ?? time.GetUtcNow().AddDays(-1);
                 var end = to ?? start.AddDays(14);
                 return end <= start || end - start > TimeSpan.FromDays(366)
                     ? Results.Problem("The range must be positive and at most a year.", statusCode: 400)
-                    : Json(await store.EventsAsync(start, end, ct));
+                    : Json(await store.EventsAsync(PersonId(context), start, end, ct));
             });
-            schoolApi.MapGet("/news", async (int? limit, SchoolStore store, CancellationToken ct) => Json(await store.NewsAsync(limit ?? 20, ct)));
 
             var assetApi = secured.MapGroup("/assets");
             assetApi.MapPut("/{id:guid}", async (Guid id, HttpRequest request, HttpContext context, AssetService assets, CancellationToken ct) =>

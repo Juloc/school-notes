@@ -276,6 +276,30 @@ namespace JuNotes.Backend.Tests
         }
 
         [RequiresDatabaseFact]
+        public async Task The_next_lesson_is_that_of_the_persons_own_timetable_and_of_nobody_elses()
+        {
+            await using var scene = await StartAsync("admin");
+            DateTimeOffset At(int days) => Today.AddDays(days).ToDateTime(new TimeOnly(8, 0)) is var local ? new(local, Berlin.GetUtcOffset(local)) : default;
+            var deutschOfB = Guid.NewGuid();
+            await scene.Host.Services.GetRequiredService<SyncService>().PushAsync(new PushRequest([Row("subject", deutschOfB, """{"name":"Deutsch","color":"#0a84ff","symbol":"book","sort":0}""")]), new SyncOwner(scene.B, "ben", "test"), null, default);
+            // the feed of the installation is A's (the person of the shared token); B's lessons are rows of B, as a connection of B stores them
+            await scene.Host.Services.GetRequiredService<SchoolStore>().ReplaceEventsAsync("test", [new IcsEvent("a", At(2), At(2).AddMinutes(45), "D", null, null, false, false)], default);
+            await using (var insert = scene.Database.Data.CreateCommand("insert into calendar_events (source, uid, starts_at, ends_at, summary, owner_id) values ('untis', 'b', $1, $2, 'D', $3)"))
+            {
+                insert.Parameters.Add(new NpgsqlParameter { Value = At(5).ToUniversalTime() });
+                insert.Parameters.Add(new NpgsqlParameter { Value = At(5).AddMinutes(45).ToUniversalTime() });
+                insert.Parameters.Add(new NpgsqlParameter { Value = scene.B });
+                await insert.ExecuteNonQueryAsync();
+            }
+
+            var ofA = await NewAsync(scene, "Aufgabe-von-A");
+            Assert.Equal(Today.AddDays(2), (await TaskAsync(scene, scene.A, ofA))!.Due);
+            var saved = await PostAsync(scene.BClient, "/tasks/new", ("title", "Aufgabe-von-B"), ("kind", "homework"), ("subject", deutschOfB.ToString()));
+            Assert.Equal(HttpStatusCode.SeeOther, saved.StatusCode);
+            Assert.Equal(Today.AddDays(5), (await TaskAsync(scene, scene.B, await OnlyTaskAsync(scene.Database, "Aufgabe-von-B")))!.Due);
+        }
+
+        [RequiresDatabaseFact]
         public async Task The_door_of_the_iPad_app_neither_gives_nor_takes_a_task()
         {
             await using var scene = await StartAsync("admin");

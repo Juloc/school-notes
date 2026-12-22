@@ -37,9 +37,15 @@ Betrieb mit Docker (Server und Postgres): `.env.example` nach `.env` kopieren, `
 `docker compose up -d`. Der Server hört auf `127.0.0.1:8098`; Backups liegen im Volume unter `/data/backups` (nachts um 3 Uhr,
 die neuesten 7 bleiben, dazu eines vor jeder Migration).
 
-Schule (alles optional): `School__TimetableIcsUrl` ist der iCal-Link des Stundenplans (in WebUntis unter „Stundenplan abonnieren“,
+Stundenplan je Person: unter Einstellungen, „Stundenplan“, fügt jede Person den Text aus dem QR-Code „Untis Mobile“ ihres eigenen Profils ein
+(kein Passwort). Der Server holt selten: am Abend vor einem Schultag gegen 19:30 Uhr und am Schultag gegen 6:30 Uhr, in den Ferien einmal in
+der Woche; „Jetzt holen“ höchstens alle fünf Minuten. Nur diese Person sieht den Stundenplan (Startseite, `/api/v1/school/calendar` mit ihrem
+Gerät); „Trennen“ löscht Schlüssel und Stunden sofort. Dafür ist nichts in der Umgebung einzustellen.
+
+Schule für die ganze Installation (alles optional): `School__TimetableIcsUrl` ist der iCal-Link des Stundenplans (in WebUntis unter „Stundenplan abonnieren“,
 `webcal://` geht auch), `School__NewsFeedUrl` ein RSS- oder Atom-Feed der Schul-Website. Der Server holt beides alle 30 Minuten
-und stellt es unter `/api/v1/school/calendar` und `/api/v1/school/news` bereit, ebenfalls mit dem Token.
+und stellt es unter `/api/v1/school/calendar` und `/api/v1/school/news` bereit, ebenfalls mit dem Token; dieser Kalender gehört der Person, für die das
+Token steht.
 
 KI (Phase 3): Das Codex-CLI muss im Image oder auf dem Server stehen (`Codex__Executable`, Standard `codex`); die Anmeldung liegt unter
 `Codex__Home` (im Docker-Image `/data/codex`) und wird im Admin-Bereich per Geräteanmeldung gemacht. `Ai__DailyLimit` (Standard 60)

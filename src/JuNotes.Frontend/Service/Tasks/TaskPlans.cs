@@ -7,8 +7,8 @@ using JuNotes.Frontend.Admin;
 namespace JuNotes.Frontend.Service.Tasks
 {
     /// <summary>
-    /// What the tasks ask of the timetable: the day a new task is offered first ("bis zur nächsten Stunde" of its subject, else in a week) and the times lessons start. The timetable belongs to the installation and is read
-    /// only for those who get it through /api/v1/school (an administrator and the person the shared token was written down for), the rule of the start page.
+    /// What the tasks ask of the timetable: the day a new task is offered first ("bis zur nächsten Stunde" of its subject, else in a week) and the times lessons start. The timetable is the caller's own
+    /// (<see cref="SchoolStore.EventsAsync"/>), the rule of the start page; nobody else's lessons are read, and nothing of an event but its day and time leaves this class.
     /// </summary>
     internal sealed class TaskPlans(SchoolStore school, SchoolOptions options, OwnerDirectory owners, TimeProvider time)
     {
@@ -24,29 +24,19 @@ namespace JuNotes.Frontend.Service.Tasks
 
         public DateOnly Today => TaskDates.Today(Now, Zone);
 
-        public async Task<bool> MayReadTimetableAsync(Caller caller, CancellationToken ct) => caller.Role == Permissions.AdminRole || await owners.PinnedAsync(ct) == caller.UserId;
-
-        /// <summary>For each subject of the person the day of its next lesson; empty for who does not get the timetable.</summary>
+        /// <summary>For each subject of the person the day of its next lesson; empty without a timetable.</summary>
         public async Task<IReadOnlyDictionary<Guid, DateOnly>> NextLessonsAsync(Caller caller, IReadOnlyList<SubjectInfo> folders, CancellationToken ct)
         {
             var subjects = folders.Where(folder => folder.IsSubject).ToList();
-            if (subjects.Count == 0 || !await MayReadTimetableAsync(caller, ct))
-            {
-                return new Dictionary<Guid, DateOnly>();
-            }
-
-            return (await TimetableAsync(ct)).NextLessonDays(subjects, Now);
+            return subjects.Count == 0
+                ? new Dictionary<Guid, DateOnly>()
+                : new Timetable(await EventsAsync(caller, Days, ct), Zone).NextLessonDays(subjects, Now);
         }
 
-        /// <summary>The times lessons of the coming two weeks start; empty for who does not get the timetable.</summary>
+        /// <summary>The times lessons of the coming two weeks start; empty without a timetable.</summary>
         public async Task<IReadOnlyList<TimeOnly>> LessonStartsAsync(Caller caller, CancellationToken ct)
         {
-            if (!await MayReadTimetableAsync(caller, ct))
-            {
-                return [];
-            }
-
-            var events = await school.EventsAsync(Now, Now.AddDays(14), ct);
+            var events = await EventsAsync(caller, 14, ct);
             return [.. events.Where(item => !item.AllDay && !item.Cancelled).Select(item => TimeOnly.FromDateTime(TimeZoneInfo.ConvertTime(item.Start, Zone).DateTime)).Distinct().Order()];
         }
 
@@ -54,6 +44,11 @@ namespace JuNotes.Frontend.Service.Tasks
         public async Task<DateOnly> DefaultDueAsync(Caller caller, Guid? subject, IReadOnlyList<SubjectInfo> folders, CancellationToken ct) =>
             subject is { } id && (await NextLessonsAsync(caller, folders, ct)).TryGetValue(id, out var day) ? day : Today.AddDays(Fallback);
 
-        private async Task<Timetable> TimetableAsync(CancellationToken ct) => new(await school.EventsAsync(Now, Now.AddDays(Days), ct), Zone);
+        private async Task<IReadOnlyList<StoredEvent>> EventsAsync(Caller caller, int days, CancellationToken ct)
+        {
+            // the feed of the installation is the person's the shared token is written down for: written down first, as on the start page
+            await owners.EnsureClaimedAsync(ct);
+            return await school.EventsAsync(caller.UserId, Now, Now.AddDays(days), ct);
+        }
     }
 }

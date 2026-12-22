@@ -33,17 +33,17 @@ namespace JuNotes.Backend.School
             ordered.FirstOrDefault(item => !item.AllDay && DayOf(item.Start) > DayOf(at)) is { } first ? Lessons(first.Start) : [];
 
         /// <summary>
-        /// For each of the subjects the first day after the day of <paramref name="at"/> that has a lesson of it which takes place (the lesson's title matched by <see cref="SubjectMatcher"/>). Web only.
+        /// For each of the subjects the first day after the day of <paramref name="at"/> that has a lesson of it which takes place (matched by <see cref="SubjectMatcher"/>: the lesson's title, else its short code). Web only.
         /// </summary>
         public IReadOnlyDictionary<Guid, DateOnly> NextLessonDays(IReadOnlyList<SubjectInfo> subjects, DateTimeOffset at)
         {
             var result = new Dictionary<Guid, DateOnly>();
-            var matched = new Dictionary<string, Guid?>(StringComparer.Ordinal);
+            var matched = new Dictionary<(string, string?), Guid?>();
             foreach (var item in ordered.Where(item => !item.AllDay && !item.Cancelled && DayOf(item.Start) > DayOf(at)))
             {
-                if (!matched.TryGetValue(item.Summary, out var subject))
+                if (!matched.TryGetValue((item.Summary, item.Code), out var subject))
                 {
-                    matched[item.Summary] = subject = SubjectMatcher.Match(item.Summary, subjects)?.Id;
+                    matched[(item.Summary, item.Code)] = subject = SubjectMatcher.Match(item, subjects)?.Id;
                 }
 
                 if (subject is { } id)

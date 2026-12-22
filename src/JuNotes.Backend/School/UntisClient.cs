@@ -1,175 +1,239 @@
+using System.Collections.Concurrent;
 using System.Globalization;
-using System.Net.Http.Json;
+using System.Net;
+using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Base.Accounts;
+using JuNotes.Backend.Infrastructure;
 
 namespace JuNotes.Backend.School
 {
-    public interface IUntisSource
+    /// <summary>What went wrong with a call to Untis. The server's own words are never kept: they may name the person.</summary>
+    public enum UntisFailure { KeyRefused, SchoolUnknown, NoRight, ClockWrong, Unreachable, Unreadable }
+
+    public sealed class UntisException(UntisFailure failure, int code = 0) : Exception($"Untis: {failure} ({code})")
     {
-        Task<IReadOnlyList<IcsEvent>> FetchAsync(DateOnly from, DateOnly until, CancellationToken ct);
+        public UntisFailure Failure { get; } = failure;
+
+        /// <summary>The error number of Untis, or the HTTP status; 0 without one.</summary>
+        public int Code { get; } = code;
     }
 
-    // Reads her timetable from WebUntis through its JSON-RPC interface: sign in, ask for the timetable of the signed-in student, sign out.
-    // The answer becomes the same events an iCal file would, so the rest of the school features does not care where they come from.
-    public sealed partial class UntisClient(HttpClient client, SchoolOptions options) : IUntisSource
+    /// <summary>The element whose timetable is asked for: the signed-in student.</summary>
+    public sealed record UntisElement(long Id, string Type);
+
+    public sealed record UntisName(string Brief, string Full);
+
+    /// <summary>Subjects and rooms by their number, as far as an answer names them. Teachers and pupils are never read.</summary>
+    public sealed record UntisNames(Dictionary<long, UntisName> Subjects, Dictionary<long, UntisName> Rooms)
+    {
+        public static UntisNames Empty() => new([], []);
+
+        public void Add(UntisNames other)
+        {
+            foreach (var (id, name) in other.Subjects)
+            {
+                Subjects.TryAdd(id, name);
+            }
+
+            foreach (var (id, name) in other.Rooms)
+            {
+                Rooms.TryAdd(id, name);
+            }
+        }
+    }
+
+    /// <summary>One period as the service says it, in the school's wall-clock time.</summary>
+    public sealed record UntisPeriod(long Id, DateTime Start, DateTime End, IReadOnlyList<long> Subjects, IReadOnlyList<long> Rooms, IReadOnlyList<long> ReplacedRooms, bool OtherReplaced,
+        IReadOnlyList<string> States, string? Substitution, string? Info, string? Lesson, bool Exam, string? ExamName);
+
+    public sealed record UntisExam(long Id, DateTime Start, DateTime End, long SubjectId, string Name, string? Text);
+
+    public sealed record UntisHomework(long Id, long SubjectId, DateOnly Assigned, DateOnly Due, string Text, string? Remark, bool Done);
+
+    public sealed record UntisMessage(long Id, string Subject, string Body);
+
+    public sealed record UntisTimetable(IReadOnlyList<UntisPeriod> Periods, UntisNames Names);
+
+    public sealed record UntisUser(UntisElement Element, UntisNames Names);
+
+    /// <summary>
+    /// The calls of the Untis Mobile app (<c>jsonrpc_intern.do</c>, not described by the maker; the shapes are as public libraries read them, see docs/DECISIONS.md, and only the real service can confirm them).
+    /// No sign-in and no session: every call carries the user, a one-time code made of the key (RFC 6238, the base's <see cref="Totp"/>) and the time. One request at a time for each server.
+    /// </summary>
+    public sealed partial class UntisClient(HttpClient client, TimeProvider time)
     {
         private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(30);
-        private static readonly string[] ClassFields = ["id", "name"];
-        private static readonly string[] NamedFields = ["id", "name", "longname"];
+        private const int MaxBytes = FeedFetcher.MaxBytes;
+        private const int MaxText = 4000;
+        private const int MaxEntries = 2000;
 
-        [GeneratedRegex(@"^[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:\d{1,5})?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
-        private static partial Regex HostPattern();
+        private readonly ConcurrentDictionary<string, SemaphoreSlim> _servers = new(StringComparer.OrdinalIgnoreCase);
 
-        // "https://xyz.webuntis.com/WebUntis/" and "xyz.webuntis.com" both mean the same server. Anything that is not a plain host name is refused,
-        // so the setting cannot be used to make the server call somewhere else.
-        public static string NormalizeHost(string? value)
+        /// <summary>The guarded outbound connection: no redirect, no proxy, no address inside the own network.</summary>
+        public static HttpMessageHandler CreateHandler() => OutboundGuard.CreateHandler(allowInternal: false);
+
+        /// <summary>The one-time code of a moment, as the number the service takes.</summary>
+        public static int Otp(byte[] secret, DateTimeOffset at) => int.Parse(Totp.Hotp(secret, at.ToUnixTimeSeconds() / Totp.StepSeconds), CultureInfo.InvariantCulture);
+
+        public async Task<UntisUser> UserDataAsync(UntisAccount account, CancellationToken ct)
         {
-            var host = (value ?? string.Empty).Trim();
-            foreach (var prefix in new[] { "https://", "http://" })
+            var result = await CallAsync(account, "getUserData2017", new() { ["elementId"] = 0, ["deviceOs"] = "AND", ["deviceOsVersion"] = "" }, ct);
+            var user = Part(result, "userData");
+            var id = Number(user, "elemId");
+            var type = Text(user, "elemType");
+            if (id <= 0 || type is null)
             {
-                if (host.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
-                {
-                    host = host[prefix.Length..];
-                }
+                throw new UntisException(UntisFailure.NoRight);
             }
 
-            var slash = host.IndexOf('/', StringComparison.Ordinal);
-            if (slash >= 0)
-            {
-                host = host[..slash];
-            }
-
-            return HostPattern().IsMatch(host) ? host.ToLowerInvariant() : throw new FeedFetchException("Der WebUntis-Server ist keine gültige Adresse (zum Beispiel xyz.webuntis.com).");
+            return new UntisUser(new UntisElement(id, type), NamesOf(Part(result, "masterData")));
         }
 
-        public async Task<IReadOnlyList<IcsEvent>> FetchAsync(DateOnly from, DateOnly until, CancellationToken ct)
+        public async Task<UntisTimetable> TimetableAsync(UntisAccount account, UntisElement element, DateOnly from, DateOnly until, CancellationToken ct)
         {
-            var untis = options.Untis;
-            if (!untis.IsConfigured)
+            var result = await CallAsync(account, "getTimetable2017", new()
             {
-                throw new FeedFetchException("WebUntis ist nicht vollständig eingerichtet.");
+                ["id"] = element.Id,
+                ["type"] = element.Type,
+                ["startDate"] = Day(from),
+                ["endDate"] = Day(until),
+                ["masterDataTimestamp"] = 0,
+                ["timetableTimestamp"] = 0,
+                ["timetableTimestamps"] = Array.Empty<long>(),
+            }, ct);
+            var timetable = Part(result, "timetable");
+            return new UntisTimetable([.. Items(timetable, "periods").Select(Period).OfType<UntisPeriod>()], NamesOf(Part(result, "masterData")));
+        }
+
+        public async Task<IReadOnlyList<UntisExam>> ExamsAsync(UntisAccount account, UntisElement element, DateOnly from, DateOnly until, CancellationToken ct)
+        {
+            var result = await CallAsync(account, "getExams2017", Span(element, from, until), ct);
+            return [.. Items(result, "exams").Select(Exam).OfType<UntisExam>()];
+        }
+
+        public async Task<IReadOnlyList<UntisHomework>> HomeworkAsync(UntisAccount account, UntisElement element, DateOnly from, DateOnly until, CancellationToken ct)
+        {
+            var result = await CallAsync(account, "getHomeWork2017", Span(element, from, until), ct);
+            var lessons = Part(result, "lessonsById");
+            var found = new List<UntisHomework>();
+            foreach (var item in Items(result, "homeWorks"))
+            {
+                var id = Number(item, "id");
+                if (id == 0 || Date(Text(item, "endDate")) is not { } due || Plain(Text(item, "text")) is not { } text)
+                {
+                    continue;
+                }
+
+                var subject = Number(Part(lessons, Number(item, "lessonId").ToString(CultureInfo.InvariantCulture)), "subjectId");
+                var done = item.TryGetProperty("completed", out var completed) && completed.ValueKind == JsonValueKind.True;
+                found.Add(new UntisHomework(id, subject, Date(Text(item, "startDate")) ?? due, due, text, Plain(Text(item, "remark")), done));
             }
 
-            var endpoint = new Uri($"https://{NormalizeHost(untis.Server)}/WebUntis/jsonrpc.do?school={Uri.EscapeDataString(untis.School!.Trim())}");
-            using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            limit.CancelAfter(Timeout);
-            string? session = null;
+            return found;
+        }
+
+        public async Task<IReadOnlyList<UntisMessage>> MessagesAsync(UntisAccount account, DateOnly day, CancellationToken ct)
+        {
+            var result = await CallAsync(account, "getMessagesOfDay2017", new() { ["date"] = Day(day) }, ct);
+            var found = new List<UntisMessage>();
+            foreach (var item in Items(result, "messages"))
+            {
+                var subject = Plain(Text(item, "subject")) ?? string.Empty;
+                var body = Plain(Text(item, "body")) ?? string.Empty;
+                if (subject.Length + body.Length > 0)
+                {
+                    found.Add(new UntisMessage(Number(item, "id"), subject, body));
+                }
+            }
+
+            return found;
+        }
+
+        private static Dictionary<string, object> Span(UntisElement element, DateOnly from, DateOnly until) =>
+            new() { ["id"] = element.Id, ["type"] = element.Type, ["startDate"] = Day(from), ["endDate"] = Day(until) };
+
+        private static string Day(DateOnly date) => date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+        private async Task<JsonElement> CallAsync(UntisAccount account, string method, Dictionary<string, object> parameters, CancellationToken ct)
+        {
+            // The account was checked when it was read; checked again here, so no stored row can send a call anywhere else.
+            if (!UntisAccount.IsAllowedHost(account.Server))
+            {
+                throw new UntisException(UntisFailure.SchoolUnknown);
+            }
+
+            var gate = _servers.GetOrAdd(account.Server, _ => new SemaphoreSlim(1, 1));
+            await gate.WaitAsync(ct);
             try
             {
-                var sign = await CallAsync(endpoint, null, "authenticate", new { user = untis.User!.Trim(), password = untis.Password, client = "JuNotes" }, limit.Token);
-                session = sign.TryGetProperty("sessionId", out var id) ? id.GetString() : null;
-                if (string.IsNullOrEmpty(session) || !sign.TryGetProperty("personId", out var person) || !sign.TryGetProperty("personType", out var type)
-                    || person.ValueKind != JsonValueKind.Number || type.ValueKind != JsonValueKind.Number || !person.TryGetInt32(out var personId) || !type.TryGetInt32(out var personType))
+                using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                limit.CancelAfter(Timeout);
+                var now = time.GetUtcNow();
+                parameters["auth"] = new { user = account.User, otp = Otp(Base32.Decode(account.Key), now), clientTime = now.ToUnixTimeMilliseconds() };
+                var address = new Uri($"https://{account.Server}/WebUntis/jsonrpc_intern.do?m={method}&school={Uri.EscapeDataString(account.School)}");
+                using var request = new HttpRequestMessage(HttpMethod.Post, address)
                 {
-                    throw new FeedFetchException("WebUntis hat die Anmeldung angenommen, aber keinen Stundenplan für diese Person genannt.");
-                }
-
-                var timetable = await CallAsync(endpoint, session, "getTimetable", new
-                {
-                    options = new
-                    {
-                        element = new { id = personId, type = personType },
-                        startDate = Number(from),
-                        endDate = Number(until),
-                        showInfo = true,
-                        showSubstText = true,
-                        showLsText = true,
-                        klasseFields = ClassFields,
-                        roomFields = NamedFields,
-                        subjectFields = NamedFields,
-                        teacherFields = ClassFields,
-                    },
-                }, limit.Token);
-
-                var events = new List<IcsEvent>();
-                if (timetable.ValueKind == JsonValueKind.Array)
-                {
-                    foreach (var entry in timetable.EnumerateArray())
-                    {
-                        if (Lesson(entry, options.Zone) is { } lesson)
-                        {
-                            events.Add(lesson);
-                        }
-                    }
-                }
-
-                // Holidays are a bonus: a school that does not allow them does not lose the timetable.
+                    Content = new StringContent(JsonSerializer.Serialize(new { id = "school-notes", jsonrpc = "2.0", method, @params = new[] { parameters } }), Encoding.UTF8, "application/json"),
+                };
+                request.Headers.TryAddWithoutValidation("User-Agent", "SchoolNotes");
                 try
                 {
-                    var holidays = await CallAsync(endpoint, session, "getHolidays", new { }, limit.Token);
-                    if (holidays.ValueKind == JsonValueKind.Array)
+                    using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, limit.Token);
+                    if (!response.IsSuccessStatusCode)
                     {
-                        events.AddRange(holidays.EnumerateArray().Select(item => Holiday(item, options.Zone, from, until)).OfType<IcsEvent>());
+                        throw new UntisException(UntisFailure.Unreachable, (int)response.StatusCode);
                     }
-                }
-                catch (FeedFetchException)
-                {
-                    // Left out.
-                }
 
-                return events.OrderBy(item => item.Start).ThenBy(item => item.Summary, StringComparer.Ordinal).ToList();
-            }
-            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
-            {
-                throw new FeedFetchException("WebUntis hat nicht rechtzeitig geantwortet.");
-            }
-            catch (HttpRequestException)
-            {
-                throw new FeedFetchException("WebUntis ist nicht erreichbar.");
+                    return Answer(await ReadLimitedAsync(response, limit.Token));
+                }
+                catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+                {
+                    throw new UntisException(UntisFailure.Unreachable);
+                }
+                catch (Exception failure) when (failure is HttpRequestException or IOException)
+                {
+                    throw new UntisException(UntisFailure.Unreachable);
+                }
             }
             finally
             {
-                if (session is not null)
-                {
-                    try
-                    {
-                        await CallAsync(endpoint, session, "logout", new { }, CancellationToken.None);
-                    }
-                    catch (Exception failure) when (failure is FeedFetchException or HttpRequestException or OperationCanceledException)
-                    {
-                        // A session that stays open for a while does no harm.
-                    }
-                }
+                gate.Release();
             }
         }
 
-        private async Task<JsonElement> CallAsync(Uri endpoint, string? session, string method, object parameters, CancellationToken ct)
+        private static JsonElement Answer(byte[] bytes)
         {
-            using var request = new HttpRequestMessage(HttpMethod.Post, endpoint) { Content = JsonContent.Create(new { id = "junotes", method, @params = parameters, jsonrpc = "2.0" }) };
-            if (session is not null)
-            {
-                request.Headers.TryAddWithoutValidation("Cookie", "JSESSIONID=" + session);
-            }
-
-            using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
-            if (!response.IsSuccessStatusCode)
-            {
-                throw new FeedFetchException($"WebUntis antwortet mit {(int)response.StatusCode}. Prüfe Server und Schulname.");
-            }
-
-            // At most as much as a feed may be (5 MB): a server that never stops cannot fill the memory.
-            var bytes = await ReadLimitedAsync(response, ct);
-            JsonDocument document;
             try
             {
-                document = JsonDocument.Parse(bytes);
+                using var document = JsonDocument.Parse(bytes);
+                var root = document.RootElement;
+                if (root.ValueKind == JsonValueKind.Object && root.TryGetProperty("error", out var error) && error.ValueKind == JsonValueKind.Object)
+                {
+                    var code = (int)Math.Clamp(Number(error, "code"), int.MinValue, int.MaxValue);
+                    throw new UntisException(Meaning(code), code);
+                }
+
+                return root.ValueKind == JsonValueKind.Object && root.TryGetProperty("result", out var result) && result.ValueKind == JsonValueKind.Object
+                    ? result.Clone()
+                    : throw new UntisException(UntisFailure.Unreadable);
             }
             catch (JsonException)
             {
-                throw new FeedFetchException("WebUntis hat keine lesbare Antwort gegeben. Prüfe Server und Schulname.");
-            }
-
-            using (document)
-            {
-                if (document.RootElement.TryGetProperty("error", out var error))
-                {
-                    throw new FeedFetchException(Explain(error.TryGetProperty("code", out var code) && code.TryGetInt32(out var number) ? number : 0));
-                }
-
-                return document.RootElement.TryGetProperty("result", out var result) ? result.Clone() : default;
+                throw new UntisException(UntisFailure.Unreadable);
             }
         }
+
+        // The error numbers as BetterUntis names them. Which of them the service really sends for a refused key is not confirmed.
+        public static UntisFailure Meaning(int code) => code switch
+        {
+            -8502 or -8504 or -8511 or -8520 or -8521 or -8525 or -8526 => UntisFailure.KeyRefused,
+            -8500 => UntisFailure.SchoolUnknown,
+            -8509 or -32601 => UntisFailure.NoRight,
+            -8524 => UntisFailure.ClockWrong,
+            _ => UntisFailure.Unreadable,
+        };
 
         private static async Task<byte[]> ReadLimitedAsync(HttpResponseMessage response, CancellationToken ct)
         {
@@ -180,112 +244,147 @@ namespace JuNotes.Backend.School
             while ((read = await stream.ReadAsync(chunk, ct)) > 0)
             {
                 buffer.Write(chunk, 0, read);
-                if (buffer.Length > FeedFetcher.MaxBytes)
+                if (buffer.Length > MaxBytes)
                 {
-                    throw new FeedFetchException("WebUntis hat eine zu große Antwort gegeben.");
+                    throw new UntisException(UntisFailure.Unreadable);
                 }
             }
 
             return buffer.ToArray();
         }
 
-        // What WebUntis's error codes mean, in a sentence for the admin. The server's own message is not repeated, it may contain the user name.
-        internal static string Explain(int code) => code switch
-        {
-            -8504 => "Benutzername oder Passwort stimmen bei WebUntis nicht.",
-            -8500 => "WebUntis kennt den Benutzer nicht.",
-            -8509 => "Dieser Zugang darf den Stundenplan nicht über die Schnittstelle von WebUntis lesen.",
-            -8520 => "Die Anmeldung bei WebUntis ist nicht gültig.",
-            -8998 => "WebUntis kennt den Schulnamen nicht. Er steht in der Anmeldeadresse hinter school=.",
-            _ => $"WebUntis meldet einen Fehler (Code {code}).",
-        };
+        private static JsonElement Part(JsonElement parent, string name)
+            => parent.ValueKind == JsonValueKind.Object && parent.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Object ? value : default;
 
-        private static int Number(DateOnly date) => (date.Year * 10000) + (date.Month * 100) + date.Day;
+        private static IEnumerable<JsonElement> Items(JsonElement parent, string name)
+            => parent.ValueKind == JsonValueKind.Object && parent.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Array
+                ? value.EnumerateArray().Where(item => item.ValueKind == JsonValueKind.Object).Take(MaxEntries)
+                : [];
 
-        // yyyymmdd and hhmm as WebUntis writes them; a value out of range is no time (the entry is skipped), never an exception.
-        private static bool TryAt(int date, int time, TimeZoneInfo zone, out DateTimeOffset result)
-        {
-            result = default;
-            int year = date / 10000, month = (date / 100) % 100, day = date % 100, hour = time / 100, minute = time % 100;
-            if (year is < 2000 or > 2100 || month is < 1 or > 12 || day < 1 || day > DateTime.DaysInMonth(year, month) || hour is < 0 or > 23 || minute is < 0 or > 59)
-            {
-                return false;
-            }
-
-            var local = new DateTime(year, month, day, hour, minute, 0, DateTimeKind.Unspecified);
-            result = new DateTimeOffset(local, zone.GetUtcOffset(local));
-            return true;
-        }
-
-        // The next local date at midnight: the day of a clock change is 23 or 25 hours long.
-        private static bool TryNextMidnight(int date, TimeZoneInfo zone, out DateTimeOffset result)
-        {
-            result = default;
-            if (!TryAt(date, 0, zone, out var first))
-            {
-                return false;
-            }
-
-            var next = DateTime.SpecifyKind(first.DateTime.AddDays(1), DateTimeKind.Unspecified);
-            result = new DateTimeOffset(next, zone.GetUtcOffset(next));
-            return true;
-        }
-
-        private static string? Name(JsonElement entry, string property, bool preferLong)
-        {
-            if (!entry.TryGetProperty(property, out var list) || list.ValueKind != JsonValueKind.Array || list.GetArrayLength() == 0)
-            {
-                return null;
-            }
-
-            var first = list[0];
-            var text = preferLong ? Text(first, "longname") ?? Text(first, "name") : Text(first, "name") ?? Text(first, "longname");
-            return text;
-        }
+        private static long Number(JsonElement parent, string name)
+            => parent.ValueKind == JsonValueKind.Object && parent.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Number && value.TryGetInt64(out var number) ? number : 0;
 
         private static string? Text(JsonElement parent, string name)
-            => parent.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String && value.GetString()?.Trim() is { Length: > 0 } text ? text : null;
+            => parent.ValueKind == JsonValueKind.Object && parent.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String && Words(value)?.Trim() is { Length: > 0 } text ? text : null;
 
-        // A missing number is 0; a value that is there but is not a number makes the entry unusable.
-        private static bool TryInt(JsonElement parent, string name, out int number)
+        // A string with half a character (a lone surrogate) cannot be read; it counts as not there.
+        private static string? Words(JsonElement value)
         {
-            number = 0;
-            return !parent.TryGetProperty(name, out var value) || (value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out number));
+            try
+            {
+                return value.GetString();
+            }
+            catch (InvalidOperationException)
+            {
+                return null;
+            }
         }
 
-        internal static IcsEvent? Lesson(JsonElement entry, TimeZoneInfo zone)
+        [GeneratedRegex("<[^>]*>")]
+        private static partial Regex Markup();
+
+        // Free text of the school: no markup, no NUL, not longer than a page needs.
+        private static string? Plain(string? text)
         {
-            if (!TryInt(entry, "date", out var date) || !TryInt(entry, "startTime", out var start) || !TryInt(entry, "endTime", out var end) || !TryInt(entry, "id", out var id)
-                || end <= start || !TryAt(date, start, zone, out var from) || !TryAt(date, end, zone, out var to))
+            if (text is null)
             {
                 return null;
             }
 
-            var type = Text(entry, "lstype") ?? "ls";
-            // Lessons and exams. Breaks, standby and office hours are not lessons for her.
-            if (type is not ("ls" or "ex"))
+            var plain = WebUtility.HtmlDecode(Markup().Replace(text, " ")).Replace("\0", string.Empty, StringComparison.Ordinal).Trim();
+            if (plain.Length > MaxText)
             {
-                return null;
+                // never cut through a character of two halves (an emoji): the database does not take half of one
+                plain = plain[..(char.IsHighSurrogate(plain[MaxText - 1]) ? MaxText - 1 : MaxText)];
             }
 
-            var subject = Name(entry, "su", preferLong: true) ?? Text(entry, "lstext") ?? "Unterricht";
-            var summary = type == "ex" ? "Klassenarbeit " + subject : subject;
-            var code = Text(entry, "code");
-            var notes = new[] { Text(entry, "substText"), Text(entry, "lstext"), code == "irregular" ? "Änderung gegenüber dem Plan" : null }.OfType<string>().Distinct().ToList();
-            return new IcsEvent($"untis-{id}-{date}-{start}", from, to, summary, Name(entry, "ro", preferLong: false), notes.Count == 0 ? null : string.Join(" · ", notes), code == "cancelled", false);
+            return plain.Length == 0 ? null : plain;
         }
 
-        internal static IcsEvent? Holiday(JsonElement item, TimeZoneInfo zone, DateOnly from, DateOnly until)
+        // "2027-01-11T07:55Z": the school's wall clock; the "Z" is written but it is not UTC.
+        private static DateTime? Moment(string? text)
+            => text is { Length: >= 16 } && DateTime.TryParseExact(text[..16], "yyyy-MM-dd'T'HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out var moment) && moment.Year is >= 2000 and <= 2100 ? moment : null;
+
+        private static DateOnly? Date(string? text)
+            => DateOnly.TryParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date) && date.Year is >= 2000 and <= 2100 ? date : null;
+
+        private static UntisNames NamesOf(JsonElement master)
         {
-            if (!TryInt(item, "startDate", out var first) || !TryInt(item, "endDate", out var last) || !TryInt(item, "id", out var id) || last < first
-                || (Text(item, "longName") ?? Text(item, "name")) is not { } name || !TryAt(first, 0, zone, out var start) || !TryNextMidnight(last, zone, out var end))
+            var names = UntisNames.Empty();
+            foreach (var (list, target) in new[] { ("subjects", names.Subjects), ("rooms", names.Rooms) })
+            {
+                foreach (var item in Items(master, list))
+                {
+                    var id = Number(item, "id");
+                    var brief = Plain(Text(item, "name"));
+                    var full = Plain(Text(item, "longName"));
+                    if (id > 0 && (brief ?? full) is { } any)
+                    {
+                        target.TryAdd(id, new UntisName(brief ?? any, full ?? any));
+                    }
+                }
+            }
+
+            return names;
+        }
+
+        private static UntisPeriod? Period(JsonElement item)
+        {
+            var id = Number(item, "id");
+            if (id == 0 || Moment(Text(item, "startDateTime")) is not { } start || Moment(Text(item, "endDateTime")) is not { } end || end <= start)
             {
                 return null;
             }
 
-            var windowStart = new DateTimeOffset(from.ToDateTime(TimeOnly.MinValue), zone.GetUtcOffset(from.ToDateTime(TimeOnly.MinValue)));
-            var windowEnd = new DateTimeOffset(until.ToDateTime(TimeOnly.MaxValue), zone.GetUtcOffset(until.ToDateTime(TimeOnly.MaxValue)));
-            return end < windowStart || start > windowEnd ? null : new IcsEvent($"untis-holiday-{id}-{first}", start, end, name, null, null, false, true);
+            var subjects = new List<long>();
+            var rooms = new List<long>();
+            var replacedRooms = new List<long>();
+            var otherReplaced = false;
+            foreach (var element in Items(item, "elements"))
+            {
+                var type = Text(element, "type");
+                var elementId = Number(element, "id");
+                var original = element.TryGetProperty("orgId", out _) ? Number(element, "orgId") : elementId;
+                var replaced = original != elementId && original > 0;
+                if (type == "ROOM")
+                {
+                    if (elementId > 0)
+                    {
+                        rooms.Add(elementId);
+                    }
+
+                    if (replaced)
+                    {
+                        replacedRooms.Add(original);
+                    }
+                }
+                else
+                {
+                    if (type == "SUBJECT" && elementId > 0)
+                    {
+                        subjects.Add(elementId);
+                    }
+
+                    // of a teacher only that there is another one; never who
+                    otherReplaced |= replaced;
+                }
+            }
+
+            var states = item.TryGetProperty("is", out var list) && list.ValueKind == JsonValueKind.Array
+                ? list.EnumerateArray().Where(state => state.ValueKind == JsonValueKind.String).Select(Words).OfType<string>().ToList()
+                : [];
+            var text = Part(item, "text");
+            var exam = Part(item, "exam");
+            return new UntisPeriod(id, start, end, subjects, rooms, replacedRooms, otherReplaced, states, Plain(Text(text, "substitution")), Plain(Text(text, "info")), Plain(Text(text, "lesson")),
+                states.Contains("EXAM") || exam.ValueKind == JsonValueKind.Object, Plain(Text(exam, "name")));
+        }
+
+        private static UntisExam? Exam(JsonElement item)
+        {
+            var id = Number(item, "id");
+            return id == 0 || Moment(Text(item, "startDateTime")) is not { } start || Moment(Text(item, "endDateTime")) is not { } end
+                ? null
+                : new UntisExam(id, start, end, Number(item, "subjectId"), Plain(Text(item, "name")) ?? Plain(Text(item, "examType")) ?? string.Empty, Plain(Text(item, "text")));
         }
     }
 }

@@ -43,7 +43,7 @@ namespace JuNotes.Backend.Tests
             Assert.Equal(2, status.EventCount);
             Assert.Equal(1, status.NewsCount);
             var store = new SchoolStore(database.Data);
-            var lessons = await store.EventsAsync(new DateTimeOffset(2026, 11, 19, 0, 0, 0, TimeSpan.Zero), new DateTimeOffset(2026, 11, 20, 0, 0, 0, TimeSpan.Zero), CancellationToken.None);
+            var lessons = await store.EventsAsync(null, new DateTimeOffset(2026, 11, 19, 0, 0, 0, TimeSpan.Zero), new DateTimeOffset(2026, 11, 20, 0, 0, 0, TimeSpan.Zero), CancellationToken.None);
             Assert.Equal("Mathematik", Assert.Single(lessons).Summary);
             Assert.Equal("Elternabend", Assert.Single(await store.NewsAsync(10, CancellationToken.None)).Title);
         }
@@ -152,7 +152,7 @@ namespace JuNotes.Backend.Tests
                 "BEGIN:VEVENT\r\nUID:h\r\nDTSTART;VALUE=DATE:20261119\r\nDTEND;VALUE=DATE:20261120\r\nSUMMARY:Studientag\r\nEND:VEVENT\r\n");
             await Service(database, fetcher, new SchoolOptions { TimetableIcsUrl = TimetableUrl }).ImportAsync(CancellationToken.None);
 
-            var events = await new SchoolStore(database.Data).EventsAsync(new DateTimeOffset(2026, 11, 18, 0, 0, 0, TimeSpan.Zero), new DateTimeOffset(2026, 11, 21, 0, 0, 0, TimeSpan.Zero), CancellationToken.None);
+            var events = await new SchoolStore(database.Data).EventsAsync(null, new DateTimeOffset(2026, 11, 18, 0, 0, 0, TimeSpan.Zero), new DateTimeOffset(2026, 11, 21, 0, 0, 0, TimeSpan.Zero), CancellationToken.None);
 
             Assert.True(events.Single(item => item.Summary == "Englisch").Cancelled);
             Assert.True(events.Single(item => item.Summary == "Studientag").AllDay);
@@ -190,7 +190,7 @@ namespace JuNotes.Backend.Tests
 
             Assert.Null(status.LastError);
             var store = new SchoolStore(database.Data);
-            Assert.Equal("Mathematik", Assert.Single(await store.EventsAsync(new DateTimeOffset(2026, 11, 19, 0, 0, 0, TimeSpan.Zero), new DateTimeOffset(2026, 11, 20, 0, 0, 0, TimeSpan.Zero), CancellationToken.None)).Summary);
+            Assert.Equal("Mathematik", Assert.Single(await store.EventsAsync(null, new DateTimeOffset(2026, 11, 19, 0, 0, 0, TimeSpan.Zero), new DateTimeOffset(2026, 11, 20, 0, 0, 0, TimeSpan.Zero), CancellationToken.None)).Summary);
         }
 
         [RequiresDatabaseFact]

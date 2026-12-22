@@ -1,230 +1,272 @@
 using System.Net;
+using System.Net.Sockets;
 using System.Text;
-using System.Text.Json;
+using Base.Accounts;
 using JuNotes.Backend.School;
-using Microsoft.Extensions.Logging.Abstractions;
 
 namespace JuNotes.Backend.Tests
 {
+    // The pure parts of the timetable from Untis: the text of the QR code, the one-time code, the calls, what a period becomes, when the server asks, and the outbound guard.
     public class UntisTests
     {
-        private sealed class FakeUntis(Func<string, string?, string> answer) : HttpMessageHandler
-        {
-            public List<(string Method, string? Cookie, Uri Url, string Body)> Calls { get; } = [];
+        private static readonly TimeZoneInfo Berlin = TimeZoneInfo.FindSystemTimeZoneById("Europe/Berlin");
 
-            protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        private const string Good = "untis://setschool?url=xyz.webuntis.com&school=Test+School&user=anna&key=JBSWY3DPEHPK3PXP";
+
+        [Theory]
+        [InlineData(Good, "xyz.webuntis.com", "Test School", "anna")]
+        [InlineData("  UNTIS://setschool/?url=https%3A%2F%2FXyz.WebUntis.com%2FWebUntis%2F&school=a%20b&user=c%40d&key=jbswy3dpehpk3pxp%3D%3D&schoolNumber=4  ", "xyz.webuntis.com", "a b", "c@d")]
+        [InlineData("untis://setschool?url=a.b.webuntis.com&school=s&\r\nuser=u&key=JBSWY3DP\nEHPK3PXP", "a.b.webuntis.com", "s", "u")]
+        public void The_text_of_the_code_is_read(string text, string server, string school, string user)
+        {
+            var account = UntisAccount.TryParse(text, out var problem);
+
+            Assert.Equal(UntisQrProblem.None, problem);
+            Assert.Equal((server, school, user, "JBSWY3DPEHPK3PXP"), (account!.Server, account.School, account.User, account.Key));
+            // a log or an error report that prints the account has no key in it
+            Assert.DoesNotContain(account.Key, account.ToString(), StringComparison.Ordinal);
+        }
+
+        private sealed class Says(string answer) : HttpMessageHandler
+        {
+            protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+                Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(answer, Encoding.UTF8, "application/json") });
+        }
+
+        [Fact]
+        public async Task Half_a_character_in_a_text_never_reaches_the_database()
+        {
+            // the first message has a lone surrogate, the second an emoji exactly where the text is cut
+            var body = new string('a', 3999) + "\U0001F600 end";
+            var answer = $$$"""{"result":{"messages":[{"id":1,"subject":"\ud83d","body":"ok"},{"id":2,"subject":"s","body":"{{{body}}}"}]}}""";
+            var client = new UntisClient(new HttpClient(new Says(answer)), TimeProvider.System);
+
+            var messages = await client.MessagesAsync(UntisAccount.TryParse(Good, out _)!, new DateOnly(2027, 1, 13), default);
+
+            Assert.Equal(["", "s"], messages.Select(message => message.Subject));
+            Assert.Equal(new string('a', 3999), messages[1].Body);
+        }
+
+        [Theory]
+        [InlineData(null, UntisQrProblem.NotACode)]
+        [InlineData("", UntisQrProblem.NotACode)]
+        [InlineData("https://xyz.webuntis.com/", UntisQrProblem.NotACode)]
+        [InlineData("untis://other?url=xyz.webuntis.com&school=s&user=u&key=JBSWY3DPEHPK3PXP", UntisQrProblem.NotACode)]
+        [InlineData("untis://setschool?url=http://xyz.webuntis.com&school=s&user=u&key=JBSWY3DPEHPK3PXP", UntisQrProblem.Insecure)]
+        [InlineData("untis://setschool?url=example.com&school=s&user=u&key=JBSWY3DPEHPK3PXP", UntisQrProblem.ForeignHost)]
+        [InlineData("untis://setschool?url=webuntis.com.example.com&school=s&user=u&key=JBSWY3DPEHPK3PXP", UntisQrProblem.ForeignHost)]
+        [InlineData("untis://setschool?url=example.com/.webuntis.com&school=s&user=u&key=JBSWY3DPEHPK3PXP", UntisQrProblem.ForeignHost)]
+        [InlineData("untis://setschool?url=xyz.webuntis.com%40example.com&school=s&user=u&key=JBSWY3DPEHPK3PXP", UntisQrProblem.ForeignHost)]
+        [InlineData("untis://setschool?url=xyz.webuntis.com:8443&school=s&user=u&key=JBSWY3DPEHPK3PXP", UntisQrProblem.ForeignHost)]
+        [InlineData("untis://setschool?url=evilwebuntis.com&school=s&user=u&key=JBSWY3DPEHPK3PXP", UntisQrProblem.ForeignHost)]
+        [InlineData("untis://setschool?url=192.0.2.7&school=s&user=u&key=JBSWY3DPEHPK3PXP", UntisQrProblem.ForeignHost)]
+        [InlineData("untis://setschool?school=s&user=u&key=JBSWY3DPEHPK3PXP", UntisQrProblem.Missing)]
+        [InlineData("untis://setschool?url=xyz.webuntis.com&user=u&key=JBSWY3DPEHPK3PXP", UntisQrProblem.Missing)]
+        [InlineData("untis://setschool?url=xyz.webuntis.com&school=s&key=JBSWY3DPEHPK3PXP", UntisQrProblem.Missing)]
+        [InlineData("untis://setschool?url=xyz.webuntis.com&school=s&user=u", UntisQrProblem.Missing)]
+        [InlineData("untis://setschool?url=xyz.webuntis.com&school=s&user=u&key=not-base32!", UntisQrProblem.BadKey)]
+        [InlineData("untis://setschool?url=xyz.webuntis.com&school=s&user=u&key=JBSWY3DP", UntisQrProblem.BadKey)]
+        public void Anything_else_is_refused(string? text, UntisQrProblem expected)
+        {
+            Assert.Null(UntisAccount.TryParse(text, out var problem));
+            Assert.Equal(expected, problem);
+        }
+
+        // RFC 6238, appendix B, SHA-1: the last six of the eight digits.
+        [Theory]
+        [InlineData(59L, 287082)]
+        [InlineData(1111111109L, 81804)]
+        [InlineData(1111111111L, 50471)]
+        [InlineData(1234567890L, 5924)]
+        [InlineData(2000000000L, 279037)]
+        [InlineData(20000000000L, 353130)]
+        public void The_one_time_code_is_that_of_RFC_6238(long seconds, int expected) =>
+            Assert.Equal(expected, UntisClient.Otp(Encoding.ASCII.GetBytes("12345678901234567890"), DateTimeOffset.FromUnixTimeSeconds(seconds)));
+
+        private static UntisAccount Anna => UntisAccount.TryParse(FakeUntisServer.Qr("anna"), out _)!;
+
+        private static (FakeUntisServer Server, UntisClient Client, ManualClock Clock) Stand(params DateOnly[] days)
+        {
+            var server = new FakeUntisServer();
+            server.Accounts["anna"] = new FakeUntisServer.Account { Days = [.. days] };
+            var clock = new ManualClock(new DateTimeOffset(2027, 1, 11, 6, 30, 0, TimeSpan.Zero));
+            return (server, new UntisClient(new HttpClient(server), clock), clock);
+        }
+
+        private sealed class ManualClock(DateTimeOffset now) : TimeProvider
+        {
+            public override DateTimeOffset GetUtcNow() => now;
+        }
+
+        [Fact]
+        public async Task A_call_carries_the_user_a_one_time_code_and_the_time_and_no_password()
+        {
+            var (server, client, clock) = Stand(new DateOnly(2027, 1, 13));
+
+            var user = await client.UserDataAsync(Anna, default);
+            var timetable = await client.TimetableAsync(Anna, user.Element, new DateOnly(2027, 1, 4), new DateOnly(2027, 2, 8), default);
+
+            Assert.Equal(new UntisElement(77, "STUDENT"), user.Element);
+            Assert.Single(timetable.Periods);
+            var call = server.Calls[1];
+            Assert.Equal("https://stand-in.webuntis.com/WebUntis/jsonrpc_intern.do?m=getTimetable2017&school=Test%20School", call.Url.AbsoluteUri);
+            var auth = call.Parameters.GetProperty("auth");
+            Assert.Equal("anna", auth.GetProperty("user").GetString());
+            Assert.Equal(clock.GetUtcNow().ToUnixTimeMilliseconds(), auth.GetProperty("clientTime").GetInt64());
+            Assert.Equal(UntisClient.Otp(Base32.Decode(FakeUntisServer.Key), clock.GetUtcNow()), auth.GetProperty("otp").GetInt32());
+            Assert.Equal(("STUDENT", 77L, "2027-01-04", "2027-02-08"),
+                (call.Parameters.GetProperty("type").GetString(), call.Parameters.GetProperty("id").GetInt64(), call.Parameters.GetProperty("startDate").GetString(), call.Parameters.GetProperty("endDate").GetString()));
+            Assert.DoesNotContain("password", call.Body, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain(FakeUntisServer.Key, call.Body + call.Url, StringComparison.Ordinal);
+        }
+
+        [Theory]
+        [InlineData(-8504, 0, UntisFailure.KeyRefused)]
+        [InlineData(-8521, 0, UntisFailure.KeyRefused)]
+        [InlineData(-8500, 0, UntisFailure.SchoolUnknown)]
+        [InlineData(-8509, 0, UntisFailure.NoRight)]
+        [InlineData(-8524, 0, UntisFailure.ClockWrong)]
+        [InlineData(-8998, 0, UntisFailure.Unreadable)]
+        [InlineData(0, 503, UntisFailure.Unreachable)]
+        public async Task A_refusal_has_its_own_word_and_the_services_text_is_not_kept(int error, int status, UntisFailure expected)
+        {
+            var (server, client, _) = Stand();
+            server.Accounts["anna"].Error = error;
+            server.Status = status;
+
+            var failure = await Assert.ThrowsAsync<UntisException>(() => client.UserDataAsync(Anna, default));
+
+            Assert.Equal(expected, failure.Failure);
+            Assert.DoesNotContain("anna", failure.ToString(), StringComparison.Ordinal);
+        }
+
+        [Fact]
+        public async Task An_account_of_another_host_is_never_called_whatever_its_row_says()
+        {
+            var (server, client, _) = Stand();
+
+            await Assert.ThrowsAsync<UntisException>(() => client.UserDataAsync(new UntisAccount("example.com", "s", "anna", FakeUntisServer.Key), default));
+
+            Assert.Empty(server.Calls);
+        }
+
+        [Fact]
+        public async Task The_guard_refuses_an_address_inside_the_own_network()
+        {
+            using var listener = new TcpListener(IPAddress.Loopback, 0);
+            listener.Start();
+            using var client = new HttpClient(UntisClient.CreateHandler());
+
+            var failure = await Assert.ThrowsAsync<HttpRequestException>(() => client.GetAsync(new Uri($"http://127.0.0.1:{((IPEndPoint)listener.LocalEndpoint).Port}/")));
+
+            Assert.Contains("not allowed", failure.ToString(), StringComparison.Ordinal);
+            Assert.False(listener.Pending());
+        }
+
+        private static UntisPeriod Period(long id, int hour, string[] states, long[]? replacedRooms = null, bool otherReplaced = false, string? substitution = null, bool exam = false) =>
+            new(id, new DateTime(2027, 1, 13, hour, 0, 0), new DateTime(2027, 1, 13, hour, 45, 0), [1], [2], replacedRooms ?? [], otherReplaced, states, substitution, null, null, exam, null);
+
+        [Fact]
+        public void A_period_becomes_a_lesson_with_its_state()
+        {
+            var names = new UntisNames(new() { [1] = new("M", "Mathematik") }, new() { [2] = new("R2", "Raum 2"), [3] = new("R3", "Raum 3") });
+
+            var events = UntisEvents.From(
+            [
+                Period(1, 8, ["REGULAR"]), Period(2, 9, ["CANCELLED"], otherReplaced: true), Period(3, 10, ["IRREGULAR"], replacedRooms: [3]), Period(4, 11, ["IRREGULAR"], otherReplaced: true, substitution: "Aufgaben im Raum"),
+                Period(5, 12, ["IRREGULAR"]), Period(6, 13, ["REGULAR"], exam: true), Period(7, 14, ["BREAK_SUPERVISION"]),
+            ], names, Berlin);
+
+            Assert.Equal(["Mathematik", "Mathematik", "Mathematik", "Mathematik", "Mathematik", "Klassenarbeit Mathematik"], events.Select(item => item.Summary));
+            Assert.Equal([false, true, false, false, false, false], events.Select(item => item.Cancelled));
+            Assert.Equal([null, null, UntisEvents.RoomChanged, UntisEvents.Substituted, UntisEvents.Extra, null], events.Select(item => item.Change));
+            Assert.Equal(("M", "R2", "Raum 2"), (events[0].Code, events[0].Location, events[0].RoomName));
+            Assert.Equal("Raum geändert (statt R3)", events[2].Description);
+            Assert.Equal("Vertretung · Aufgaben im Raum", events[3].Description);
+            Assert.Equal("Zusätzliche Stunde", events[4].Description);
+            Assert.Equal(new DateTimeOffset(2027, 1, 13, 8, 0, 0, TimeSpan.FromHours(1)), events[0].Start);
+            Assert.True(Timetable.IsExam(new StoredEvent("x", events[5].Start, events[5].End, events[5].Summary, null, null, false, false)));
+        }
+
+        private static DateTimeOffset At(int year, int month, int day, int hour, int minute, int offset = 1) => new(year, month, day, hour, minute, 0, TimeSpan.FromHours(offset));
+
+        private static HashSet<DateOnly> WednesdayToFriday(params DateOnly[] mondays) =>
+            [.. mondays.SelectMany(monday => new[] { monday.AddDays(2), monday.AddDays(3), monday.AddDays(4) })];
+
+        private static List<(DateTimeOffset At, FetchKind Kind)> Plan(HashSet<DateOnly> days, DateTimeOffset from, DateTimeOffset until, DateTimeOffset? last = null, TimeSpan shift = default)
+        {
+            var found = new List<(DateTimeOffset, FetchKind)>();
+            var after = from;
+            while (UntisPlan.Next(after, days, last, shift, Berlin) is var next && next.At < until)
             {
-                var body = await request.Content!.ReadAsStringAsync(cancellationToken);
-                var method = JsonElement.Parse(body).GetProperty("method").GetString()!;
-                var cookie = request.Headers.TryGetValues("Cookie", out var values) ? values.Single() : null;
-                Calls.Add((method, cookie, request.RequestUri!, body));
-                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(answer(method, cookie), Encoding.UTF8, "application/json") };
+                found.Add(next);
+                after = next.At;
+                last = next.At;
             }
-        }
 
-        private static SchoolOptions Options() => new()
-        {
-            Untis = { Server = "https://xyz.webuntis.com/WebUntis/", School = "Meine Schule", User = "anna", Password = "geheim&sicher" },
-        };
-
-        private const string Timetable = """
-            {"result":[
-              {"id":11,"date":20261123,"startTime":800,"endTime":845,"su":[{"id":1,"name":"M","longname":"Mathematik"}],"ro":[{"id":5,"name":"R204"}],"te":[{"id":9,"name":"MUE"}]},
-              {"id":12,"date":20261123,"startTime":955,"endTime":1040,"su":[{"id":2,"name":"E","longname":"Englisch"}],"ro":[{"id":6,"name":"R118"}],"code":"cancelled"},
-              {"id":13,"date":20261124,"startTime":800,"endTime":845,"su":[{"id":3,"name":"D","longname":"Deutsch"}],"ro":[{"id":7,"name":"R112"}],"code":"irregular","substText":"Raumwechsel"},
-              {"id":14,"date":20261126,"startTime":800,"endTime":930,"lstype":"ex","su":[{"id":1,"name":"M","longname":"Mathematik"}]},
-              {"id":15,"date":20261124,"startTime":1040,"endTime":1055,"lstype":"bs","su":[]}
-            ]}
-            """;
-
-        private static string Answer(string method, string? cookie) => method switch
-        {
-            "authenticate" => """{"result":{"sessionId":"S3SS","personType":5,"personId":4711,"klasseId":42}}""",
-            "getTimetable" => cookie == "JSESSIONID=S3SS" ? Timetable : """{"error":{"code":-8520,"message":"Not authenticated"}}""",
-            "getHolidays" => """{"result":[{"id":3,"name":"Wi","longName":"Weihnachtsferien","startDate":20261222,"endDate":20270108}]}""",
-            _ => """{"result":{}}""",
-        };
-
-        private static UntisClient Client(FakeUntis handler, SchoolOptions? options = null) => new(new HttpClient(handler), options ?? Options());
-
-        [Fact]
-        public async Task The_timetable_becomes_lessons_exams_cancellations_and_holidays()
-        {
-            var handler = new FakeUntis(Answer);
-
-            var events = await Client(handler).FetchAsync(new DateOnly(2026, 11, 20), new DateOnly(2027, 1, 31), CancellationToken.None);
-
-            Assert.Equal(["Mathematik", "Englisch", "Deutsch", "Klassenarbeit Mathematik", "Weihnachtsferien"], events.Select(item => item.Summary));
-            var math = events[0];
-            Assert.Equal("R204", math.Location);
-            Assert.Equal(new DateTimeOffset(2026, 11, 23, 8, 0, 0, TimeSpan.FromHours(1)), math.Start);
-            Assert.Equal(new DateTimeOffset(2026, 11, 23, 8, 45, 0, TimeSpan.FromHours(1)), math.End);
-            Assert.True(events[1].Cancelled);
-            Assert.False(events[0].Cancelled);
-            Assert.Contains("Raumwechsel", events[2].Description, StringComparison.Ordinal);
-            Assert.Contains("Änderung", events[2].Description, StringComparison.Ordinal);
-            Assert.True(events[4].AllDay);
-            Assert.Equal(new DateTimeOffset(2027, 1, 9, 0, 0, 0, TimeSpan.FromHours(1)), events[4].End);
+            return found;
         }
 
         [Fact]
-        public async Task The_calls_run_in_order_the_session_is_sent_and_the_password_goes_nowhere_but_the_login()
+        public void Three_school_days_from_Wednesday_to_Friday_are_eighteen_requests_a_week()
         {
-            var handler = new FakeUntis(Answer);
-            await Client(handler).FetchAsync(new DateOnly(2026, 11, 20), new DateOnly(2027, 1, 31), CancellationToken.None);
+            var days = WednesdayToFriday(new DateOnly(2027, 1, 11), new DateOnly(2027, 1, 18));
 
-            Assert.Equal(["authenticate", "getTimetable", "getHolidays", "logout"], handler.Calls.Select(call => call.Method));
-            Assert.Null(handler.Calls[0].Cookie);
-            Assert.All(handler.Calls.Skip(1), call => Assert.Equal("JSESSIONID=S3SS", call.Cookie));
-            Assert.All(handler.Calls, call => Assert.Equal("https://xyz.webuntis.com/WebUntis/jsonrpc.do?school=Meine%20Schule", call.Url.AbsoluteUri));
-            Assert.Equal("geheim&sicher", JsonElement.Parse(handler.Calls[0].Body).GetProperty("params").GetProperty("password").GetString());
-            Assert.All(handler.Calls.Skip(1), call => Assert.DoesNotContain("geheim", call.Body, StringComparison.Ordinal));
-            Assert.All(handler.Calls, call => Assert.DoesNotContain("geheim", call.Url.ToString(), StringComparison.Ordinal));
-            Assert.Contains("\"startDate\":20261120", handler.Calls[1].Body, StringComparison.Ordinal);
-            Assert.Contains("\"id\":4711", handler.Calls[1].Body, StringComparison.Ordinal);
+            var week = Plan(days, At(2027, 1, 11, 0, 0), At(2027, 1, 18, 0, 0), last: At(2027, 1, 10, 20, 0), shift: TimeSpan.FromMinutes(7));
+
+            Assert.Equal(
+            [
+                (At(2027, 1, 12, 19, 37), FetchKind.All), (At(2027, 1, 13, 6, 37), FetchKind.Morning), (At(2027, 1, 13, 19, 37), FetchKind.All),
+                (At(2027, 1, 14, 6, 37), FetchKind.Morning), (At(2027, 1, 14, 19, 37), FetchKind.All), (At(2027, 1, 15, 6, 37), FetchKind.Morning),
+            ], week);
+            Assert.Equal(18, week.Sum(item => item.Kind switch { FetchKind.All => 4, FetchKind.Morning => 2, _ => 1 }));
         }
 
         [Fact]
-        public async Task A_school_that_forbids_holidays_does_not_lose_the_timetable()
+        public void In_the_holidays_the_timetable_is_asked_once_a_week_and_the_evening_before_school_starts_again_everything()
         {
-            var handler = new FakeUntis((method, cookie) => method == "getHolidays" ? """{"error":{"code":-8509,"message":"no right"}}""" : Answer(method, cookie));
+            // the last school day is Friday 18 December, the first Monday 11 January
+            var days = new HashSet<DateOnly> { new(2026, 12, 18), new(2027, 1, 11) };
 
-            var events = await Client(handler).FetchAsync(new DateOnly(2026, 11, 20), new DateOnly(2027, 1, 31), CancellationToken.None);
+            var found = Plan(days, At(2026, 12, 18, 7, 0), At(2027, 1, 11, 7, 0), last: At(2026, 12, 18, 6, 30));
 
-            Assert.Equal(4, events.Count);
+            Assert.Equal(
+            [
+                (At(2026, 12, 25, 19, 30), FetchKind.Week), (At(2027, 1, 1, 19, 30), FetchKind.Week), (At(2027, 1, 10, 19, 30), FetchKind.All), (At(2027, 1, 11, 6, 30), FetchKind.Morning),
+            ], found);
         }
 
         [Fact]
-        public async Task A_wrong_password_is_explained_without_repeating_the_login()
+        public void The_times_are_the_schools_clock_over_a_change_of_summer_time()
         {
-            var handler = new FakeUntis((_, _) => """{"error":{"code":-8504,"message":"bad credentials for anna"}}""");
+            var spring = Plan([new(2027, 3, 26), new(2027, 3, 29)], At(2027, 3, 27, 12, 0), At(2027, 3, 29, 12, 0, 2), last: At(2027, 3, 26, 6, 30));
+            Assert.Equal([(At(2027, 3, 28, 19, 30, 2), FetchKind.All), (At(2027, 3, 29, 6, 30, 2), FetchKind.Morning)], spring);
 
-            var failure = await Assert.ThrowsAsync<FeedFetchException>(() => Client(handler).FetchAsync(new DateOnly(2026, 11, 20), new DateOnly(2027, 1, 31), CancellationToken.None));
-
-            Assert.Contains("Passwort", failure.Message, StringComparison.Ordinal);
-            Assert.DoesNotContain("anna", failure.Message, StringComparison.Ordinal);
-            Assert.DoesNotContain("geheim", failure.Message, StringComparison.Ordinal);
-            Assert.Equal(["authenticate"], handler.Calls.Select(call => call.Method));
+            var autumn = Plan([new(2026, 10, 23), new(2026, 10, 26)], At(2026, 10, 24, 12, 0, 2), At(2026, 10, 26, 12, 0), last: At(2026, 10, 23, 6, 30, 2));
+            Assert.Equal([(At(2026, 10, 25, 19, 30), FetchKind.All), (At(2026, 10, 26, 6, 30), FetchKind.Morning)], autumn);
         }
 
         [Fact]
-        public async Task A_school_that_does_not_allow_the_timetable_says_so_and_still_signs_out()
+        public void Without_any_fetch_yet_and_without_school_days_there_is_still_a_next_time()
         {
-            var handler = new FakeUntis((method, cookie) => method == "getTimetable" ? """{"error":{"code":-8509,"message":"no right for getTimetable()"}}""" : Answer(method, cookie));
-
-            var failure = await Assert.ThrowsAsync<FeedFetchException>(() => Client(handler).FetchAsync(new DateOnly(2026, 11, 20), new DateOnly(2027, 1, 31), CancellationToken.None));
-
-            Assert.Contains("nicht", failure.Message, StringComparison.Ordinal);
-            Assert.Equal("logout", handler.Calls[^1].Method);
+            var next = UntisPlan.Next(At(2027, 1, 11, 20, 0), new HashSet<DateOnly>(), null, default, Berlin);
+            Assert.Equal((At(2027, 1, 12, 19, 30), FetchKind.Week), next);
         }
 
         [Fact]
-        public async Task An_answer_that_is_not_json_means_the_server_or_the_school_name_is_wrong()
+        public void After_a_failure_it_is_tried_after_15_30_and_60_minutes_and_then_only_at_the_planned_times()
         {
-            var handler = new FakeUntis((_, _) => "<html>Login</html>");
+            var now = At(2027, 1, 12, 19, 30);
+            var planned = (At(2027, 1, 13, 6, 30), FetchKind.Morning);
 
-            var failure = await Assert.ThrowsAsync<FeedFetchException>(() => Client(handler).FetchAsync(new DateOnly(2026, 11, 20), new DateOnly(2027, 1, 31), CancellationToken.None));
-
-            Assert.Contains("Schulname", failure.Message, StringComparison.Ordinal);
-        }
-
-        [Theory]
-        [InlineData("xyz.webuntis.com", "xyz.webuntis.com")]
-        [InlineData("https://XYZ.webuntis.com/WebUntis/index.do", "xyz.webuntis.com")]
-        [InlineData("  http://neilo.webuntis.com:443/  ", "neilo.webuntis.com:443")]
-        public void The_server_may_be_given_as_a_host_or_a_whole_address(string given, string expected) => Assert.Equal(expected, UntisClient.NormalizeHost(given));
-
-        [Theory]
-        [InlineData("")]
-        [InlineData("user@evil.example")]
-        [InlineData("a b.example")]
-        [InlineData("localhost:99999999")]
-        [InlineData("..")]
-        public void Anything_that_is_not_a_plain_host_is_refused(string given) => Assert.Throws<FeedFetchException>(() => UntisClient.NormalizeHost(given));
-
-        [Fact]
-        public async Task Without_a_complete_login_nothing_is_called()
-        {
-            var handler = new FakeUntis(Answer);
-            var options = new SchoolOptions { Untis = { Server = "xyz.webuntis.com", School = "s", User = "anna" } };
-
-            await Assert.ThrowsAsync<FeedFetchException>(() => Client(handler, options).FetchAsync(new DateOnly(2026, 11, 20), new DateOnly(2027, 1, 31), CancellationToken.None));
-
-            Assert.Empty(handler.Calls);
-            Assert.False(options.Untis.IsConfigured);
-        }
-
-        private sealed class FakeSource(IReadOnlyList<IcsEvent> events) : IUntisSource
-        {
-            public Task<IReadOnlyList<IcsEvent>> FetchAsync(DateOnly from, DateOnly until, CancellationToken ct) => Task.FromResult(events);
-        }
-
-        [RequiresDatabaseFact]
-        public async Task The_import_does_not_use_webuntis_while_its_login_is_inactive()
-        {
-            await using var database = await TestDatabase.CreateCurrentAsync();
-            var lesson = new IcsEvent("untis-1", new DateTimeOffset(2026, 11, 23, 8, 0, 0, TimeSpan.FromHours(1)), new DateTimeOffset(2026, 11, 23, 8, 45, 0, TimeSpan.FromHours(1)), "Mathematik", "R204", null, false, false);
-            var service = new SchoolImportService(Options(), new ThrowingFetcher(), new SchoolStore(database.Data), TimeProvider.System, NullLogger<SchoolImportService>.Instance, new FakeSource([lesson]));
-
-            var status = await service.ImportAsync(CancellationToken.None);
-
-            Assert.Null(status.LastError);
-            Assert.False(status.TimetableConfigured);
-            Assert.False(service.IsConfigured);
-            Assert.Equal(0, status.EventCount);
-            Assert.Equal(0, await database.CountAsync("calendar_events"));
-        }
-
-        private sealed class ThrowingFetcher : IFeedFetcher
-        {
-            public Task<string> GetStringAsync(string url, CancellationToken ct) => throw new FeedFetchException("must not be asked");
-
-            public Task<byte[]> GetBytesAsync(string url, CancellationToken ct) => throw new FeedFetchException("must not be asked");
-        }
-
-        [Theory]
-        [InlineData("""{"id":1,"date":20261323,"startTime":800,"endTime":845}""")]
-        [InlineData("""{"id":1,"date":20261132,"startTime":800,"endTime":845}""")]
-        [InlineData("""{"id":1,"date":20260230,"startTime":800,"endTime":845}""")]
-        [InlineData("""{"id":1,"date":20261123,"startTime":2500,"endTime":2600}""")]
-        [InlineData("""{"id":1,"date":20261123,"startTime":870,"endTime":990}""")]
-        [InlineData("""{"id":"x","date":20261123,"startTime":800,"endTime":845}""")]
-        [InlineData("""{"id":1,"date":"20261123","startTime":800,"endTime":845}""")]
-        [InlineData("""{"id":1,"date":20261123,"startTime":null,"endTime":845}""")]
-        public void A_lesson_with_an_impossible_value_is_skipped_not_fatal(string json)
-            => Assert.Null(UntisClient.Lesson(JsonElement.Parse(json), TimeZoneInfo.FindSystemTimeZoneById("Europe/Berlin")));
-
-        [Theory]
-        [InlineData("""{"id":"x","name":"F","startDate":20261222,"endDate":20270108}""")]
-        [InlineData("""{"id":3,"name":"F","startDate":20261322,"endDate":20270108}""")]
-        [InlineData("""{"id":3,"name":"F","startDate":20261222,"endDate":20270150}""")]
-        public void A_holiday_with_an_impossible_value_is_skipped(string json)
-            => Assert.Null(UntisClient.Holiday(JsonElement.Parse(json), TimeZoneInfo.FindSystemTimeZoneById("Europe/Berlin"), new DateOnly(2026, 11, 20), new DateOnly(2027, 1, 31)));
-
-        [Fact]
-        public async Task A_person_id_that_is_not_a_number_is_a_fetch_failure_not_a_crash()
-        {
-            var handler = new FakeUntis((method, cookie) => method == "authenticate" ? """{"result":{"sessionId":"S3SS","personType":5,"personId":"x"}}""" : Answer(method, cookie));
-
-            await Assert.ThrowsAsync<FeedFetchException>(() => Client(handler).FetchAsync(new DateOnly(2026, 11, 20), new DateOnly(2027, 1, 31), CancellationToken.None));
-        }
-
-        [Fact]
-        public async Task An_answer_over_five_megabytes_is_refused()
-        {
-            var handler = new FakeUntis((_, _) => "{\"result\":\"" + new string('x', FeedFetcher.MaxBytes + 10) + "\"}");
-
-            var failure = await Assert.ThrowsAsync<FeedFetchException>(() => Client(handler).FetchAsync(new DateOnly(2026, 11, 20), new DateOnly(2027, 1, 31), CancellationToken.None));
-
-            Assert.Contains("zu große", failure.Message, StringComparison.Ordinal);
-        }
-
-        [Fact]
-        public void The_holiday_ends_at_the_next_local_midnight_over_the_clock_change()
-        {
-            var holiday = UntisClient.Holiday(JsonElement.Parse("""{"id":3,"name":"Herbst","startDate":20261024,"endDate":20261025}"""), TimeZoneInfo.FindSystemTimeZoneById("Europe/Berlin"), new DateOnly(2026, 10, 1), new DateOnly(2026, 12, 1));
-
-            Assert.Equal(new DateTimeOffset(2026, 10, 26, 0, 0, 0, TimeSpan.FromHours(1)), holiday!.End);
+            Assert.Equal((now.AddMinutes(15), FetchKind.All), UntisPlan.AfterFailure(1, FetchKind.All, now, planned));
+            Assert.Equal((now.AddMinutes(30), FetchKind.All), UntisPlan.AfterFailure(2, FetchKind.All, now, planned));
+            Assert.Equal((now.AddMinutes(60), FetchKind.All), UntisPlan.AfterFailure(3, FetchKind.All, now, planned));
+            Assert.Equal(planned, UntisPlan.AfterFailure(4, FetchKind.All, now, planned));
+            Assert.Equal(planned, UntisPlan.AfterFailure(9, FetchKind.All, now, planned));
+            // a planned time that comes first is taken
+            var soon = (now.AddMinutes(10), FetchKind.Morning);
+            Assert.Equal(soon, UntisPlan.AfterFailure(1, FetchKind.All, now, soon));
         }
     }
 }
