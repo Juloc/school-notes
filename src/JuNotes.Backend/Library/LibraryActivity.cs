@@ -31,5 +31,24 @@ namespace JuNotes.Backend.Library
 
             return result;
         }
+
+        // The page of a notebook that was changed last, by its own row or by a stroke or an object on it (an erased stroke counts too), with that time. Null for a notebook without pages.
+        // Pages changed at the same moment (one sync) give the first of them in the order of the notebook. Every row read is the owner's (DATA-03).
+        public async Task<(Guid Page, DateTimeOffset At)?> LastPageAsync(Guid owner, Guid notebook, CancellationToken ct)
+        {
+            await using var command = data.CreateCommand("""
+                select p.id, greatest(p.changed_at, max(c.changed_at))
+                  from entities p
+                  left join entities c on c.parent_id = p.id and c.owner_id = p.owner_id and c.kind in ('stroke', 'object')
+                 where p.kind = 'page' and p.parent_id = $1 and p.owner_id = $2 and not p.deleted and p.payload is not null and p.payload->>'trashedAt' is null
+                 group by p.id, p.changed_at, p.payload
+                 order by 2 desc, p.payload->>'sort' collate "C", p.id
+                 limit 1
+                """);
+            command.Parameters.Add(new NpgsqlParameter { Value = notebook });
+            command.Parameters.Add(new NpgsqlParameter { Value = owner });
+            await using var reader = await command.ExecuteReaderAsync(ct);
+            return await reader.ReadAsync(ct) ? (reader.GetGuid(0), reader.GetFieldValue<DateTimeOffset>(1)) : null;
+        }
     }
 }

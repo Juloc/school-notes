@@ -3,7 +3,10 @@ using JuNotes.Frontend.Service.Library;
 
 namespace JuNotes.Frontend.Pages.Library
 {
-    /// <summary>One page, its picture large, with the previous and the next page. Own or of a notebook shared now; any other is a 404 (ReadPage).</summary>
+    /// <summary>
+    /// The address of one page. It leads to the notebook at that page (NotebookPage). A whiteboard and a locked notebook keep this page: the picture large with the previous and the next page, or the word that it is locked.
+    /// Own or of a notebook shared now; any other is a 404 (ReadPage).
+    /// </summary>
     [Page("/pages/{id:guid}", Perm.Read)]
     [Budget(Calls = 1, Trips = 3, Kb = 100)]   // an Execute service reaches the database through the app's readers (PERF-02)
     internal sealed class PagePage(ReadPage read) : Page
@@ -15,6 +18,10 @@ namespace JuNotes.Frontend.Pages.Library
             var result = await c.Run(read, c.RouteGuid("id") ?? Guid.Empty);
             if (!result.Ok) { c.Fail(result.Error!); return; }
             _page = result.Value;
+            if (_page is { Locked: false, Whiteboard: false } found)
+            {
+                c.Redirect(NotebookLinks.View(found.NotebookId, found.Number, found.Total));
+            }
         }
 
         public override void Define(PageBody page)

@@ -30,7 +30,7 @@ namespace JuNotes.Backend.Tests
                 .Where(attribute => attribute is not null && !attribute.Route.Contains('{') && !attribute.IsPublic)
                 .Select(attribute => attribute!.Route).Distinct().Order().ToList();
             Assert.NotEmpty(routes);
-            routes.AddRange(["/search?q=Heft", $"/subjects/{Subject}", $"/notebooks/{Big}", $"/notebooks/{Big}?after={Guid.Empty}", $"/pages/{SomePage}"]);
+            routes.AddRange(["/search?q=Heft", $"/subjects/{Subject}", $"/notebooks/{Big}", $"/notebooks/{Big}?page=1000", $"/notebooks/{Big}/full", $"/notebooks/{Big}/full?page=1000", $"/pages/{SomePage}"]);
 
             var database = await TestDatabase.CreateAsync();
             using var fake = new FakeCodex("exit 0");
@@ -87,7 +87,7 @@ namespace JuNotes.Backend.Tests
                        (select coalesce(max(seq), 0) from entities) + g, $1
                   from generate_series(1, 3000) g;
                 insert into entities (kind, id, parent_id, payload, deleted, seq, owner_id)
-                select 'page', case when g = 1 then $4 else gen_random_uuid() end, $3, jsonb_build_object('sort', lpad(g::text, 6, '0'), 'recognizedText', 'Heft Seite ' || g), false,
+                select 'page', case when g = 1 then $4 else gen_random_uuid() end, $3, jsonb_build_object('sort', lpad(g::text, 6, '0'), 'recognizedText', 'Heft Seite ' || g) || case when g % 10 = 0 then jsonb_build_object('bookmarked', true, 'bookmarkTitle', 'Kapitel ' || g) else '{}'::jsonb end, false,
                        (select coalesce(max(seq), 0) from entities) + g, $1
                   from generate_series(1, 2000) g;
                 """;

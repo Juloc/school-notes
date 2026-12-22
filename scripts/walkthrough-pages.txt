@@ -3,3 +3,5 @@
 /subjects/{{select id from entities where kind = 'subject' and payload->>'name' = 'Mathe' limit 1}}
 /notebooks/{{select id from entities where kind = 'notebook' and payload->>'title' = 'Mathe – Bruchrechnung' limit 1}}
 /pages/{{select p.id from entities p join entities n on n.id = p.parent_id where p.kind = 'page' and n.payload->>'title' = 'Mathe – Bruchrechnung' order by p.payload->>'sort' offset 1 limit 1}}
+/notebooks/{{select id from entities where kind = 'notebook' and payload->>'title' = 'Entwicklungspsychologie' limit 1}}?page=7
+/notebooks/{{select id from entities where kind = 'notebook' and payload->>'title' = 'Entwicklungspsychologie' limit 1}}/full?page=7

@@ -23,7 +23,9 @@ namespace JuNotes.Frontend.Files
             // the scan or the picture the page has as paper goes under the strokes (as in the export); a PDF page has none (a PDF is no <image>): the page says so, see PagePage
             var backdrop = PageRenderer.BackdropOf(page)?.ToString("D");
             var drawn = PageRenderer.Svg(notebook.Type, PageRenderer.TemplateOf(page, notebook), await reader.StrokesAsync(page.Id, ct), await reader.ObjectsAsync(page.Id, ct), SvgAllowList.AssetPrefix, page.PageSize ?? notebook.PageSize, page.Landscape ?? notebook.Landscape, backdrop: backdrop);
-            return SvgAllowList.Clean(drawn);
+            var cleaned = SvgAllowList.Clean(drawn);
+            // white paper in the picture itself: the document view shows it on the surface of the theme, and in the dark one dark ink could not be seen
+            return cleaned.Insert(cleaned.IndexOf('>', StringComparison.Ordinal) + 1, "<rect x=\"0\" y=\"0\" width=\"100%\" height=\"100%\" fill=\"#ffffff\"/>");
         }
 
         // The cleaned markup with its pictures inside. `open` gives the bytes of a picture of the page's owner (the owner check is the caller's: it opens the file for that person).

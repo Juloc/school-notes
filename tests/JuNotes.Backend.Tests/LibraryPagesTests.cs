@@ -13,7 +13,7 @@ namespace JuNotes.Backend.Tests
 {
     // Security of the library pages (CLAUDE.md rule 6): two people, A and B. Each has a subject, a notebook and a page with handwriting text. What one person's pages show of the other
     // is nothing; an id of the other is a 404 like one that does not exist; a notebook shared with A shows and after the revoke it is gone again.
-    public class LibraryPagesTests
+    public partial class LibraryPagesTests
     {
         private static readonly Guid SubjectA = Guid.Parse("60000000-0000-0000-0000-00000000000a");
         private static readonly Guid NotebookA = Guid.Parse("60000000-0000-0000-0000-0000000000a1");
@@ -85,8 +85,8 @@ namespace JuNotes.Backend.Tests
                 Assert.DoesNotContain("Beta", start, StringComparison.Ordinal);
 
                 Assert.Contains("Heft-Alpha", await BodyAsync(scene.AClient, $"/subjects/{SubjectA}"), StringComparison.Ordinal);
-                Assert.Contains($"/pages/{PageA}", await BodyAsync(scene.AClient, $"/notebooks/{NotebookA}"), StringComparison.Ordinal);
-                Assert.Contains($"/files/pages/{PageA}", await BodyAsync(scene.AClient, $"/pages/{PageA}"), StringComparison.Ordinal);
+                Assert.Contains($"/files/pages/{PageA}", await BodyAsync(scene.AClient, $"/notebooks/{NotebookA}"), StringComparison.Ordinal);
+                Assert.Equal($"/notebooks/{NotebookA}?page=1#nb-p1", await LeadsToAsync(scene.AClient, $"/pages/{PageA}"));
 
                 var other = await BodyAsync(scene.BClient, "/");
                 Assert.Contains("Heft-Beta", other, StringComparison.Ordinal);
@@ -113,7 +113,7 @@ namespace JuNotes.Backend.Tests
             var scene = await StartAsync();
             try
             {
-                await NotFoundAsync(scene.AClient, $"/subjects/{SubjectB}", $"/notebooks/{NotebookB}", $"/pages/{PageB}", $"/files/pages/{PageB}", $"/files/notebooks/{NotebookB}/face",
+                await NotFoundAsync(scene.AClient, $"/subjects/{SubjectB}", $"/notebooks/{NotebookB}", $"/notebooks/{NotebookB}/full", $"/pages/{PageB}", $"/files/pages/{PageB}", $"/files/notebooks/{NotebookB}/face",
                     $"/subjects/{Guid.NewGuid()}", $"/notebooks/{Guid.NewGuid()}", $"/pages/{Guid.NewGuid()}");
                 await NotFoundAsync(scene.BClient, $"/subjects/{SubjectA}", $"/notebooks/{NotebookA}", $"/pages/{PageA}", $"/files/notebooks/{NotebookA}/face");
                 // a notebook of one's own has a face: a picture the file answer sends
@@ -141,8 +141,12 @@ namespace JuNotes.Backend.Tests
                 Assert.Contains("href=\"/shared\"", start, StringComparison.Ordinal);
                 Assert.DoesNotContain("Fach-Beta", start, StringComparison.Ordinal);
                 Assert.Contains("Heft-Beta", await BodyAsync(scene.AClient, "/shared"), StringComparison.Ordinal);
-                Assert.Contains($"/pages/{PageB}", await BodyAsync(scene.AClient, $"/notebooks/{NotebookB}"), StringComparison.Ordinal);
-                Assert.Contains($"/files/pages/{PageB}", await BodyAsync(scene.AClient, $"/pages/{PageB}"), StringComparison.Ordinal);
+                Assert.Contains($"/files/pages/{PageB}", await BodyAsync(scene.AClient, $"/notebooks/{NotebookB}"), StringComparison.Ordinal);
+                // the full screen of a shared notebook, without the download (only the owner exports)
+                var full = await BodyAsync(scene.AClient, $"/notebooks/{NotebookB}/full");
+                Assert.Contains($"/files/pages/{PageB}", full, StringComparison.Ordinal);
+                Assert.DoesNotContain("/export", full, StringComparison.Ordinal);
+                Assert.Equal($"/notebooks/{NotebookB}?page=1#nb-p1", await LeadsToAsync(scene.AClient, $"/pages/{PageB}"));
                 Assert.Contains($"/pages/{PageB}", await BodyAsync(scene.AClient, "/search?q=Wasserstoff"), StringComparison.Ordinal);
                 Assert.Equal(HttpStatusCode.OK, (await scene.AClient.GetAsync(Url($"/files/notebooks/{NotebookB}/face"))).StatusCode);
                 // a share is for the notebook only: B's subject stays closed
@@ -152,7 +156,7 @@ namespace JuNotes.Backend.Tests
 
                 Assert.DoesNotContain("href=\"/shared\"", await BodyAsync(scene.AClient, "/"), StringComparison.Ordinal);
                 Assert.DoesNotContain("Heft-Beta", await BodyAsync(scene.AClient, "/shared"), StringComparison.Ordinal);
-                await NotFoundAsync(scene.AClient, $"/notebooks/{NotebookB}", $"/pages/{PageB}", $"/files/pages/{PageB}", $"/files/notebooks/{NotebookB}/face");
+                await NotFoundAsync(scene.AClient, $"/notebooks/{NotebookB}", $"/notebooks/{NotebookB}/full", $"/notebooks/{NotebookB}?page=1", $"/pages/{PageB}", $"/files/pages/{PageB}", $"/files/notebooks/{NotebookB}/face");
                 Assert.DoesNotContain(PageB.ToString(), await BodyAsync(scene.AClient, "/search?q=Wasserstoff"), StringComparison.Ordinal);
             }
             finally
@@ -229,7 +233,7 @@ namespace JuNotes.Backend.Tests
                 Assert.NotNull((await shares.CreateAsync(scene.B, lockedB, scene.A, ShareModes.Read, default)).Share);
                 Assert.DoesNotContain("Beta-Gesperrt", await BodyAsync(scene.AClient, "/"), StringComparison.Ordinal);
                 Assert.DoesNotContain("Beta-Gesperrt", await BodyAsync(scene.AClient, "/shared"), StringComparison.Ordinal);
-                await NotFoundAsync(scene.AClient, $"/notebooks/{lockedB}", $"/pages/{lockedPageB}", $"/files/pages/{lockedPageB}", $"/files/notebooks/{lockedB}/face");
+                await NotFoundAsync(scene.AClient, $"/notebooks/{lockedB}", $"/notebooks/{lockedB}/full", $"/pages/{lockedPageB}", $"/files/pages/{lockedPageB}", $"/files/notebooks/{lockedB}/face");
             }
             finally
             {

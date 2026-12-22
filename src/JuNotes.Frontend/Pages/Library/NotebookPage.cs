@@ -3,20 +3,32 @@ using JuNotes.Frontend.Service.Library;
 
 namespace JuNotes.Frontend.Pages.Library
 {
-    /// <summary>A notebook with its pages as tiles (the picture of each page is the file answer), 24 at a time with a cursor (<c>?after=</c>, the id of the last page shown). Own or shared now; any other is a 404.</summary>
+    /// <summary>
+    /// A notebook for reading: its head (cover, subject, title, pages, last change, who shares it), one page large in the base's document view, and beside it the outline and the pages around it. It opens at the page changed last or at
+    /// <c>?page=n</c>. A whiteboard keeps its tiles of pages, 24 at a time (<c>?after=</c>); a locked or empty notebook says so. Own or shared now; any other is a 404.
+    /// </summary>
     [Page("/notebooks/{id:guid}", Perm.Read)]
     [Budget(Calls = 1, Trips = 3, Kb = 100)]   // an Execute service reaches the database through the app's readers (PERF-02)
     internal sealed class NotebookPage(ReadNotebook read) : Page
     {
+        // the other pages shown beside the document
+        private const int Others = 6;
+
         private NotebookView? _view;
         private Guid _id;
 
         public override async ValueTask Load(PageContext c)
         {
             _id = c.RouteGuid("id") ?? Guid.Empty;
-            var result = await c.Run(read, new NotebookQuery(_id, c.QueryGuid("after")));
+            var asked = c.QueryInt("page");
+            var result = await c.Run(read, new NotebookQuery(_id, c.QueryGuid("after"), asked));
             if (!result.Ok) { c.Fail(result.Error!); return; }
             _view = result.Value;
+            // the document view starts at its first page: without an address that names the page, the one with its fragment brings it there
+            if (asked is null && _view.Reading is { Current: > 1 } reading)
+            {
+                c.Redirect(NotebookLinks.View(_id, reading.Current, _view.Total));
+            }
         }
 
         public override void Define(PageBody page)
@@ -39,6 +51,70 @@ namespace JuNotes.Frontend.Pages.Library
                 return;
             }
 
+            if (view.Reading is not { } reading)
+            {
+                Board(page, view);
+                return;
+            }
+
+            var actions = new List<IComponent>();
+            if (view.Card.Owner is null)
+            {
+                actions.Add(new LinkButton("/files/notebooks/" + _id.ToString("D") + "/export", "lib.download", ButtonKind.Quiet) { IconName = Ic.Download });
+            }
+
+            actions.Add(new LinkButton("/search", "nav.search", ButtonKind.Quiet) { IconName = Ic.Search });
+            page.Add(new ActionBar(null, null, [.. actions]));
+            page.Add(new Card(null, new RowList(new ListRow(new CoverThumb(_id), new Text(view.Card.Title), new NotebookHeadLine(view)))) { Flush = true });
+
+            var main = new List<IComponent>();
+            var start = reading.Window[0].Number;
+            var end = reading.Window[^1].Number;
+            if (view.Total > reading.Window.Count)
+            {
+                main.Add(new El(Tag.P, new Say("lib.pages_shown", ("from", Number(start)), ("to", Number(end)), ("total", Number(view.Total)))).Class("muted"));
+                var links = new List<NavLink>();
+                if (start > 1)
+                {
+                    links.Add(new NavLink(NotebookLinks.View(_id, Math.Max(1, start - (NotebookWindow.Size / 2)), view.Total), "lib.pages_earlier", IconName: Ic.Left));
+                }
+
+                if (end < view.Total)
+                {
+                    links.Add(new NavLink(NotebookLinks.View(_id, Math.Min(view.Total, end + (NotebookWindow.Size / 2) + 1), view.Total), "lib.pages_later", IconName: Ic.Right));
+                }
+
+                main.Add(new Capsule("lib.pages_window", [.. links]));
+            }
+
+            main.Add(new NotebookDocument(view, reading, false));
+            if (reading.Window.Any(item => item.IsPdf))
+            {
+                // the pictures hold the strokes only: a PDF cannot be drawn into them (PagePicture)
+                main.Add(new El(Tag.P, new T("lib.page_pdf")).Class("muted"));
+            }
+
+            var side = new List<IComponent>();
+            if (reading.Outline.Count > 0)
+            {
+                side.Add(new Card("lib.outline", new OutlineRows(view, reading)));
+            }
+
+            // the pages around the current one, without it
+            var at = reading.Current - start;
+            var from = Math.Clamp(at - (Others / 2), 0, Math.Max(0, reading.Window.Count - Others - 1));
+            var around = reading.Window.Skip(from).Take(Others + 1).Where(item => item.Number != reading.Current).Take(Others).ToList();
+            if (around.Count > 0)
+            {
+                side.Add(new Card("lib.other_pages", new El(Tag.Div, new FileGrid("lib.other_pages", [.. around.Select(item => Tile(item.Id, item.Number, NotebookLinks.Anchor(item.Number, reading.Current, view.Total)))])).Class("pg-grid")));
+            }
+
+            page.Add(side.Count > 0 ? new MainSide([.. main], [.. side]) : new MainSide([.. main], []));
+        }
+
+        // a whiteboard: its pages as tiles
+        private void Board(PageBody page, NotebookView view)
+        {
             var meta = new List<IComponent> { new Counted("lib.pages", view.Total) };
             if (view.Card.Owner is { } owner)
             {
@@ -51,10 +127,12 @@ namespace JuNotes.Frontend.Pages.Library
             }
 
             page.Add(new El(Tag.P, [.. meta]).Class("muted"));
-            page.Add(new El(Tag.Div, new FileGrid("lib.pages_found", [.. view.Pages.Select(Tile)])).Class("pg-grid"));
+            page.Add(new El(Tag.Div, new FileGrid("lib.pages_found", [.. view.Pages.Select(tile => Tile(tile.Id, tile.Number, "/pages/" + tile.Id.ToString("D")))])).Class("pg-grid"));
             page.Add(new Pager(view.NextAfter is { } after ? "/notebooks/" + _id.ToString("D") + "?after=" + after.ToString("D") : null));
         }
 
-        private static FileTile Tile(PageTile tile) => new(string.Empty) { Thumb = "/files/pages/" + tile.Id.ToString("D"), Href = "/pages/" + tile.Id.ToString("D"), MetaPart = new Say("lib.page_n", ("n", tile.Number.ToString(System.Globalization.CultureInfo.InvariantCulture))) };
+        private static FileTile Tile(Guid id, int number, string href) => new(string.Empty) { Thumb = NotebookLinks.Picture(id), Href = href, MetaPart = new Say("lib.page_n", ("n", Number(number))) };
+
+        private static string Number(int n) => n.ToString(System.Globalization.CultureInfo.InvariantCulture);
     }
 }

@@ -145,6 +145,9 @@ namespace JuNotes.Frontend.Service.Library
         public async Task<NotebookActivity?> ActivityAsync(Guid owner, Guid notebook, CancellationToken ct) =>
             (await activity.OfAsync(owner, [notebook], ct)).GetValueOrDefault(notebook);
 
+        /// <summary>The page changed last in a notebook of this owner (the caller checked that it is the person's own or shared with them).</summary>
+        public Task<(Guid Page, DateTimeOffset At)?> LastPageAsync(Guid owner, Guid notebook, CancellationToken ct) => activity.LastPageAsync(owner, notebook, ct);
+
         private static NotebookCard Card(NotebookInfo notebook, IReadOnlyDictionary<Guid, NotebookActivity> numbers, string color, string? owner)
         {
             numbers.TryGetValue(notebook.Id, out var seen);
