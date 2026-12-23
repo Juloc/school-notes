@@ -2,17 +2,20 @@ using System.Text.RegularExpressions;
 
 namespace Base.Ui;
 
+/// <summary>The height of a <see cref="LockedFrame"/>: a few lines, about a screen of a phone, or the comfortable height for a long mail.</summary>
+public enum LockedSize { Long, Medium, Short }
+
 /// <summary>
 /// Shows HTML that is not ours (an HTML mail) inside a page, locked (decision 869, SEC-02): an <c>iframe</c> whose <c>sandbox</c> lets only popups out (<see cref="Sandbox"/>): no script, no form, no own origin
 /// (never <c>allow-scripts</c>, <c>allow-same-origin</c> or <c>allow-forms</c>), <c>referrerpolicy="no-referrer"</c> and <c>loading="lazy"</c>. The address is an endpoint of the app's own that answers with
 /// <c>LockedHtml</c> (Base.Web), which adds the content policy; this component only holds the frame and the way to the pictures. A link in the HTML opens in a new tab (the frame says so with <c>&lt;base target&gt;</c>).
 /// <para>
-/// Pictures from outside stay blocked: the endpoint is asked WITHOUT the images flag, so its policy has no <c>https:</c> in <c>img-src</c>, and next to the frame a notice says so with a plain link
+/// Pictures from outside stay blocked: the endpoint is asked WITHOUT the images flag, so its policy has no <c>https:</c> in <c>img-src</c>, and next to the frame a notice says so with a small button that is a plain link
 /// (<see cref="LoadImagesHref"/>, usually the page itself with the flag, a GET, no script). With <see cref="OutsideImages"/> the frame address gets <c>images=1</c> and the notice is not written.
 /// </para>
 /// <para>
 /// The height is fixed, comfortable and scrolls inside the frame (<c>LockedFrame.css</c>): a frame can only grow to its content with script inside the frame (or in the page, which cannot reach a frame without an origin of its own), and
-/// neither is allowed here. A mail of any length is read by scrolling in the frame.
+/// neither is allowed here. A mail of any length is read by scrolling in the frame. <see cref="Size"/> gives a short one less empty room: the server guesses it from the HTML (<c>LockedHtml.SizeOf</c>) before the page is written.
 /// </para>
 /// </summary>
 /// <param name="src">The app's own endpoint that answers with the locked HTML: a path starting with a single <c>/</c>, with or without a query. Anything else throws (a frame never shows another origin).</param>
@@ -35,6 +38,9 @@ public sealed class LockedFrame(string src) : IComponent
     /// <summary>The address of THIS page with the images flag (a GET link, no script). Given, and while pictures are blocked, a notice with "Bilder laden" stands above the frame.</summary>
     public string? LoadImagesHref { get; init; }
 
+    /// <summary>How high the frame is: a step the server chose for this HTML (<c>LockedHtml.SizeOf</c>). The default is the long one; a guess that is too small only means scrolling inside the frame.</summary>
+    public LockedSize Size { get; init; } = LockedSize.Long;
+
     /// <summary>The address of the frame as it is written: <paramref name="src"/> with <c>images=1</c> when pictures are allowed.</summary>
     public string FrameAddress => OutsideImages ? src + (src.Contains('?') ? '&' : '?') + ImagesParam + "=1" : src;
 
@@ -45,10 +51,11 @@ public sealed class LockedFrame(string src) : IComponent
         if (!OutsideImages && LoadImagesHref is { } load)
         {
             h.Open(Tag.Div); h.Class("locked-note"u8);
-            Notice.Info(new T("locked.images_blocked"), new QuietLink(load, "locked.load_images")).Write(ref h);
+            Notice.Info(new El(Tag.Div, new El(Tag.Span, new T("locked.images_blocked")), new LinkButton(load, "locked.load_images", ButtonKind.Neutral) { Mini = true }).Class("locked-line")).Write(ref h);
             h.Close(Tag.Div);
         }
         h.Open(Tag.Iframe); h.Class("locked-frame"u8);
+        if (Size == LockedSize.Short) h.Class("locked-short"u8); else if (Size == LockedSize.Medium) h.Class("locked-medium"u8);
         h.Set(Attr.Src, FrameAddress); h.AttrT(Attr.Title, TitleKey);
         h.Set(Sandboxed, Sandbox); h.Set(Referrer, "no-referrer"); h.Set(Loading, "lazy");
         h.Close(Tag.Iframe);
