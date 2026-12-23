@@ -8,6 +8,14 @@ namespace Base.Web.Catalogue;
 /// </summary>
 internal static partial class CatalogueExamples
 {
+    [Example("Messages", "Install question", "Asks once whether the app shall be installed as a window of its own (decision 970). In a page it is hidden until the browser offers the installation (Chrome and Edge on a computer), and floats at the lower right; the answer is remembered on the device. The desk shows it with DeskFrame.AskInstall; Still shows the card in place, as here.", typeof(InstallAsk))]
+    private static IComponent KitInstallExample()
+    {
+        // show
+        return new InstallAsk("Notes") { Still = true };
+        // end
+    }
+
     [Example("Messages", "Toast with Undo", "A toast in place, with one action at its end. The action is a link, or with HintAction.Post a button in a small form with the session's token: Undo is one tap; a deleted row goes to the bin for 30 days (Bin, AddBinPurge) and the Undo restores it (decision 484). The toast waits while a pointer or a key is on it and goes after about 8 seconds. The Hint after a redirect is this toast, placed by the page: PageResult.Redirect(to, key, values, new HintAction(\"/list/undo\", \"list.undo\", Post: true)).", typeof(Toast), typeof(HintAction))]
     private static IComponent KitToastExample()
     {
@@ -15,6 +23,19 @@ internal static partial class CatalogueExamples
         return new El(Tag.Div,
             new Toast(new T("catalog.kp2.saved"), new HintAction("/base/catalog", "catalog.kp2.undo", Post: true)),
             new Toast(new T("catalog.kp2.failed")) { Tone = "danger" }).Class("stack");
+        // end
+    }
+
+    [Example("Frame", "Actions that fit their card, and the keys at a row's end", "FitActions: the actions of one thing as keys side by side; below 560 px of the card one \"⋮\" holds them all, so a phone shows one key. RowEnd: the keys at the end of a list row (two answers of a request), at the right where there is room and on a line of their own under the text on a phone. Without script both work (a menu is a details element).", typeof(FitActions), typeof(RowEnd))]
+    private static IComponent KitFitActionsExample()
+    {
+        // show
+        return new El(Tag.Div,
+            new Card(null, new FitActions("bar.more",
+                new FitAction("/base/catalog", "common.edit", Ic.Edit),
+                new FitAction("/base/catalog", "common.delete", Ic.Trash, Danger: true))),
+            new Card(null, new RowList(new ListRow(new Avatar("Alex"), new Text("Alex asks for Calendar"), new Text("today 09:12"),
+                new RowEnd(new LinkButton("/base/catalog", "common.save", ButtonKind.Primary), new LinkButton("/base/catalog", "common.cancel", ButtonKind.Outline)))))).Class("stack");
         // end
     }
 
@@ -66,7 +87,7 @@ internal static partial class CatalogueExamples
         // end
     }
 
-    [Example("Calendar", "Week grid and weekday strip", "One to seven days as columns with blocks (the same part for a day, three days and a week; Google's head with the weekday over a round date, today filled in the accent; an all-day row; a line where it is now), and the strip of the days of one week with a dot for each thing that is due (at most three) and the day chosen; a day with an address is a link, so the choice lives in the address.", typeof(WeekGrid), typeof(DayHead), typeof(AllDayItem), typeof(WeekStrip), typeof(StripDay))]
+    [Example("Calendar", "Week grid and weekday strip", "One to seven days as columns with blocks (the same part for a day, three days and a week; Google's head with the weekday over a round date, today filled in the accent; an all-day row; a line where it is now), and the strip of the days of one week with a dot for each thing that is due (at most three) and the day chosen, or, where the app marks a day as done, a check in place of the dots; a day with an address is a link, so the choice lives in the address.", typeof(WeekGrid), typeof(DayHead), typeof(AllDayItem), typeof(WeekStrip), typeof(StripDay))]
     private static IComponent KitWeekExample()
     {
         // show
@@ -75,6 +96,9 @@ internal static partial class CatalogueExamples
             new WeekStrip("catalog.kp2.week", [
                 new StripDay(days[0], 0, false, "/base/catalog"), new StripDay(days[1], 2, false, "/base/catalog"), new StripDay(days[2], 1, false, "/base/catalog"),
                 new StripDay(days[3], 3, true, "/base/catalog"), new StripDay(days[4], 5, false, "/base/catalog"), new StripDay(days[5], 0, false, "/base/catalog"), new StripDay(days[6], 1, false, "/base/catalog")]),
+            new WeekStrip("catalog.kp2.week", [
+                new StripDay(days[0]) { Done = true }, new StripDay(days[1]) { Done = true }, new StripDay(days[2]), new StripDay(days[3], Chosen: true) { Done = true },
+                new StripDay(days[4]), new StripDay(days[5]), new StripDay(days[6])]),
             new WeekGrid("catalog.kp2.week", days, [
                 (0, new TimeBlock("Stand-up", 9 * 60, 30, 0)), (1, new TimeBlock("Review", 10 * 60, 90, 6)), (2, new TimeBlock("Lunch", 12 * 60, 60, 2)),
                 (2, new TimeBlock("Mail check", 9 * 60 + 15, 15, 4)), (2, new TimeBlock("Pay rent", 9 * 60 + 30, 15, 1)),

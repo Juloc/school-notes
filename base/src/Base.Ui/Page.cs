@@ -179,6 +179,9 @@ public sealed class PageContext
     /// <summary>Whether the caller has this permission (in memory). A page uses it to show or hide what only some people may do; the service still checks.</summary>
     public bool Allows(string permission) => _scope.Allows(permission);
 
+    /// <summary>The name of a cookie of this app; null outside an app (a test).</summary>
+    internal string? CookieName(string kind) => _app is { } app ? Cookies.Name(app, kind, _request.IsHttps) : null;
+
     /// <summary>Set by <see cref="Fail"/>: the answer is then this error and nothing is rendered.</summary>
     public Error? Error { get; private set; }
 
@@ -312,7 +315,7 @@ public sealed class PageBody
     internal bool IsDialog { get; private set; }
     internal bool NoHead { get; private set; }
 
-    /// <summary>The page drew itself no head with <see cref="WithoutHead"/> (it writes its own heading, or an unseen one): the shell bar then shows no title either, so nothing stands twice.</summary>
+    /// <summary>The page wrote its own heading (<see cref="WithoutHead"/>): the shell bar then shows no title either, so nothing stands twice.</summary>
     internal bool NoBarTitle { get; private set; }
 
     /// <summary>The place this page says it belongs to (<see cref="Place"/>); null when it says none.</summary>
@@ -368,6 +371,19 @@ public sealed class PageBody
         return this;
     }
 
+    /// <summary>The page's own part of the side menu (<see cref="SideSlot"/>).</summary>
+    internal IComponent? SidePart { get; private set; }
+
+    /// <summary>
+    /// The page's own part in the side menu of a wide screen (decision 910), below the places and above the foot: a small month, the calendars. The places and the part scroll together; without it the menu is as ever.
+    /// A phone has no side menu, so what the part holds must be reachable there another way (a calendar: <see cref="CalendarBar.InTopBar"/>). Under the settings the menu holds the areas and the part is not drawn.
+    /// </summary>
+    public PageBody SideSlot(IComponent part)
+    {
+        SidePart = part;
+        return this;
+    }
+
     /// <summary>Puts a part into the top bar of an app with <see cref="AppFrame.TopBar"/> (decision 438), between the app's name and the bell; the menu frame ignores it.</summary>
     public PageBody TopBarSlot(IComponent part)
     {
@@ -404,6 +420,15 @@ public sealed class PageBody
         Scheme = scheme is "light" or "dark" ? scheme : null;
         return this;
     }
+
+    /// <summary>This page's own bar at the bottom of the frame, in place of the app's (<c>BaseAppOptions.FrameBar</c>): the catalogue's demo of it. A soft page change keeps a bar only between pages that both write one.</summary>
+    public PageBody FrameBar(IComponent bar)
+    {
+        OwnBar = bar;
+        return this;
+    }
+
+    internal IComponent? OwnBar { get; private set; }
 
     internal bool FramedBySelf { get; private set; }
     internal string? Scheme { get; private set; }
@@ -530,14 +555,24 @@ public sealed class PageBody
     }
 
     /// <summary>
-    /// A page that shows no head but keeps its heading (decision 893): like <see cref="WithoutHead"/>, and the page's title (<see cref="Title"/> or <see cref="TitleOf"/>, set before or after) is written once as an unseen
-    /// <c>h1</c> at the start of the page, for a screen reader and for a page without style (PAGE-01). A page that writes its own heading uses <see cref="WithoutHead"/>.
+    /// A page that shows no head but keeps its heading (decision 893): the page's title (<see cref="Title"/> or <see cref="TitleOf"/>, set before or after) is written once as an unseen <c>h1</c> at the start of the page, for a
+    /// screen reader and for a page without style (PAGE-01), and on a phone the top bar shows it too (the heading is unseen, so nothing stands twice). A wide screen has no page head and no title in its top row. Actions go
+    /// into an <see cref="ActionBar"/>: there is no head to hold <see cref="Action"/>. <see cref="WithoutHead"/> (the page writes its own heading) leaves the app's name in the bar.
     /// </summary>
     public PageBody HeadUnseen()
     {
         if (!Children.Exists(static c => c is UnseenHeading)) Children.Insert(0, new UnseenHeading(this));
-        return WithoutHead();
+        NoHead = true;
+        NoBarTitle = false;
+        BarTitleOnPhoneOnly = true;
+        return this;
     }
+
+    /// <summary>The page's title stands in the phone's bar only (<see cref="HeadUnseen"/>): the shell marks it so the stylesheet leaves it out from 900 px.</summary>
+    internal bool BarTitleOnPhoneOnly { get; private set; }
+
+    /// <summary>The same as <see cref="HeadUnseen"/> (a wide screen starts with its first card, a phone's bar shows the title); kept for the apps that call it.</summary>
+    public PageBody HeadInBar() => HeadUnseen();
 
     private sealed class UnseenHeading(PageBody page) : IComponent
     {
@@ -550,9 +585,35 @@ public sealed class PageBody
         }
     }
 
+    /// <summary>The card headings of this page ("Steps", "Safety net") at 18 px and 650, in the text colour, as the updates pages draw them; the default is the one small heading of every page.</summary>
+    public PageBody LargeHeadings()
+    {
+        Large = true;
+        return this;
+    }
+
+    /// <summary>A phone shows the search of this page's list as a field in the page, above the list, instead of the search key in the top bar: the field takes its own line and the bar needs no "⋮" for it.</summary>
+    public PageBody SearchInPage()
+    {
+        SearchStays = true;
+        return this;
+    }
+
+    /// <summary>A long name in a phone's bar is first written one step smaller (15 px instead of 17), and only then cut.</summary>
+    public PageBody FitBarTitle()
+    {
+        FitTitle = true;
+        return this;
+    }
+
+    internal bool Large { get; private set; }
+    internal bool SearchStays { get; private set; }
+    internal bool FitTitle { get; private set; }
+
     public PageBody Add(IComponent component)
     {
         Children.Add(component);
+        if (component is CalendarBar { InTopBar: true } bar) TopSlot = bar.Top;      // the bar's phone form (decision 910)
         return this;
     }
 }

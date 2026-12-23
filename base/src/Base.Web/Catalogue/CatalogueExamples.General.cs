@@ -9,7 +9,7 @@ internal static partial class CatalogueExamples
 
     internal static IComponent MoreRow(int i) => new ListRow(new Lead(Ic.Folder), new Text(MoreRowNames[i % MoreRowNames.Length] + " " + (i + 1)), new Text("Added " + (i + 1) + " days ago"));
 
-    [Example("Parts with script", "Pager that loads in place", "The pager with a Part: the link stays the real link to the next rows (a cursor in the address, LIST-01), and with script the next rows load into the list when its end comes near, or on a click, through the part (it answers one ul with the items and the next pager). The address of the page stays; a failure leaves the link. Put the pager right after the list it extends.", typeof(Pager))]
+    [Example("Parts with script", "Pager that loads in place", "The pager with a Part: without script the real link to the next rows (LIST-01); with script no link is seen and the next rows load into the list when its end comes near, through the part (it answers one ul with the items and the next pager). The address of the page stays; a failure says so with 'Try again'. Put the pager right after the list it extends.", typeof(Pager))]
     private static IComponent PagerInPlaceExample()
     {
         // show
@@ -77,12 +77,12 @@ internal static partial class CatalogueExamples
                 new SortItem("storage", null, true, "Storage", SubText: "What is used and what is left"),
                 new SortItem("backups", null, false, "Backups", SubText: "Last run and next run"),
                 new SortItem("activity", null, true, "Activity", SubText: "Sign-ins and changes")),
-            new Button("common.save", ButtonKind.Primary)) { Layout = "" };
+            new El(Tag.Div, new Button("common.save", ButtonKind.Primary)).Class("form-actions")) { Layout = "" };
         // end
     }
 
     /// <summary>Writes what a function makes of the language of the page: an example whose sample values depend on it.</summary>
-    private sealed class ByLanguage(Func<string, IComponent> make) : IComponent
+    private sealed class ByWords(Func<string, IComponent> make) : IComponent
     {
         public void Write(ref Html h) => make(h.Texts.Language).Write(ref h);
     }
@@ -100,7 +100,7 @@ internal static partial class CatalogueExamples
             new("amount", "catalog.lines.amount", LineKind.Money, 16),
         ];
         // the amounts and the sum are written the way the page language writes them (the sum keeps the mark of its first text)
-        return new ByLanguage(language =>
+        return new ByWords(language =>
         {
             var de = language == "de";
             string[][] rows =
