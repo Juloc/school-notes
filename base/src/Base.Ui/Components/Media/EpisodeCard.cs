@@ -8,10 +8,11 @@ internal sealed class MediaStill(string? image, bool backdrop, string icon, int?
 {
     public void Write(ref Html h)
     {
+        MediaStyles.Use(ref h);
         h.Open(Tag.Div); h.Class("media-pic"u8); if (backdrop) h.Class("backdrop"u8); h.Set(Attr.AriaHidden, "true");
         if (image is not null) { h.Open(Tag.Img); h.Set(Attr.Src, image); h.Set(Attr.Alt, ""); h.Set(Attr.Of("loading"), "lazy"); h.Set(Attr.Of("decoding"), "async"); h.Close(Tag.Img); }
         else Icon.Write(ref h, icon, "l");
-        if (progress is { } p) { h.Open(Tag.Span); h.Class("episode-bar"u8); new Meter(p, 100) { Bare = true, LabelKey = "media.progress" }.Write(ref h); h.Close(Tag.Span); }
+        if (progress is { } p) { h.Open(Tag.Span); h.Class("episode-bar"u8); new Meter(p, 100) { Bare = true, Form = PartForm.A, LabelKey = "media.progress" }.Write(ref h); h.Close(Tag.Span); }
         h.Close(Tag.Div);
     }
 }
@@ -61,18 +62,20 @@ public sealed class EpisodeCard(string label, string title) : IComponent
 
     public void Write(ref Html h)
     {
+        MediaStyles.Use(ref h);
         if (Progress is { } p && (p < 0 || p > 100)) throw new ArgumentOutOfRangeException(nameof(Progress), "A progress is a whole percent from 0 to 100.");
         var state = State switch { EpisodeState.Seen => Badge.Ok("media.episode.seen"), EpisodeState.Missing => Badge.Gone("media.episode.missing"), _ => Badge.Info("media.episode.new") };
         new ListRow(new MediaStill(Image, true, Ic.Video), new Text(Name), Facts is null ? null : new Text(Facts), state)
         {
             Href = PlayHref,
-            Extra = [.. Progress is { } v ? new IComponent[] { new Meter(v, 100) { Bare = true, LabelKey = "media.progress" } } : [], new PlayWords(PlayHref is not null, ResumeAt)],
+            Extra = [.. Progress is { } v ? new IComponent[] { new Meter(v, 100) { Bare = true, Form = PartForm.A, LabelKey = "media.progress" } } : [], new PlayWords(PlayHref is not null, ResumeAt)],
         }.Write(ref h);
     }
 
     /// <summary>The tile form for a grid: the still (16:9) at the left, "S1 · F7 · title" on one line (with "..."; the one link when there is a <see cref="PlayHref"/>, stretched over the tile), the facts under it, <see cref="HereText"/> in the accent for the current episode, and at the right the round tick key. A bar (<see cref="Progress"/>) lies thin on the still's bottom edge.</summary>
     internal void WriteTile(ref Html h)
     {
+        MediaStyles.Use(ref h);
         if (Progress is { } p && (p < 0 || p > 100)) throw new ArgumentOutOfRangeException(nameof(Progress), "A progress is a whole percent from 0 to 100.");
         var seen = State == EpisodeState.Seen;
         h.Open(Tag.Div); h.Class("episode-tile"u8); if (HereText is not null) h.Class("current"u8); if (State == EpisodeState.Missing) h.Class("missing"u8);
@@ -93,11 +96,11 @@ public sealed class EpisodeCard(string label, string title) : IComponent
             h.Open(Tag.Button); h.Class("btn"u8); h.Class("episode-tick"u8); h.Set(Attr.Type, "submit"); h.Set(Attr.AriaPressed, seen ? "true" : "false");
             var key = seen ? "media.episode.unmark" : "media.episode.mark";
             h.AttrT(Attr.AriaLabel, key, ("title", title)); h.AttrT(Attr.Title, key, ("title", title));
-            Icon.Write(ref h, Ic.Check);
+            Icon.WriteSmall(ref h, Ic.Check);
             h.Close(Tag.Button);
             h.Close(Tag.Form);
         }
-        else if (seen) { h.Open(Tag.Span); h.Class("episode-tick"u8); h.Class("mark"u8); h.Set(Attr.Role, "img"); h.AttrT(Attr.AriaLabel, "media.episode.seen"); Icon.Write(ref h, Ic.Check); h.Close(Tag.Span); }
+        else if (seen) { h.Open(Tag.Span); h.Class("episode-tick"u8); h.Class("mark"u8); h.Set(Attr.Role, "img"); h.AttrT(Attr.AriaLabel, "media.episode.seen"); Icon.WriteSmall(ref h, Ic.Check); h.Close(Tag.Span); }
         h.Close(Tag.Div);
     }
 }
@@ -110,6 +113,7 @@ public sealed class EpisodeGrid(params EpisodeCard[] cards) : IComponent
 {
     public void Write(ref Html h)
     {
+        MediaStyles.Use(ref h);
         h.Open(Tag.Div); h.Class("episode-wrap"u8);      // the columns follow the room the grid has (a container), not the window
         h.Open(Tag.Ul); h.Class("episode-grid"u8);
         foreach (var c in cards) { h.Open(Tag.Li); c.WriteTile(ref h); h.Close(Tag.Li); }
@@ -125,7 +129,7 @@ internal sealed class PlayWords(bool on, string? at) : IComponent
     {
         if (!on) return;
         h.Open(Tag.Span); h.Class("media-meta"u8); h.Open(Tag.Span); h.Class("media-kind"u8);
-        Icon.Write(ref h, "play");
+        Icon.WriteSmall(ref h, "play");
         h.Open(Tag.Span); if (at is null) h.T("media.play"); else h.T("media.resume", ("at", at)); h.Close(Tag.Span);
         h.Close(Tag.Span); h.Close(Tag.Span);
     }
@@ -151,12 +155,13 @@ public sealed class ContinueReading(string title, string href) : IComponent
 
     public void Write(ref Html h)
     {
+        MediaStyles.Use(ref h);
         if (Progress is { } p && (p < 0 || p > 100)) throw new ArgumentOutOfRangeException(nameof(Progress), "A progress is a whole percent from 0 to 100.");
         var go = new LinkButton(href, "media.continue", true) { IconName = "play", Mini = true };
         IComponent[] end = MenuItems is { } items ? [new Menu("media.menu", items)] : [];
         new ListRow(new MediaStill(Image, false, KindIcon), new Text(title), Unit is null ? null : new Text(Unit), end)
         {
-            Extra = [.. Progress is { } v ? new IComponent[] { new Meter(v, 100) { Bare = true, LabelKey = "media.progress" } } : [], go],
+            Extra = [.. Progress is { } v ? new IComponent[] { new Meter(v, 100) { Bare = true, Form = PartForm.A, LabelKey = "media.progress" } } : [], go],
         }.Write(ref h);
     }
 }
