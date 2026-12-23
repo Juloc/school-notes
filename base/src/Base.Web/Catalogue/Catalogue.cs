@@ -16,8 +16,21 @@ internal sealed class ExampleAttribute(string group, string title, string note, 
     /// <summary>The demo gets the whole width and the code stands under it: a part that is laid out by the width of its own panel (a table) must show its wide layout (decision 432).</summary>
     public bool Wide { get; set; }
 
+    /// <summary>The files (<c>c/&lt;Name&gt;.css</c>) of a part the example writes as plain markup, so no component of its own names them: the page of the example links them.</summary>
+    public string[] Files { get; set; } = [];
+
     /// <summary>The id of the example, which never changes (it is in <c>catalogue-ids.txt</c>). Left out, it is the slug of the title; a title that changes then needs <c>Id = "&lt;old id&gt;"</c>.</summary>
     public string? Id { get; set; }
+}
+
+/// <summary>Names the files of a part (<c>c/&lt;Name&gt;.css</c>) around the markup of an example that no component of its own writes, so the page of the example links them like those of any part.</summary>
+internal sealed class WithFiles(IComponent inner, params string[] files) : IComponent
+{
+    public void Write(ref Html h)
+    {
+        foreach (var file in files) h.Use(file);
+        inner.Write(ref h);
+    }
 }
 
 /// <summary>
@@ -29,7 +42,7 @@ internal static class Catalogue
     internal sealed record Entry(string Group, string Id, string Title, string Note, Type[] Covers, Func<IComponent> Make, string Code, bool Wide = false);
 
     /// <summary>The groups, in the order the page shows them.</summary>
-    public static readonly string[] Groups = ["Frame", "Actions", "Forms", "Lists", "Calendar", "Messages", "Dialogs", "Icons and marks", "Charts", "Parts with script", "Building blocks", "Media"];
+    public static readonly string[] Groups = ["Frame", "Actions", "Forms", "Lists", "Calendar", "Messages", "Dialogs", "Icons and marks", "Charts", "Parts with script", "Building blocks", "Media", "Updates"];
 
     /// <summary>
     /// What needs an entry: every public type of Base.Ui that is a component (it implements <see cref="IComponent"/>), and the few public types that are not components but are part of what a page is
@@ -94,7 +107,7 @@ internal static class Catalogue
             .OrderBy(x => Array.IndexOf(Groups, x.Attr!.Group) is var g && g >= 0 ? g : throw new InvalidOperationException($"The group '{x.Attr.Group}' is not in the list of groups."))
             .ThenBy(x => x.Method.MetadataToken)
             .Select(x => new Entry(x.Attr!.Group, x.Attr.Id ?? Slug(x.Attr.Title), x.Attr.Title, x.Attr.Note, x.Attr.Covers,
-                () => (IComponent)x.Method.Invoke(null, null)!, CodeOf(source, x.Method.Name), x.Attr.Wide))
+                () => x.Attr.Files.Length == 0 ? (IComponent)x.Method.Invoke(null, null)! : new WithFiles((IComponent)x.Method.Invoke(null, null)!, x.Attr.Files), CodeOf(source, x.Method.Name), x.Attr.Wide))
             .ToArray();
         var twice = found.GroupBy(e => e.Id).FirstOrDefault(g => g.Count() > 1);
         return twice is null ? found : throw new InvalidOperationException($"Two examples have the title '{twice.First().Title}'.");
@@ -127,7 +140,7 @@ internal static class Catalogue
         if (from < 0 || to < 0) throw new InvalidOperationException($"The example {method} has no // show ... // end.");
         var code = lines[(from + 1)..to];
         var indent = code.Where(l => l.Trim().Length > 0).Min(l => l.Length - l.TrimStart().Length);
-        return System.Text.RegularExpressions.Regex.Replace(string.Join('\n', code.Select(l => l.Length >= indent ? l[indent..] : l)), @"\bHere\b|Catalogue\.Here\(""(hint=counts)""\)|Catalogue\.Here\(\)", m => m.Groups[1].Success ? "\"/base/catalog?" + m.Groups[1].Value + "\"" : "\"/base/catalog\"");
+        return System.Text.RegularExpressions.Regex.Replace(string.Join('\n', code.Select(l => l.Length >= indent ? l[indent..] : l)), @"\bHere\b|Catalogue\.Here\(""(hint=[a-z]+)""\)|Catalogue\.Here\(\)", m => m.Groups[1].Success ? "\"/base/catalog?" + m.Groups[1].Value + "\"" : "\"/base/catalog\"");
     }
 }
 
@@ -251,6 +264,9 @@ internal sealed class CataloguePage : Page
     private string? _group;
     private bool _bare;
     private Func<string, string?>? _query;
+    private string? _sheet;
+    private BlockTimes? _ask;
+    private string _back = Catalogue.Path;
 
     public override ValueTask Load(PageContext c)
     {
@@ -264,12 +280,23 @@ internal sealed class CataloguePage : Page
         _scheme = c.Query("scheme") is "light" or "dark" ? c.Query("scheme") : null;
         // a demo link of a part (a sort link) comes with from=<part>: it goes back to the part's anchor (decision 545)
         if (c.Query("from") is { } from && Catalogue.Back(from, _only) is var back && back != Catalogue.Path) c.Redirect(back);
+        // the made-up entry sheet as a dialog: from a row example (?sheet=1) and from a tap on an empty time (?slot=<date>&at=<time>); only a date and a time are echoed
+        if (c.Query("sheet") == "1") _sheet = "Di, 22. Dezember, 18:00–19:00";
+        else if (DateOnly.TryParseExact(c.Query("slot"), "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var day) && TimeOnly.TryParseExact(c.Query("at"), "HH:mm", out var at))
+            _sheet = day.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) + ", " + at.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture);
         return ValueTask.CompletedTask;
     }
 
     public override ValueTask<PageResult> Post(PageContext c, FormData form)
     {
         var back = Catalogue.Back(c.Query("from"), c.Query("only"));
+        // a dragged block of the time grid: "no" is refused, "ask" is a question first, any other is taken
+        if (c.Query("hint") == "move" && BlockMove.TryRead(form, out var times))
+        {
+            if (times.Id == "ask") { _ask = times; _back = back; return ValueTask.FromResult(PageResult.Render()); }
+            return ValueTask.FromResult(PageResult.Redirect(back, times.Id == "no" ? "catalog.drag.no" : "catalog.drag.done"));
+        }
+        if (c.Query("hint") == "moved") return ValueTask.FromResult(PageResult.Redirect(back, "catalog.drag.done"));
         return ValueTask.FromResult(c.Query("hint") switch
         {
             "counts" => PageResult.Redirect(back, "catalog.hint.counts", [("changed", 12), ("kept", 3)], new HintAction("/base/catalog", "catalog.hint.undo")),
@@ -277,9 +304,23 @@ internal sealed class CataloguePage : Page
         });
     }
 
-    // the badges are the catalogue's own example of MenuBadge: a count on the first place and a dot on the second, whatever the app calls them
+    // the badges are the catalogue's own example of MenuBadge: a count on the first place and the small icon on "/timeline" (never a dot), whatever the app calls them
     public override void Define(PageBody page)
     {
+        if (_ask is { } ask)
+        {
+            var from = _back.IndexOf("#c-", StringComparison.Ordinal) is var cut && cut >= 0 ? "&from=" + _back[(cut + 3)..] : "";
+            page.Title("catalog.title").Add(new DialogCard("catalog.drag.ask", _back,
+                [new El(Tag.P, new T("catalog.drag.ask_text")), new Form(Catalogue.Path + "?hint=moved" + from) { Id = "move-ask" }], [],
+                [new LinkButton(_back, "common.cancel", ButtonKind.Neutral), new Button("catalog.drag.confirm", ButtonKind.Primary) { FormId = "move-ask" }], 's'));
+            return;
+        }
+        if (_sheet is { } when)
+        {
+            page.Title("catalog.title").Add(new DialogCard("catalog.entry.entry", Catalogue.Path, CatalogueExamples.EntrySheet(Catalogue.Path, when), [],
+                [new LinkButton(Catalogue.Path, "common.cancel", ButtonKind.Neutral), new Button("common.save", ButtonKind.Primary) { FormId = "entry-sheet", IconName = Ic.Check }], 'l'));
+            return;
+        }
         if (Catalogue.Entries.FirstOrDefault(e => e.Id == _only) is { } entry)
         {
             if (_bare) { page.Title("catalog.title").Alone(_scheme).Add(new ExampleAlone(entry, _query)); return; }
@@ -288,7 +329,7 @@ internal sealed class CataloguePage : Page
         Whole(page);
     }
 
-    private void Whole(PageBody page) => page.Title("catalog.title").Sub("catalog.sub").Badge("/", MenuBadge.Of(3)).Badge("/ask", MenuBadge.Dot).Add(new ActionBar(null, null, new LinkButton("/base/catalog", "catalog.btn.primary", ButtonKind.Primary) { IconName = Ic.Check }, new LinkButton("/base/catalog", "catalog.btn.quiet", ButtonKind.Quiet) { IconName = Ic.X })).Add(new CatalogueView(_only, _group, _query));     // the live example of the top bar's actions (decision of 2026-12-14)
+    private void Whole(PageBody page) => page.Title("catalog.title").Sub("catalog.sub").Badge("/", MenuBadge.Of(3)).Badge("/timeline", MenuBadge.Dot).Add(new ActionBar(null, null, new LinkButton("/base/catalog", "catalog.btn.primary", ButtonKind.Primary) { IconName = Ic.Check }, new LinkButton("/base/catalog", "catalog.btn.quiet", ButtonKind.Quiet) { IconName = Ic.X })).Add(new CatalogueView(_only, _group, _query));     // the live example of the top bar's actions (decision of 2026-12-14)
 }
 
 /// <summary>
