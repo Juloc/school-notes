@@ -39,7 +39,14 @@ namespace JuNotes.Backend.Library
 
     public sealed record CardInfo(Guid Id, Guid SubjectId, string Front, string Back, Guid? FrontAssetId = null, Guid? BackAssetId = null);
 
-    public sealed record StrokeInfo(Guid Id, string Tool, string Color, double Width, IReadOnlyList<(double X, double Y)> Points);
+    // One point of a stroke: its place (a control point of the curve), the size of the nib there (none in a stroke saved without sizes) and what else decides how it looks.
+    public readonly record struct Nib(double X, double Y, double? Width = null, double Pressure = 1, double Opacity = 1, double? Height = null, double Azimuth = 0, double Secondary = 1)
+    {
+        public static implicit operator Nib((double X, double Y) place) => new(place.X, place.Y);
+    }
+
+    // `Ink` names PencilKit's ink where the stroke says it, `Alpha` how solid its colour is.
+    public sealed record StrokeInfo(Guid Id, string Tool, string Color, double Width, IReadOnlyList<Nib> Points, string? Ink = null, double Alpha = 1);
 
     // Reads what the iPad synced, for the web view. Everything it hands out is what is not in the trash and not deleted.
     public sealed class LibraryReader
@@ -188,19 +195,22 @@ namespace JuNotes.Backend.Library
             var result = new List<StrokeInfo>();
             foreach (var (id, _, payload) in await ReadAsync("stroke", pageId, ct))
             {
-                var points = new List<(double, double)>();
+                var points = new List<Nib>();
                 if (payload.TryGetProperty("points", out var list) && list.ValueKind == JsonValueKind.Array)
                 {
                     foreach (var point in list.EnumerateArray())
                     {
-                        if (point.TryGetProperty("x", out var x) && point.TryGetProperty("y", out var y) && x.TryGetDouble(out var px) && y.TryGetDouble(out var py))
+                        if (point.ValueKind == JsonValueKind.Object && point.TryGetProperty("x", out var x) && point.TryGetProperty("y", out var y)
+                            && x.ValueKind == JsonValueKind.Number && y.ValueKind == JsonValueKind.Number && x.TryGetDouble(out var px) && y.TryGetDouble(out var py))
                         {
-                            points.Add((px, py));
+                            var size = Real(point, "width", -1);
+                            var height = Real(point, "height", -1);
+                            points.Add(new Nib(px, py, size >= 0 ? size : null, Real(point, "pressure", 1), Real(point, "opacity", 1), height >= 0 ? height : null, Real(point, "azimuth", 0), Real(point, "secondaryScale", 1)));
                         }
                     }
                 }
 
-                result.Add(new StrokeInfo(id, Text(payload, "tool") ?? "pen", Text(payload, "color") ?? "#000000", payload.TryGetProperty("width", out var width) && width.TryGetDouble(out var w) ? w : 2, points));
+                result.Add(new StrokeInfo(id, Text(payload, "tool") ?? "pen", Text(payload, "color") ?? "#000000", Real(payload, "width", 2), points, Text(payload, "ink"), Real(payload, "alpha", 1)));
             }
 
             return result;

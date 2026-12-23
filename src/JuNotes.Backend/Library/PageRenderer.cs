@@ -58,9 +58,10 @@ namespace JuNotes.Backend.Library
             }
 
             svg.Append("</g><g class=\"ink\" fill=\"none\" stroke-linecap=\"round\" stroke-linejoin=\"round\">");
-            foreach (var stroke in strokes)
+            // highlighter strokes lie behind the writing, as on the iPad
+            foreach (var stroke in strokes.OrderBy(stroke => (stroke.Ink ?? stroke.Tool) == "marker" ? 0 : 1))
             {
-                Stroke(svg, stroke);
+                InkPainter.Draw(svg, stroke);
             }
 
             svg.Append("</g><g class=\"recordings\">");
@@ -246,30 +247,6 @@ namespace JuNotes.Backend.Library
 
         private static void Line(StringBuilder svg, string color, double x1, double y1, double x2, double y2, double weight)
             => svg.Append(CultureInfo.InvariantCulture, $"<line x1=\"{Num(x1)}\" y1=\"{Num(y1)}\" x2=\"{Num(x2)}\" y2=\"{Num(y2)}\" stroke=\"{color}\" stroke-width=\"{Num(weight)}\"/>");
-
-        private static void Stroke(StringBuilder svg, StrokeInfo stroke)
-        {
-            if (stroke.Points.Count == 0)
-            {
-                return;
-            }
-
-            var marker = stroke.Tool == "marker";
-            var path = new StringBuilder();
-            path.Append(CultureInfo.InvariantCulture, $"M{Num(stroke.Points[0].X)} {Num(stroke.Points[0].Y)}");
-            if (stroke.Points.Count == 1)
-            {
-                // A tap leaves a dot: a zero-length line with round caps.
-                path.Append(CultureInfo.InvariantCulture, $" L{Num(stroke.Points[0].X)} {Num(stroke.Points[0].Y)}");
-            }
-
-            for (var index = 1; index < stroke.Points.Count; index++)
-            {
-                path.Append(CultureInfo.InvariantCulture, $" L{Num(stroke.Points[index].X)} {Num(stroke.Points[index].Y)}");
-            }
-
-            svg.Append(CultureInfo.InvariantCulture, $"<path d=\"{path}\" stroke=\"{SafeColor(stroke.Color)}\" stroke-width=\"{Num(Math.Clamp(stroke.Width, 0.5, 60))}\"{(marker ? " stroke-opacity=\"0.45\"" : "")}/>");
-        }
 
         // A colour from the data may only be a hex colour: it goes into markup, so nothing else is allowed through.
         internal static string SafeColor(string? color)
