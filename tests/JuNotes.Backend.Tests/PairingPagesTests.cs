@@ -197,7 +197,7 @@ namespace JuNotes.Backend.Tests
             var body = await made.Content.ReadAsStringAsync();
             var code = Regex.Match(body, "([A-Z2-7]{5})-([A-Z2-7]{5})");
             Assert.True(code.Success, "the code is shown");
-            Assert.Contains("http://localhost", body, StringComparison.Ordinal);
+            Assert.Contains("http://localhost", body.Replace("<wbr>", ""), StringComparison.Ordinal);   // the base lets a long address break (<wbr>)
             Assert.Equal(1, await scene.CodesAsync());
 
             // It is not shown again: a visit shows no code.

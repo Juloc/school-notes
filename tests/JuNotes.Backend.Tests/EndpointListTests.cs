@@ -42,7 +42,7 @@ namespace JuNotes.Backend.Tests
         private static readonly string[] KitFiles =
         [
             "GET /a/{id}/{**path}", "GET /accent/{file}", "GET /manifest.webmanifest", "GET /icon.svg", "GET /icon-maskable.svg", "GET /icon-192.png", "GET /icon-512.png",
-            "GET /icon-maskable-512.png", "GET /apple-touch-icon.png", "GET /sw.js", "GET /offline.html",
+            "GET /icon-maskable-512.png", "GET /apple-touch-icon.png", "GET /sw.js", "GET /offline.html", "GET /favicon.ico", "GET /base/app-icons/{name}.svg",
         ];
 
         // The made-up pictures of the base's own catalogue (CatalogueSamplePages, mapped by Pwa.MapPwa): drawn in code, nothing real, no data and no input, anonymous like the icons. A new sample is no news here,
