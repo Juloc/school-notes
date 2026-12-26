@@ -12,6 +12,6 @@ namespace JuNotes.Frontend.Pages.Settings
     {
         public override ValueTask Load(PageContext c) => ValueTask.CompletedTask;
 
-        public override void Define(PageBody page) => page.Title("settings.title").Add(new SettingsLayout(null));
+        public override void Define(PageBody page) => page.Title("settings.title").Add(new SettingsAreas());
     }
 }

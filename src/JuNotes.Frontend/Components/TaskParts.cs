@@ -2,6 +2,7 @@ using System.Globalization;
 using Base.Ui;
 using JuNotes.Backend.Library;
 using JuNotes.Backend.Tasks;
+using TaskStep = JuNotes.Backend.Tasks.TaskStep;   // the base has a TaskStep of its own (its task sheet)
 
 namespace JuNotes.Frontend
 {

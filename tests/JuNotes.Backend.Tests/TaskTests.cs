@@ -17,6 +17,9 @@ using JuNotes.Frontend.Admin;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 
+using TaskStep = JuNotes.Backend.Tasks.TaskStep;   // the base has types of these names too (its task sheet)
+using TaskWords = JuNotes.Frontend.TaskWords;
+
 namespace JuNotes.Backend.Tests
 {
     // The school tasks: days and weeks in the school's zone, the next lesson, the page /tasks with two people, the door of the iPad app (which never sees them) and the tools.
