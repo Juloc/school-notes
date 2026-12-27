@@ -152,7 +152,7 @@ Meilenstein 2 baut deshalb **die lesenden Wege von `/api/web/v1`** und die Seite
 
 **Meilenstein 2, nur lesen:** `me`; Bibliothek (Ordnerbaum); Heft mit Seiten; Seite (mit Strichen, für die Ansicht); Datei; Noten; Karten (nur Listen). **Der Stundenplan ist nicht in Meilenstein 2, er kommt mit Meilenstein 4** (Schuldaten je Person). Die Namen sind ein Vorschlag, keine Seitenentwürfe. **Später:** Suche, Lernhilfen und KI, Freigaben (3), Zeichnen (8).
 
-**Wichtig für die Suche:** Der erkannte Text (OCR) liegt heute nur auf dem iPad (siehe `docs/PHASE5.md`, Punkt 5). Eine Suche im Web gibt es erst, wenn
+**Wichtig für die Suche:** Der erkannte Text (OCR) liegt heute nur auf dem iPad. Eine Suche im Web gibt es erst, wenn
 der Text mit synchronisiert wird. Das ist eine **additive** Erweiterung des Abgleichs (neues Feld oder neue `kind`), kein Umbau.
 
 ### 5a. `/api/v1` ist eine eigene Tür (gebaut in Meilenstein 1)

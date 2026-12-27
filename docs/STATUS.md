@@ -1,6 +1,6 @@
 # Stand der Entwicklung
 
-Stand: 20.11.2026. Der [Plan](PLAN.md) beschreibt, was JuNotes werden soll. Diese Datei sagt, was davon gebaut ist, **wie es geprüft wurde**
+Stand: 20.11.2026. Der [Plan](PLAN-1.0.md) beschreibt, was JuNotes werden soll. Diese Datei sagt, was davon gebaut ist, **wie es geprüft wurde**
 und was nicht.
 
 ## Wie geprüft wurde
@@ -44,7 +44,7 @@ unsignierte `.ipa`, Docker-Image und `compose.yaml`.
 - PDF-Import (so zieht ein Heft aus GoodNotes um), PDF-Export mit Teilen (Senden an Paperless ist seit Phase A aus der App entfernt)
 - Kurzbefehle („Neue Seite für jetzt“, „Blatt scannen“), Notizbücher in Spotlight
 
-**Phase 5, Aufbau wie in GoodNotes** (Entscheidungen in [PHASE5.md](PHASE5.md)):
+**Phase 5, Aufbau wie in GoodNotes**:
 - Ordner beliebig ineinander, ein Ordner kann zusätzlich Fach sein; Cover frei gestaltbar (Verlauf, Farbe, Foto, Symbol, Emoji, Muster); Verschieben und Ziehen
 - Noten pro Fach: Notensystem (1 bis 6 in Zehnteln oder Hundertsteln, mit Tendenz, Punkte), Anteil mündlich zu schriftlich, Gewicht pro Note, Hauptfächer mit eigenem Schnitt, Halbjahre
 - Import eines GoodNotes-Exports (ZIP mit PDFs), Ordnerstruktur bleibt; Ansicht des erkannten Textes

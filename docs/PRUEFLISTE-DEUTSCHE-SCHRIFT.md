@@ -18,13 +18,13 @@ Das Ergebnis kommt in [STATUS.md](STATUS.md) (Abschnitt „Deutsche Schrift“).
 | 1 | Druckschrift | Äpfel, Öl, Übung, Ärger | | |
 | 2 | Druckschrift | Straße, Fußball, Maß, weiß | | |
 | 3 | Druckschrift | Größe, Süßigkeiten, Mädchen, Brötchen | | |
-| 4 | Druckschrift | Kindergarten, Erzieherin, Entwicklung | | |
+| 4 | Druckschrift | Bibliothek, Lehrerin, Entwicklung | | |
 | 5 | Druckschrift | Beobachtung, Dokumentation, Bildungsplan | | |
 | 6 | Druckschrift | 1/2 + 1/3 = 5/6 und 12,5 % von 80 | | |
 | 7 | Schreibschrift | Äpfel, Öl, Übung, Ärger | | |
 | 8 | Schreibschrift | Straße, Fußball, Maß, weiß | | |
 | 9 | Schreibschrift | Größe, Süßigkeiten, Mädchen, Brötchen | | |
-| 10 | Schreibschrift | Kindergarten, Erzieherin, Entwicklung | | |
+| 10 | Schreibschrift | Bibliothek, Lehrerin, Entwicklung | | |
 | 11 | Schreibschrift | Beobachtung, Dokumentation, Bildungsplan | | |
 | 12 | Gemischt, flüchtig | ein Satz aus dem Unterricht, schnell mitgeschrieben | | |
 | 13 | Großbuchstaben | KINDER SPIELEN IM GARTEN | | |
