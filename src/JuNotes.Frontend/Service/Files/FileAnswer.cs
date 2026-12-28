@@ -161,11 +161,10 @@ namespace JuNotes.Frontend.Files
                 ?? new ClientInfo(ctx.Connection.RemoteIpAddress?.ToString() ?? "?", ctx.Request.Headers.UserAgent.ToString(), ClientInfo.Plain(ctx.Connection.RemoteIpAddress)));
 
             var app = ctx.RequestServices.GetRequiredService<AppId>();
-            var caller = await scope.ResolveCallerAsync(ctx.Request.Cookies[Cookies.SessionName(app, ctx.Request.IsHttps)], ct);
-            if (scope.NewSessionToken is { } fresh)
-            {
-                ctx.Response.Cookies.Append(Cookies.SessionName(app, ctx.Request.IsHttps), fresh, Cookies.Options(ctx.Request, TimeSpan.FromDays(Cookies.SessionDays)));
-            }
+            // the session of a window of the desk counts too, and a renewed one goes back to the browser (as in the base's own doors)
+            var cookie = Cookies.ReadSession(app, ctx.Request);
+            var caller = await scope.ResolveCallerAsync(cookie.Value, ct);
+            if (scope.NewSessionToken is { } fresh) Cookies.WriteSession(ctx.Response, ctx.Request, app, fresh, cookie.Framed);
 
             if (caller is null)
             {
