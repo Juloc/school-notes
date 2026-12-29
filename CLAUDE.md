@@ -2,7 +2,7 @@
 
 Notes and learning for the iPad, with a web app and an own server: handwriting, notebooks, scans, search, school tasks and timetable. Formerly JuNotes; the technical names (`JuNotes.*`) stay.
 
-Built on the shared framework. base version: **2.0.1-dev.174** (the copy in `base/`, never edited here).
+Built on the shared framework. base version: **2.0.1-dev.178** (the copy in `base/`, never edited here).
 
 **Read first:** [base/START.md](base/START.md) (how an app is built; until this copy has it, [base/RULES-INDEX.md](base/RULES-INDEX.md)), then [docs/STATE.md](docs/STATE.md) (what runs, what is open).
 
