@@ -1,0 +1,2 @@
+src/JuNotes.Frontend/Assets/app.css	.nb-grid .ft-pic
+src/JuNotes.Frontend/Assets/app.css	.pg-grid .ft-pic

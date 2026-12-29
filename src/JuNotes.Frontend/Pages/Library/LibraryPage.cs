@@ -50,7 +50,7 @@ namespace JuNotes.Frontend.Pages.Library
             if (_start.Todo.Count > 0)
             {
                 var todo = new TaskWords(words, words.Day(_start.Now));
-                side.Add(new Card("task.todo", new RowList([.. _start.Todo.Select(task => (IComponent)new TaskRow(task, todo, _start.Folders, "/"))])) { Action = new QuietLink("/tasks", "task.all") });
+                side.Add(new Card("task.todo", new RowList([.. _start.Todo.Select(task => (IComponent)new TaskRow(task, todo, _start.Folders, "/"))])) { Action = new LinkButton("/tasks", "task.all") { Mini = true } });
             }
 
             if (_start.Test is { } next)

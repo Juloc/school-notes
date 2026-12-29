@@ -54,7 +54,7 @@
 
 .list-bar-search .input { width: 100%; min-height: var(--input-h); background: var(--field); }
 /* beside keys a search is exactly as high as they are (40 px with a mouse; a finger has 44 for both) */
-@media (pointer: fine) and (min-width: 900px) { .list-bar-row > .list-bar-search > .input, :is(.grid-search, .cp-search) > .search > .input { min-height: 40px; height: 40px; } }
+@media (pointer: fine) and (min-width: 900px) { .list-bar-row > .list-bar-search > .input, .grid-search > .search > .input { min-height: 40px; height: 40px; } }
 
 .t-choice .dd-button { min-height: 40px; }
 
@@ -229,3 +229,26 @@ b-marked.marked-field { display: block; min-width: 0; }
   .entry-grid :is(.input, .dd-button, .select) { padding-inline: 10px; }
   .pulled > .input { padding-inline: var(--s2); text-align: center; }
 }
+/* the big search field of a phone (FilterBar, opened by the top bar's magnifier): at least 52 px high, 17 px text, set in */
+@media (max-width: 899px) {
+  .fbar:is(.strip, .on-ask) .fb-form .fb-row .fb-search .list-bar-search .input { height: 52px; min-height: 52px; font-size: 17px; border-radius: var(--r-full); background: var(--field); box-shadow: var(--set-in); padding-right: calc(var(--touch) + var(--s2)); }
+  .fbar:is(.strip, .on-ask) .fb-form .list-bar-search .input::placeholder { font-size: 17px; }
+}
+
+/* a multiline field an app gave a number of lines (FormControl.Rows, decision 1131) starts that high and grows with its words: field-sizing: content leaves "rows" without effect, so the lines are the least height.
+ * Every other textarea is as high as its words. A composing window sizes its own (FloatField.css, which beats this sublayer). */
+.textarea.as-rows[rows="2"] { min-height: calc(2lh + 24px); }
+.textarea.as-rows[rows="3"] { min-height: calc(3lh + 24px); }
+.textarea.as-rows[rows="4"] { min-height: calc(4lh + 24px); }
+.textarea.as-rows[rows="5"] { min-height: calc(5lh + 24px); }
+.textarea.as-rows[rows="6"] { min-height: calc(6lh + 24px); }
+.textarea.as-rows[rows="7"] { min-height: calc(7lh + 24px); }
+.textarea.as-rows[rows="8"] { min-height: calc(8lh + 24px); }
+.textarea.as-rows[rows="9"] { min-height: calc(9lh + 24px); }
+.textarea.as-rows[rows="10"] { min-height: calc(10lh + 24px); }
+.textarea.as-rows[rows="11"] { min-height: calc(11lh + 24px); }
+.textarea.as-rows[rows="12"] { min-height: calc(12lh + 24px); }
+.textarea.as-rows[rows="13"] { min-height: calc(13lh + 24px); }
+.textarea.as-rows[rows="14"] { min-height: calc(14lh + 24px); }
+.textarea.as-rows[rows="15"] { min-height: calc(15lh + 24px); }
+.textarea.as-rows[rows="16"] { min-height: calc(16lh + 24px); }
