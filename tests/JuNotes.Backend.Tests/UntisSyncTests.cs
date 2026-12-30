@@ -38,7 +38,7 @@ namespace JuNotes.Backend.Tests
             {
                 var database = await TestDatabase.CreateCurrentAsync();
                 // the base's table of people, as far as the fetches ask it (nobody blocked)
-                await using (var users = database.Data.CreateCommand("create table users (id uuid primary key, state text not null)"))
+                await using (var users = database.Data.CreateCommand("create table users (id uuid primary key, state text not null, hub_ended_at timestamptz)"))
                 {
                     await users.ExecuteNonQueryAsync();
                 }
