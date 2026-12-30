@@ -1,19 +1,18 @@
 # State
 
-As of 27 Dec 2026.
+Version 1.0.0-dev.13 (`Directory.Build.props`).
 
-## What runs
+## What works
 
-- v1.0.0-dev.5, since 26 Dec 2026.
-- Server on base with iPad pairing and library pages; web app; iPad app built by CI for sideloading.
+- Server on base with iPad pairing and library pages; web app; iPad app built by CI for sideloading. What is built in detail: [STATUS.md](STATUS.md).
 
 ## Open
 
-- The rest of the move to base: old web endpoints become base services, their tests are skipped until then (`docs/TESTS-OLD-WEB.md`).
-- Base asks: hand-back to `junotes://`, file answer, person-delete hook (stopgap trigger), model, effort and timeout per AI call, outbound guard.
+- The rest of the move to base: old web endpoints become base services, their tests are skipped until then ([TESTS-OLD-WEB.md](TESTS-OLD-WEB.md), with the rules to carry over).
+- Stopgaps until base has the part: hand-back to `junotes://`, file answer, person-delete hook, model, effort and timeout per AI call, outbound guard ([BASE-MOVE.md](BASE-MOVE.md)).
 - The install still uses a Compose file with variables.
-- Test on a real iPad (`docs/IPAD-TESTS.md`).
+- Test on a real iPad ([IPAD-TESTS.md](IPAD-TESTS.md), [German handwriting](PRUEFLISTE-DEUTSCHE-SCHRIFT.md)).
 
-## Known gaps
+## Not checked
 
 - The iPad app was hardly tried on a real iPad.

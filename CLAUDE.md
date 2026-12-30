@@ -2,9 +2,9 @@
 
 Notes and learning for the iPad, with a web app and an own server: handwriting, notebooks, scans, search, school tasks and timetable. Formerly JuNotes; the technical names (`JuNotes.*`) stay.
 
-Built on the shared framework. base version: **2.0.1-dev.186** (the copy in `base/`, never edited here).
+Built on the shared framework.
 
-**Read first:** [base/START.md](base/START.md) (how an app is built; until this copy has it, [base/RULES-INDEX.md](base/RULES-INDEX.md)), then [docs/STATE.md](docs/STATE.md) (what runs, what is open).
+`base/` is a copy and is never edited here; a fault or a missing part is mended in the base repository. How an app is built: [base/START.md](base/START.md). What runs and what is open: [docs/STATE.md](docs/STATE.md).
 
 ## Special here
 
@@ -33,3 +33,10 @@ Built on the shared framework. base version: **2.0.1-dev.186** (the copy in `bas
 - [docs/STATUS.md](docs/STATUS.md): features and how they were checked
 - [docs/IPAD-TESTS.md](docs/IPAD-TESTS.md): what to try on the iPad; handwriting list in `PRUEFLISTE-DEUTSCHE-SCHRIFT.md`
 - [docs/BASE-MOVE.md](docs/BASE-MOVE.md), [docs/TESTS-OLD-WEB.md](docs/TESTS-OLD-WEB.md): the rest of the move to base; code points to them
+- [docs/OPEN-FORMAT.md](docs/OPEN-FORMAT.md): the export format
+
+## Run and check
+
+- Run: see [README.md](README.md) (`compose.yaml` with `.env`).
+- Test what you changed: `devq nice -n 10 dotnet test tests/JuNotes.Backend.Tests --filter "FullyQualifiedName~<Name>"` with `JUNOTES_TEST_DB` set (see README); the app's logic with `swift test` in `clients/ios/JuNotesCore`. All checks run on GitHub on every push to `dev`.
+- Quick to the dev server, tests run beside it on GitHub; only what touches data, database, sign-in or rights, and a release, waits for green.
