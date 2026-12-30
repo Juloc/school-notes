@@ -57,11 +57,57 @@ namespace JuNotes.Backend.Tests
             using var fake = new FakeCodex(Answer42);
             using var runner = Runner(fake, options => options.Model = "some-model");
 
-            await runner.RunAsync(new CodexRequest("x", "y", Schema, ["/tmp/a.jpg", "/tmp/b.jpg"]), CancellationToken.None);
+            var images = new[] { Path.Combine(fake.Folder, "a.jpg"), Path.Combine(fake.Folder, "b.png") };
+            foreach (var image in images)
+            {
+                await File.WriteAllTextAsync(image, "picture");
+            }
+
+            await runner.RunAsync(new CodexRequest("x", "y", Schema, images), CancellationToken.None);
 
             var args = fake.Args;
             Assert.Equal("some-model", args[Array.IndexOf(args, "-m") + 1]);
-            Assert.Equal(["/tmp/a.jpg", "/tmp/b.jpg"], args.Where((_, index) => index > 0 && args[index - 1] == "-i"));
+            var job = args[Array.IndexOf(args, "-C") + 1];
+            Assert.Equal([Path.Combine(job, "image0.jpg"), Path.Combine(job, "image1.png")], args.Where((_, index) => index > 0 && args[index - 1] == "-i"));
+        }
+
+        [Fact]
+        public async Task Every_question_has_a_folder_of_its_own_that_holds_only_its_files_and_is_removed_after()
+        {
+            using var fake = new FakeCodex("cat > /dev/null\nRECORD=\"$(dirname \"$0\")/record\"\ndir=\"$(dirname \"$out\")\"\nls -A \"$dir\" > \"$RECORD/files.txt\"\nprintf '%s' \"$dir\" >> \"$RECORD/dirs.txt\"\necho >> \"$RECORD/dirs.txt\"\nprintf '{\"answer\":1}' > \"$out\"");
+            using var runner = Runner(fake);
+            var image = Path.Combine(fake.Folder, "sheet.jpg");
+            await File.WriteAllTextAsync(image, "picture");
+
+            await runner.RunAsync(new CodexRequest("x", "y", Schema, [image]), CancellationToken.None);
+            var first = fake.Args;
+            await runner.RunAsync(new CodexRequest("x", "y", Schema), CancellationToken.None);
+            var second = fake.Args;
+
+            var jobs = fake.Read("dirs.txt").Split('\n', StringSplitOptions.RemoveEmptyEntries);
+            Assert.Equal([first[Array.IndexOf(first, "-C") + 1], second[Array.IndexOf(second, "-C") + 1]], jobs);
+            Assert.NotEqual(jobs[0], jobs[1]);
+            Assert.Equal(["schema.json"], fake.Read("files.txt").Split('\n', StringSplitOptions.RemoveEmptyEntries));
+            Assert.All(jobs, job => Assert.False(Directory.Exists(job)));
+            Assert.True(File.Exists(image));
+        }
+
+        [Theory]
+        [InlineData("shell_tool")]
+        [InlineData("unified_exec")]
+        [InlineData("view_image")]
+        [InlineData("apps")]
+        [InlineData("multi_agent")]
+        public async Task The_tools_of_the_program_that_could_read_a_file_are_off(string feature)
+        {
+            using var fake = new FakeCodex(Answer42);
+            using var runner = Runner(fake);
+
+            await runner.RunAsync(new CodexRequest("x", "y", Schema), CancellationToken.None);
+
+            var settings = fake.Args.Where((_, index) => index > 0 && fake.Args[index - 1] == "-c").ToList();
+            Assert.Contains($"features.{feature}=false", settings);
+            Assert.Contains("web_search=\"disabled\"", settings);
         }
 
         [Fact]
@@ -73,13 +119,13 @@ namespace JuNotes.Backend.Tests
             await runner.RunAsync(new CodexRequest("x", "y", Schema, null, "task-model", "high"), CancellationToken.None);
             var args = fake.Args;
             Assert.Equal("task-model", args[Array.IndexOf(args, "-m") + 1]);
-            Assert.Equal("model_reasoning_effort=\"high\"", args[Array.IndexOf(args, "-c") + 1]);
+            Assert.Contains("model_reasoning_effort=\"high\"", args);
             Assert.DoesNotContain("account-default", args);
 
             await runner.RunAsync(new CodexRequest("x", "y", Schema, null, null, "turbo; rm -rf"), CancellationToken.None);
             var second = fake.Args;
             Assert.Equal("account-default", second[Array.IndexOf(second, "-m") + 1]);
-            Assert.DoesNotContain("-c", second);
+            Assert.DoesNotContain(second, argument => argument.StartsWith("model_reasoning_effort", StringComparison.Ordinal));
         }
 
         [Fact]

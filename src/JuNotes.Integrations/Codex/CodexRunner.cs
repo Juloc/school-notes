@@ -38,11 +38,21 @@ namespace JuNotes.Integrations.Codex
         Task<CodexResult> RunAsync(CodexRequest request, CancellationToken ct);
     }
 
-    // The official Codex CLI, called as Jularr and FullWorth call it: one prompt in, one answer out, no tools and no files. The sandbox is read-only, the working
-    // folder is empty, nothing is stored, and the user's own config is ignored. The sign-in is the one under CODEX_HOME; nothing here reads or returns it.
+    // The official Codex CLI, called as Jularr and FullWorth call it: one prompt in, one answer out, no tools and no files. Every tool of the program that reads a file or runs a
+    // command is switched off, so what the model sees is what this question hands it: the text on stdin and the pictures copied into the folder of the job. That folder is
+    // made for one question and removed after it. The sandbox is read-only, nothing is stored, and the user's own config is ignored. The sign-in is the one under CODEX_HOME;
+    // nothing here reads or returns it.
     public sealed partial class CodexRunner(CodexOptions options) : ICodexRunner, IDisposable
     {
         private static readonly HashSet<string> EffortLevels = new(["minimal", "low", "medium", "high", "xhigh"], StringComparer.Ordinal);
+
+        // The same list as the AI app's bridge, plus the ones a newer program would switch on by itself. A name the program does not know is ignored.
+        private static readonly string[] OffFeatures =
+        [
+            "apps", "browser_use", "browser_use_external", "computer_use", "goals", "image_generation", "multi_agent", "multi_agent_v2", "plugins", "hooks", "memories", "code_mode",
+            "code_mode_host", "code_mode_only", "shell_tool", "unified_exec", "view_image", "skill_search", "sleep_tool", "tool_suggest", "collaboration_modes", "in_app_browser",
+            "mentions_v2", "workspace_dependencies", "worktrees", "tool_call_mcp_elicitation", "write_stdin_approval",
+        ];
 
         private readonly SemaphoreSlim _slots = new(Math.Max(1, options.MaxParallel));
 
@@ -65,16 +75,33 @@ namespace JuNotes.Integrations.Codex
 
         private async Task<CodexResult> RunOneAsync(CodexRequest request, CancellationToken ct)
         {
-            var work = WorkFolder(options);
+            var work = Path.GetFullPath(Path.Combine(WorkFolder(options), Guid.NewGuid().ToString("N")));
             Directory.CreateDirectory(work);
-            var id = Guid.NewGuid().ToString("N");
-            var answerFile = Path.Combine(work, id + ".answer");
-            var schemaFile = Path.Combine(work, id + ".schema.json");
+            try
+            {
+                return await AskAsync(request, work, ct);
+            }
+            finally
+            {
+                TryDelete(work);
+            }
+        }
+
+        private async Task<CodexResult> AskAsync(CodexRequest request, string work, CancellationToken ct)
+        {
+            var answerFile = Path.Combine(work, "answer");
+            var schemaFile = Path.Combine(work, "schema.json");
 
             var start = Prepare(options);
             foreach (var argument in new[] { "exec", "--skip-git-repo-check", "--ephemeral", "--ignore-user-config", "--ignore-rules", "-s", "read-only", "--color", "never", "-C", work })
             {
                 start.ArgumentList.Add(argument);
+            }
+
+            foreach (var setting in OffFeatures.Select(feature => $"features.{feature}=false").Append("web_search=\"disabled\""))
+            {
+                start.ArgumentList.Add("-c");
+                start.ArgumentList.Add(setting);
             }
 
             var model = string.IsNullOrWhiteSpace(request.Model) ? options.Model : request.Model.Trim();
@@ -98,10 +125,12 @@ namespace JuNotes.Integrations.Codex
                 start.ArgumentList.Add(schemaFile);
             }
 
-            foreach (var image in request.ImagePaths ?? [])
+            foreach (var (image, number) in (request.ImagePaths ?? []).Select((image, number) => (image, number)))
             {
+                var copy = Path.Combine(work, $"image{number}{Path.GetExtension(image)}");
+                File.Copy(image, copy);
                 start.ArgumentList.Add("-i");
-                start.ArgumentList.Add(image);
+                start.ArgumentList.Add(copy);
             }
 
             start.ArgumentList.Add("-o");
@@ -146,11 +175,6 @@ namespace JuNotes.Integrations.Codex
             catch (OperationCanceledException) when (!ct.IsCancellationRequested)
             {
                 throw new CodexFailedException("Codex took too long.");
-            }
-            finally
-            {
-                TryDelete(answerFile);
-                TryDelete(schemaFile);
             }
         }
 
@@ -242,15 +266,15 @@ namespace JuNotes.Integrations.Codex
             }
         }
 
-        private static void TryDelete(string path)
+        private static void TryDelete(string folder)
         {
             try
             {
-                File.Delete(path);
+                Directory.Delete(folder, recursive: true);
             }
-            catch (IOException)
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
             {
-                // A leftover file in the work folder is harmless.
+                // A leftover folder of one job is harmless: no later job is pointed at it.
             }
         }
 

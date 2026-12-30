@@ -47,7 +47,7 @@ Schule für die ganze Installation (alles optional): `School__TimetableIcsUrl` i
 und stellt es unter `/api/v1/school/calendar` und `/api/v1/school/news` bereit, ebenfalls mit dem Token; dieser Kalender gehört der Person, für die das
 Token steht.
 
-KI (Phase 3): Das Codex-CLI muss im Image oder auf dem Server stehen (`Codex__Executable`, Standard `codex`); die Anmeldung liegt unter
+KI (Phase 3): Das Image enthält Codex in einer festen Fassung mit geprüfter Prüfsumme (`Codex__Executable`, Standard `codex`); die Anmeldung liegt unter
 `Codex__Home` (im Docker-Image `/data/codex`) und wird im Admin-Bereich per Geräteanmeldung gemacht. `Ai__DailyLimit` (Standard 60)
 begrenzt die Anfragen pro Tag. Die Profile (Prompts, Schwierigkeit, Ton) stellt der Admin ein; die App sieht nur ihre Namen.
 
