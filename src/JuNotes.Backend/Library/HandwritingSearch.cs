@@ -27,7 +27,7 @@ namespace JuNotes.Backend.Library
         private const string Shared = """
             select p.id, p.parent_id, n.payload->>'title', p.payload->>'recognizedText', true
               from shares s
-              join users u on u.id = s.owner_id and u.state = 'active'
+              join users u on u.id = s.owner_id and u.state = 'active' and u.hub_ended_at is null
               join entities n on n.kind = 'notebook' and n.id = s.notebook_id and n.owner_id = s.owner_id
               join entities p on p.kind = 'page' and p.parent_id = n.id and p.owner_id = s.owner_id
              where s.recipient_id = $1 and s.revoked_at is null and s.owner_id <> $1 and {FILTER}

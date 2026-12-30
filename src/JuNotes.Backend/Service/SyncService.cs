@@ -184,7 +184,7 @@ namespace JuNotes.Backend.Service
         private const string SharedPull = """
             with shared as (
                 select s.notebook_id, s.owner_id, s.mode, u.name as owner_name
-                from shares s join users u on u.id = s.owner_id and u.state = 'active'
+                from shares s join users u on u.id = s.owner_id and u.state = 'active' and u.hub_ended_at is null
                 where s.recipient_id = $3 and s.revoked_at is null)
             select kind, id, parent_id, payload::text, deleted, seq, mode, owner_name from (
                 select kind, id, parent_id, payload, deleted, seq, null::text as mode, null::text as owner_name from entities where seq > $1 and owner_id = $3 and kind <> 'task'
@@ -372,7 +372,7 @@ namespace JuNotes.Backend.Service
 
             // the notebooks this person may write in, with their owners (not a notebook the owner deleted or put in the trash: nothing is written into it)
             var notebooks = new Dictionary<Guid, Guid>();
-            await using (var shares = new NpgsqlCommand("select s.notebook_id, s.owner_id from shares s join users u on u.id = s.owner_id and u.state = 'active' join entities e on e.kind = 'notebook' and e.id = s.notebook_id and e.owner_id = s.owner_id and not e.deleted and e.payload->>'trashedAt' is null where s.recipient_id = $1 and s.revoked_at is null and s.mode = 'write'", connection, transaction))
+            await using (var shares = new NpgsqlCommand("select s.notebook_id, s.owner_id from shares s join users u on u.id = s.owner_id and u.state = 'active' and u.hub_ended_at is null join entities e on e.kind = 'notebook' and e.id = s.notebook_id and e.owner_id = s.owner_id and not e.deleted and e.payload->>'trashedAt' is null where s.recipient_id = $1 and s.revoked_at is null and s.mode = 'write'", connection, transaction))
             {
                 shares.Parameters.Add(new NpgsqlParameter { Value = person });
                 await using var reader = await shares.ExecuteReaderAsync(ct);

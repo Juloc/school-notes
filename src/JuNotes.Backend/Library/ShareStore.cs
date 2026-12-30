@@ -40,7 +40,7 @@ namespace JuNotes.Backend.Library
         // The people one can share with: active people of this installation who can sign in, without the asker. Name and id only.
         public async Task<IReadOnlyList<PersonName>> PeopleAsync(Guid except, CancellationToken ct)
         {
-            await using var command = data.CreateCommand("select id, name from users where state = 'active' and (totp_confirmed or hub_sub is not null) and id <> $1 order by lower(name), id");
+            await using var command = data.CreateCommand("select id, name from users where state = 'active' and hub_ended_at is null and (totp_confirmed or hub_sub is not null) and id <> $1 order by lower(name), id");
             command.Parameters.Add(new NpgsqlParameter { Value = except });
             await using var reader = await command.ExecuteReaderAsync(ct);
             var list = new List<PersonName>();
@@ -76,7 +76,7 @@ namespace JuNotes.Backend.Library
                 return (ShareOutcome.Self, null);
             }
 
-            await using var who = data.CreateCommand("select name from users where id = $1 and state = 'active' and (totp_confirmed or hub_sub is not null)");
+            await using var who = data.CreateCommand("select name from users where id = $1 and state = 'active' and hub_ended_at is null and (totp_confirmed or hub_sub is not null)");
             who.Parameters.Add(new NpgsqlParameter { Value = recipient });
             if (await who.ExecuteScalarAsync(ct) is not string name)
             {
@@ -197,7 +197,7 @@ namespace JuNotes.Backend.Library
         // The live shares made with this person (the notebook has to be still the sharer's, and the sharer still there).
         public async Task<IReadOnlyList<Share>> ForRecipientAsync(Guid recipient, CancellationToken ct)
         {
-            await using var command = data.CreateCommand("select s.id, s.notebook_id, s.owner_id, u.name, s.mode from shares s join users u on u.id = s.owner_id and u.state = 'active' join entities e on e.id = s.notebook_id and e.kind = 'notebook' and e.owner_id = s.owner_id where s.recipient_id = $1 and s.revoked_at is null order by s.created_at, s.id");
+            await using var command = data.CreateCommand("select s.id, s.notebook_id, s.owner_id, u.name, s.mode from shares s join users u on u.id = s.owner_id and u.state = 'active' and u.hub_ended_at is null join entities e on e.id = s.notebook_id and e.kind = 'notebook' and e.owner_id = s.owner_id where s.recipient_id = $1 and s.revoked_at is null order by s.created_at, s.id");
             command.Parameters.Add(new NpgsqlParameter { Value = recipient });
             return await ReadSharesAsync(command, ct);
         }
@@ -205,7 +205,7 @@ namespace JuNotes.Backend.Library
         // The share that lets this person read this notebook, or nothing. Asked at every request.
         public async Task<Share?> FindAsync(Guid recipient, Guid notebook, CancellationToken ct)
         {
-            await using var command = data.CreateCommand("select s.id, s.notebook_id, s.owner_id, u.name, s.mode from shares s join users u on u.id = s.owner_id and u.state = 'active' join entities e on e.id = s.notebook_id and e.kind = 'notebook' and e.owner_id = s.owner_id where s.recipient_id = $1 and s.notebook_id = $2 and s.revoked_at is null ");
+            await using var command = data.CreateCommand("select s.id, s.notebook_id, s.owner_id, u.name, s.mode from shares s join users u on u.id = s.owner_id and u.state = 'active' and u.hub_ended_at is null join entities e on e.id = s.notebook_id and e.kind = 'notebook' and e.owner_id = s.owner_id where s.recipient_id = $1 and s.notebook_id = $2 and s.revoked_at is null ");
             command.Parameters.Add(new NpgsqlParameter { Value = recipient });
             command.Parameters.Add(new NpgsqlParameter { Value = notebook });
             return (await ReadSharesAsync(command, ct)).FirstOrDefault();
@@ -214,7 +214,7 @@ namespace JuNotes.Backend.Library
         // The share through which this person may read this page: the page has to lie in a notebook that is shared with them by the person who owns the page.
         public async Task<Share?> FindForPageAsync(Guid recipient, Guid page, CancellationToken ct)
         {
-            await using var command = data.CreateCommand("select s.id, s.notebook_id, s.owner_id, u.name, s.mode from shares s join users u on u.id = s.owner_id and u.state = 'active' join entities p on p.kind = 'page' and p.parent_id = s.notebook_id and p.owner_id = s.owner_id join entities e on e.id = s.notebook_id and e.kind = 'notebook' and e.owner_id = s.owner_id where p.id = $2 and s.recipient_id = $1 and s.revoked_at is null ");
+            await using var command = data.CreateCommand("select s.id, s.notebook_id, s.owner_id, u.name, s.mode from shares s join users u on u.id = s.owner_id and u.state = 'active' and u.hub_ended_at is null join entities p on p.kind = 'page' and p.parent_id = s.notebook_id and p.owner_id = s.owner_id join entities e on e.id = s.notebook_id and e.kind = 'notebook' and e.owner_id = s.owner_id where p.id = $2 and s.recipient_id = $1 and s.revoked_at is null ");
             command.Parameters.Add(new NpgsqlParameter { Value = recipient });
             command.Parameters.Add(new NpgsqlParameter { Value = page });
             return (await ReadSharesAsync(command, ct)).FirstOrDefault();

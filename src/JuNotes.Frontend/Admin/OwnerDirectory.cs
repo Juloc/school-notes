@@ -55,7 +55,7 @@ namespace JuNotes.Frontend.Admin
                     return new TokenOwner(TokenState.Ownerless, Privileged: true);
                 }
 
-                await using var first = data.CreateCommand("select id from users where 'admin' = any(roles) and state = 'active' and (totp_confirmed or hub_sub is not null) order by created_at, id limit 1");
+                await using var first = data.CreateCommand("select id from users where 'admin' = any(roles) and state = 'active' and hub_ended_at is null and (totp_confirmed or hub_sub is not null) order by created_at, id limit 1");
                 if (await first.ExecuteScalarAsync(ct) is not Guid candidate)
                 {
                     return new TokenOwner(TokenState.Refused);
@@ -71,7 +71,7 @@ namespace JuNotes.Frontend.Admin
                 pinned = await ReadPinAsync(ct);
             }
 
-            await using var who = data.CreateCommand("select name, state from users where id = $1");
+            await using var who = data.CreateCommand("select name, case when hub_ended_at is null then state else 'ended' end from users where id = $1");
             who.Parameters.Add(new NpgsqlParameter { Value = pinned!.Value });
             await using var reader = await who.ExecuteReaderAsync(ct);
             if (!await reader.ReadAsync(ct) || reader.GetString(1) != "active")

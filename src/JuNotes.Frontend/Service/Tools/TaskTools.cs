@@ -108,7 +108,7 @@ namespace JuNotes.Frontend.Service.Tools
     [Tool(Main = true)]
     internal sealed class CreateTask(Libraries libraries, TaskPlans plans, AiSwitch ai) : Service<NewTask, TaskSaved>
     {
-        public override ServiceInfo Info => new(Op.Write, Perm.Write) { Undo = typeof(UndoCreateTask) };
+        public override ServiceInfo Info => new(Op.Write, Perm.Write) { Undo = typeof(UndoCreateTask), GoesOut = false };
 
         private static TaskDraft Draft(NewTask input) => new(null, input.Title, input.Kind ?? TaskKinds.Homework, input.Subject, input.Due?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), input.Time,
             [.. (input.Steps ?? []).Select(text => new DraftStep(null, text))], input.Note);
@@ -144,7 +144,7 @@ namespace JuNotes.Frontend.Service.Tools
     [Tool]
     internal sealed class UpdateTask(Libraries libraries, TaskPlans plans, AiSwitch ai) : Service<TaskChange, TaskSaved>
     {
-        public override ServiceInfo Info => new(Op.Write, Perm.Write) { Undo = typeof(UndoUpdateTask) };
+        public override ServiceInfo Info => new(Op.Write, Perm.Write) { Undo = typeof(UndoUpdateTask), GoesOut = false };
 
         protected override async ValueTask<Result<TaskSaved>> Run(Call<TaskChange> c)
         {
@@ -209,7 +209,7 @@ namespace JuNotes.Frontend.Service.Tools
     [Tool(Main = true)]
     internal sealed class TickTask(TaskPlans plans, AiSwitch ai) : Service<TaskTick, TaskSaved>
     {
-        public override ServiceInfo Info => new(Op.Write, Perm.Write) { Undo = typeof(UndoTickTask) };
+        public override ServiceInfo Info => new(Op.Write, Perm.Write) { Undo = typeof(UndoTickTask), GoesOut = false };
 
         protected override async ValueTask<Result<TaskSaved>> Run(Call<TaskTick> c)
         {
@@ -241,7 +241,7 @@ namespace JuNotes.Frontend.Service.Tools
     [Tool]
     internal sealed class TickStep(AiSwitch ai) : Service<StepTick, StepSaved>
     {
-        public override ServiceInfo Info => new(Op.Write, Perm.Write) { Undo = typeof(UndoTickStep) };
+        public override ServiceInfo Info => new(Op.Write, Perm.Write) { Undo = typeof(UndoTickStep), GoesOut = false };
 
         protected override async ValueTask<Result<StepSaved>> Run(Call<StepTick> c)
         {
@@ -269,7 +269,7 @@ namespace JuNotes.Frontend.Service.Tools
     [Tool]
     internal sealed class DeleteTask(AiSwitch ai) : Service<TaskId, None>
     {
-        public override ServiceInfo Info => new(Op.Write, Perm.Write) { Danger = Danger.Dangerous, Restore = typeof(RestoreTask) };
+        public override ServiceInfo Info => new(Op.Write, Perm.Write) { Danger = Danger.Dangerous, Restore = typeof(RestoreTask), GoesOut = false };
 
         protected override async ValueTask<Result<None>> Run(Call<TaskId> c)
         {
@@ -304,7 +304,7 @@ namespace JuNotes.Frontend.Service.Tools
     [Tool]
     internal sealed class UndoCreateTask(AiSwitch ai) : Service<Guid, None>
     {
-        public override ServiceInfo Info => new(Op.Write, Perm.Write);
+        public override ServiceInfo Info => new(Op.Write, Perm.Write) { GoesOut = false };
 
         protected override async ValueTask<Result<None>> Run(Call<Guid> c)
         {
@@ -322,7 +322,7 @@ namespace JuNotes.Frontend.Service.Tools
     [Tool]
     internal sealed class UndoUpdateTask(AiSwitch ai) : Service<Guid, None>
     {
-        public override ServiceInfo Info => new(Op.Write, Perm.Write);
+        public override ServiceInfo Info => new(Op.Write, Perm.Write) { GoesOut = false };
 
         protected override async ValueTask<Result<None>> Run(Call<Guid> c)
         {
@@ -344,7 +344,7 @@ namespace JuNotes.Frontend.Service.Tools
     [Tool]
     internal sealed class UndoTickTask(TaskPlans plans, AiSwitch ai) : Service<Guid, None>
     {
-        public override ServiceInfo Info => new(Op.Write, Perm.Write);
+        public override ServiceInfo Info => new(Op.Write, Perm.Write) { GoesOut = false };
 
         protected override async ValueTask<Result<None>> Run(Call<Guid> c)
         {
@@ -367,7 +367,7 @@ namespace JuNotes.Frontend.Service.Tools
     [Tool]
     internal sealed class UndoTickStep(AiSwitch ai) : Service<Guid, None>
     {
-        public override ServiceInfo Info => new(Op.Write, Perm.Write);
+        public override ServiceInfo Info => new(Op.Write, Perm.Write) { GoesOut = false };
 
         protected override async ValueTask<Result<None>> Run(Call<Guid> c)
         {

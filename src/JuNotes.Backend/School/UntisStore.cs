@@ -26,12 +26,12 @@ namespace JuNotes.Backend.School
             return await reader.ReadAsync(ct) ? Read(reader) : null;
         }
 
-        /// <summary>The connections whose next fetch is due; none of a person who is blocked or no longer active.</summary>
+        /// <summary>The connections whose next fetch is due; none of a person who is blocked, no longer active or whose access has ended.</summary>
         public async Task<IReadOnlyList<UntisConnection>> DueAsync(DateTimeOffset now, CancellationToken ct)
         {
             var result = new List<UntisConnection>();
             await using var command = dataSource.CreateCommand(
-                $"select {Columns} from untis_connections c where c.next_try <= $1 and not exists (select 1 from users u where u.id = c.owner_id and u.state <> 'active') order by c.next_try");
+                $"select {Columns} from untis_connections c where c.next_try <= $1 and not exists (select 1 from users u where u.id = c.owner_id and (u.state <> 'active' or u.hub_ended_at is not null)) order by c.next_try");
             command.Parameters.AddWithValue(now.ToUniversalTime());
             await using var reader = await command.ExecuteReaderAsync(ct);
             while (await reader.ReadAsync(ct))

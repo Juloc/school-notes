@@ -91,6 +91,7 @@ builder.Services.AddSingleton(maintenance);
 builder.Services.AddSingleton<OwnerDirectory>();
 builder.Services.AddSingleton<TokenBrake>();
 builder.Services.AddSingleton<DeviceStore>();
+builder.Services.AddSingleton<Base.Accounts.IAccessEnding, DeviceAccessEnding>();          // the keys of the person's devices end with the access (C-32)
 builder.Services.AddSingleton<SharedToken>();
 builder.Services.AddSingleton<FreshSecondFactor>();
 builder.Services.AddSingleton<ISecurityLog, SecurityLog>();

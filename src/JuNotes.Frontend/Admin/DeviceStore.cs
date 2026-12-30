@@ -110,7 +110,7 @@ namespace JuNotes.Frontend.Admin
             }
 
             // The same query and the same work whether or not there was a hit (the person of the code, or a made-up one that is not there).
-            await using var who = new NpgsqlCommand("select name from users where id = $1 and state = 'active'", connection, transaction);
+            await using var who = new NpgsqlCommand("select name from users where id = $1 and state = 'active' and hub_ended_at is null", connection, transaction);
             who.Parameters.Add(new NpgsqlParameter { Value = person ?? Guid.Empty });
             var personName = await who.ExecuteScalarAsync(ct) as string;
             if (person is not { } personId || personName is null)
@@ -145,7 +145,7 @@ namespace JuNotes.Frontend.Admin
         // The device a token belongs to, when it is one that works: not removed, and its person active. The last sighting is written at most once a minute.
         public async Task<DeviceHit?> FindAsync(string token, string address, CancellationToken ct)
         {
-            await using var find = data.CreateCommand("select d.id, d.name, d.person_id, u.name, d.last_seen, 'admin' = any(u.roles) from device_tokens d join users u on u.id = d.person_id where d.hash = $1 and d.revoked_at is null and u.state = 'active'");
+            await using var find = data.CreateCommand("select d.id, d.name, d.person_id, u.name, d.last_seen, 'admin' = any(u.roles) from device_tokens d join users u on u.id = d.person_id where d.hash = $1 and d.revoked_at is null and u.state = 'active' and u.hub_ended_at is null");
             find.Parameters.Add(new NpgsqlParameter { Value = HashOf(token) });
             await using var reader = await find.ExecuteReaderAsync(ct);
             if (!await reader.ReadAsync(ct))
