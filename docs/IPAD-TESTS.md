@@ -41,5 +41,4 @@ Installable now: the `latest` pre-release of this repository, built from `main`.
 
 ## Later phases
 
-C (pages and order) and D (learning) come here once they are on `main`. Their test steps already stand in [STATE.md](STATE.md), in the sections of each
-phase.
+C (pages and order) and D (learning) come here once they are on `main`. What each of them holds stands in [STATUS.md](STATUS.md).
